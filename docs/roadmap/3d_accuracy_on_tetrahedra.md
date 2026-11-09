@@ -182,3 +182,22 @@ deg falls at about first order in h (p ~ 0.8-1); Richardson with p = 1 of the tw
 The tetrahedral solution converges to Taylor-Maccoll; the validation mesh (16) has ~1-2 cells across the shock layer
 near the tip region and is simply too coarse for a 3 % shock angle. Fix options (Part 2): refinement at the shock
 (size field from the conical shock / a shock-adapted default) or finer pre-registered sizes (ASK the user).
+
+### 1e. Sphere: wall cell type (done, 2026-11-10)
+60k tets 0.22689 R; same mesh with prism layers on the wall (81,629 cells) 0.22694 R (8,000 it each). The faceted
+tetrahedral wall is NOT the cause. Next: field size at the shock (farfield_size 0.06 / 0.03, wall size unchanged).
+Field size at the shock (wall size 0.02 unchanged, 8,000 it): farfield 0.12: 0.2269 R (60k); farfield 0.06:
+**0.2342 R** (307,605 cells, 41 min) - finer field cells move the shock FURTHER out; farfield 0.03 refused (4.4M
+cells > 3M limit). So the sphere gap is not field resolution either. Note the wall size 0.02 m is TWICE the stand-off
+(0.0107 m): the stagnation region has about one wall cell. Open candidates for the next session:
+ 1. measurement on a shock layer thinner than a cell: the half-level crossing between p_inf and p2 while the pressure
+    keeps rising to p0' (Mach 3: p2/p1 = 10.33, p0'/p1 = 12.06) through the same cell - test on the 2D structured
+    O-grid by coarsening only the stagnation region;
+ 2. the wall size near the nose (surface_size 0.01 / 0.005 with farfield 0.12, i.e. cells across the stand-off).
+
+### Where the stage stands (2026-11-10, end of session 1)
+- Ramp: cause = measurement bug (fixed, committed) + coarse 16-cell box. ASKED the user whether to score on 32 cells.
+- Nozzle: cause = 5 cells across the throat. Part 2: default surface_size 0.1 (10 cells: mdot 1.005, thrust 1.002).
+- Cone: cause = resolution (first order in h, converges to TM). Part 2: shock refinement or finer sizes (ASK).
+- Sphere: NOT yet explained (not wall cell type, not field size). Next: candidates 1-2 above.
+- Parts 2-5 not started. No 2D number changed (only validation/euler3d_ramp/validate.py and the new tool changed).
