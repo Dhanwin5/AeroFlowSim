@@ -154,3 +154,15 @@ centre per 3 bins, so their crossing snapped to empty-bin positions; scattered t
 Fix: skip empty bins (validate.py). Tet / hex with the fix: n = 16: 0.1508 / 0.1340 = 1.125; n = 32:
 0.1426 / 0.1401 = 1.018. The remaining 12.5 % at n = 16 is coarse-mesh error (stand-off = 2 cells), converging
 away with refinement. Decision for the user: the case is pre-registered at n = 16 (ASKED, not changed).
+
+### 1c. Nozzle: throat resolution (done, 2026-11-10) - CAUSE FOUND
+cases/nozzle_3d defaults, 20,000 iterations (neither run reaches the residual target; monitors settled):
+
+| cells across throat | cells | mdot 3D/axi | mdot in/out | faceted throat area / circle | thrust 3D/axi |
+|---|---|---|---|---|---|
+| 5 (default, surface_size 0.2) | 11,532 | 1.0280 | 1.00001 | 0.9886 | 1.0230 |
+| 10 (surface_size 0.1) | 46,464 | 1.0051 | 0.9994 | 0.9936 | 1.0022 |
+
+Mass is conserved (in = out); the faceted throat is SMALLER than the circle (cannot raise mdot). The 2.8 % excess falls
+to 0.5 % when h is halved (observed order ln(0.0280/0.0051)/ln 2 = 2.5): discretisation error of a 5-cell throat.
+Planned fix (Part 2): default surface_size 0.1 (10 cells across the throat), as the revolved euler3d_nozzle (0.15 %).

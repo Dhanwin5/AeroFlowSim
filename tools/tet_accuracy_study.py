@@ -112,12 +112,37 @@ def nozzle(kind, n, numerics):
                       "throat_area_ratio": area / (math.pi * float(r.min()) ** 2)}
 
 
+def cone(kind, n, numerics):
+    """validation/euler3d_cone at surface_size = 0.015 * 16 / n (validation: n = 16), shock angle measured in the
+    plane z = 0+ (validation) and in the 45-degree plane (rotated copy of the same measurement)."""
+    import aeroflowsim
+    from validation.euler3d_cone import validate as v
+    f = 16.0 / n
+    out = aeroflowsim.run_case("cases/external_3d", {**v.BASE, "surface_size": 0.015 * f, "farfield_size": 0.06 * f,
+                                                     **numerics})
+    m0 = v._measure(out)
+    c, s_ = math.cos(math.pi / 4), math.sin(math.pi / 4)
+    X = out.mesh.nodes.copy()                       # rotate the 45-deg plane onto z = 0: y' = c y + s z, z' = -s y + c z
+    out.mesh.nodes[:, 1], out.mesh.nodes[:, 2] = c * X[:, 1] + s_ * X[:, 2], -s_ * X[:, 1] + c * X[:, 2]
+    for k in [k for k in vars(out.mesh) if k.startswith("_")]:
+        if "centre" in k or "geom" in k:
+            setattr(out.mesh, k, None)
+    m45 = v._measure(out)
+    out.mesh.nodes[:] = X
+
+    class _O:
+        status = "converged" if out.result.converged else "not converged"
+        iterations = out.result.iterations
+        residuals = np.asarray(out.result.residuals, dtype=float).reshape(-1, 1)
+    return out.mesh, _O, {"beta_z0": m0["beta"], "beta_45": m45["beta"], "Cp": m0["Cp"], "stations_45": m45["stations"]}
+
+
 def main(argv):
     case, kind, n = argv[0], argv[1], int(argv[2])
     numerics = dict(a.split("=", 1) for a in argv[3:])
     numerics = {k: _value(v) for k, v in numerics.items()}
     t0 = time.perf_counter()
-    mesh, out, values = {"ramp": ramp, "nozzle": nozzle}[case](kind, n, numerics)
+    mesh, out, values = {"ramp": ramp, "nozzle": nozzle, "cone": cone}[case](kind, n, numerics)
     row = {"case": case, "kind": kind, "n": n, "cells": int(mesh.n_cells), "numerics": numerics,
            "status": out.status, "iterations": int(out.iterations),
            "residual": float(out.residuals.max(axis=1)[-1]) if len(out.residuals) else None,
