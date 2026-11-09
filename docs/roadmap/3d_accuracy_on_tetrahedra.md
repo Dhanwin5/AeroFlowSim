@@ -1,0 +1,119 @@
+# 3D accuracy on tetrahedra - make 3D Euler results as trustworthy as 2D
+
+**Model: Opus** (numerics: shock position and mass conservation on simplex meshes, diagnosis by controlled
+experiments, possibly a new default 3D mesh type).
+
+First of four stages that bring 3D to the 2D Euler solver standard (see `docs/audit_3d_vs_2d.md`):
+1. **3D accuracy on tetrahedra** (this file) - 2. 3D Results workspace = 2D Results workspace -
+3. 3D geometry sketching and 3D mesh import - 4. 3D turbulence validation, corrected docs, 3D release.
+Nothing about 3D is announced (LinkedIn, release notes "3D is ready") before all four are done.
+
+Paste everything below the line into ONE new Claude Code session.
+
+---
+
+## How to work (read first, follow throughout)
+
+You are building AeroFlowSim (project folder `C:\Projects\CFD software`, GitHub `Dhanwin5/AeroFlowSim`). I am a beginner
+programmer who knows aerospace engineering and CFD theory. **Quality is the only goal; there is no time box.** The
+standard is the 2D Euler solver: results that pass their pre-registered validation, explained in plain words.
+
+1. Start: read `CLAUDE.md`, `docs/gap_register.md`, `docs/audit_3d_vs_2d.md`, this file (create the ledger at the
+   bottom), the ledgers of `docs/roadmap/full_3d_release.md` and `docs/roadmap/robust_second_order.md`,
+   `docs/theory_manual.md` sections 12-13 (13k: shock position), `validation/report.md` (the four 3D FAIL cases), and
+   skim `aeroflowsim/euler/` (flux.py, gradients.py, limiters.py, solver.py, boundary.py, setup.py),
+   `aeroflowsim/workspace_mesh3d.py`, `aeroflowsim/prism_layers.py`, `tools/shock_position_study.py`.
+   Write a short plan in plain words, then start.
+2. **No SHORTFALL is acceptable as the end state of this stage.** A failing case is a problem to diagnose and fix. If
+   after real diagnosis a reference itself is shown to be the wrong yardstick (e.g. a correlation), say so with
+   evidence and ASK me before changing any reference or tolerance. Never retune a tolerance to pass.
+3. If the session gets long, stop at a clean point, write the ledger and tell me exactly what is left. Never release,
+   tag or suggest a post from this stage.
+4. Ledger = your memory: after every part commit, then add a ledger entry (done, how verified, numbers, next).
+5. Long jobs in the background, ONE heavy job at a time (32 GB machine, about 4 GB per million 3D cells). The solver
+   process is `python3.13.exe` (the venv `python.exe` is a launcher).
+6. Rule 4 of CLAUDE.md: every 2D number in `validation/report.md` stays bit for bit unless a change is deliberate,
+   explained and shown to make 2D at least as good. 3D numbers are expected to change: list old -> new.
+7. NumPy reference = Numba kernels to 1e-12; kernels stay GPU-ready (pure functions of flat arrays).
+8. Explain every finding in plain words, with the equation or the plot that shows it.
+
+## The problem (measured, validation/report.md, 9 Nov 2026)
+
+| Case | Measured | Reference | Tolerance |
+|---|---|---|---|
+| `euler3d_cone`: 10 deg cone, Mach 2, quarter domain, shock angle (z = 0+ plane, 6 stations) | 33.39 deg | 31.21 deg (Taylor-Maccoll) | 3 % (miss 7.0 %) |
+| `euler3d_ramp`: 30 deg ramp, Mach 2, detached-shock stand-off, tetrahedra / hexahedra | 1.83 | 1 | 2 % |
+| `euler3d_sphere`: Mach 3, stand-off / R (tetrahedra) | 0.2269 | 0.2050 (Billig) | 5 % (miss 10.7 %) |
+| `nozzle_3d`: 3D quarter vs axisymmetric, mass flow / thrust | 1.028 / 1.023 | 1 | 2 % |
+
+Already known (do not re-measure, build on it):
+* 2D triangles are fine: the Mach 3 cylinder on triangles is within 0.7 % of the structured polar grid (0.698 R).
+  Same solver, same gradient ("Green-Gauss (node values)"), so the 3D problem is specific to tetrahedra / 3D.
+* Sphere: axisymmetric 2D structured converges to 0.2139 R; tetrahedra 60k / 144k / 359k cells give 0.2269 / 0.2236 /
+  0.2230 R: it levels off about 3.5 % above the structured value - NOT resolution alone.
+* Cone: the surface Cp passes (1.7 %) while the shock angle fails: the shock sits too far out but the wall pressure
+  is right - points at shock smearing / position, at the measurement plane z = 0+ (a symmetry plane), or both.
+* Ramp: hexahedra vs tetrahedra on the same geometry differ by 83 % in stand-off.
+* nozzle_3d: Isp passes (0.49 %) while mass flow and thrust are both ~2.5 % high: a mass-flow (throat) problem,
+  default mesh has ~5 cells across the throat.
+* 3D defaults: LU-SGS, Green-Gauss (node values), Venkatakrishnan K = 1 (external_3d solver_defaults); 2D defaults:
+  least squares, K = 5. The 3D far field blends Riemann / extrapolation over normal Mach 0.9-1.1 (2D: sharp switch).
+  MMS order on tetrahedra 1.86.
+
+## Parts (in this order)
+
+1. **Controlled diagnosis.** Separate the possible causes with the cheapest experiments that can tell them apart,
+   and write each result in the ledger before the next:
+   * Mesh type alone: the same 3D case on hexahedra / prisms (extruded 2D grid, revolved structured grid) vs
+     tetrahedra, same cell size at the shock.
+   * Scheme pieces on tetrahedra: gradient (node-value GG, least squares, cell GG), limiter (Venkatakrishnan K,
+     Barth, none at first order), HLLC / HLLE blend at strong compressions (does the blend widen the shock on tets?),
+     LU-SGS vs explicit RK at the same steady state.
+   * Boundaries: symmetry-plane treatment (quarter vs half vs full domain of the cone: is the shock angle at z = 0+
+     different from the angle at 45 deg?), the far-field blend, the wall (mirror state) on faceted surfaces.
+   * Measurement: is the shock located the same way in 2D and 3D (pressure-jump midpoint, same threshold)? Check on
+     a 3D case with an exact answer first: a planar oblique shock (2D wedge extruded in z, structured AND tetrahedra).
+   * Mass flow: integrate the mass flux through several planes along the 3D nozzle (should be constant to round-off
+     if conservative), compare throat area of the faceted 3D wall with the true circle, and the inlet / outlet BC.
+2. **Fix the cause(s)** found in Part 1 the way serious codes do (explain the choice; cite the source). Possible
+   outcomes: a scheme change that applies on simplex meshes, a corrected boundary treatment, a corrected
+   measurement, or a better default 3D mesh (prism / hexahedral-dominant boundary-layer and shock regions, as Fluent
+   and SU2 users do). MMS order 2 on every 3D cell type must hold after the change.
+3. **Re-validate** the four FAIL cases and every other 3D case (euler3d_nozzle, mms_euler3d, nozzle_3d_laminar,
+   onera_m6, geometry_3d, mesh_3d) on the full set, in the background. All four must PASS their existing,
+   pre-registered tolerances. 2D numbers bit for bit (or explained). Iterations and wall-clock time in the report.
+4. **Walk through the user's actions** for a 3D case (new project from external_3d and nozzle_3d with the new
+   defaults, re-mesh, run, stop / continue, reopen an old 0.3 project: does it show "needs update" and run with the
+   new defaults?) and write them as tests.
+5. **Docs:** theory manual section on what was wrong and what was changed (equations, references, where in the
+   code); gap register; CHANGELOG; `docs/audit_3d_vs_2d.md` section 1 updated; write the next stage file
+   (`docs/roadmap/3d_results_workspace.md`, below) complete in this same style, with every finding of this stage.
+
+## Quality gates
+
+* The four FAIL cases PASS at their existing tolerances; no new SHORTFALL anywhere in 3D.
+* MMS order >= 1.9 on tetrahedra, prisms and hexahedra; NumPy = Numba to 1e-12; thread-count independent.
+* 2D validation unchanged (bit for bit) or deliberately improved with evidence.
+* Full fast tests and GUI tests pass.
+
+## Done when
+
+1. `validation/report.md` shows every 3D Euler case PASS, with the cause of each former failure explained in the
+   theory manual.
+2. Ledger, gap register, CHANGELOG and the next stage file are written. Nothing is released or announced.
+
+## The stages after this one (write each file at the end of the stage before it)
+
+* **3D Results workspace** (Sonnet for the GUI building, Opus if 3D surfaces need new numerics): the 3D Results step
+  uses the 2D Results workspace itself - left-hand tabs Display / Surfaces / Reports / XY plot / Snapshots / Fields /
+  Animation, 1 / 2 / 4 linked views, plots under the view, hover values - with 3D surfaces (named planes, iso-surfaces,
+  lines, points, wall patches), streamlines, custom fields and animation of 3D runs (check the recorder's memory per
+  frame on a 1M-cell mesh first). Every row of `docs/audit_3d_vs_2d.md` section 2 present and tested, same look as 2D.
+* **3D geometry sketching and 3D mesh import** (Opus): mouse sketch on a plane (the 2D sketch tools and constraints)
+  feeding revolve / extrude, shell / pattern / draft; Fluent 3D import and a 3D `imported_mesh` template.
+* **3D turbulence and the 3D release** (Opus): SA / SST validated in 3D (ONERA M6 with SA against the NASA data; a 3D
+  flat plate or extruded NACA 0012), the square-duct shortfall solved; README, user guide and the 0.3.0 notes
+  corrected; a 3D parity audit against 2D shows no gap; only then a release and an announcement.
+
+## Ledger (progress log)
+

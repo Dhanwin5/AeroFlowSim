@@ -20,8 +20,9 @@ between sessions by hand.
 | Robust second order | `robust_second_order.md` | Second order on triangles and tetrahedra at strong shocks: node-value gradients, per-cell update limit | done |
 | Viscous flow (laminar + RANS) | `laminar_viscous.md` | Laminar Navier-Stokes and RANS (Spalart-Allmaras, k-omega SST), 2D, axisymmetric and 3D: walls, skin friction, heat flux, cube-sat nozzle losses | done (see its ledger for what moved on) |
 | AI connector | `ai_connector.md` | MCP server + skill: Claude or any MCP app sets up, runs and reports AeroFlowSim projects safely | done |
-| Full 3D release | `full_3d_release.md` | Shock position on tetrahedra, multiple zones, 3D Results panels, 3D nozzle template, ONERA M6, release v0.3.0 | done (0.3.0; validation SHORTFALLS in the ledger) |
-| Low-Mach preconditioning | `low_mach_preconditioning.md` | Weiss-Smith preconditioning: accurate, fast steady flows at any Mach number | next |
+| Full 3D release | `full_3d_release.md` | Shock position on tetrahedra, multiple zones, 3D Results panels, 3D nozzle template, ONERA M6, release v0.3.0 | released as 0.3.0 but NOT at the 2D standard: see `docs/audit_3d_vs_2d.md` (4 failing 3D validation cases, 3D Results far below 2D) |
+| 3D accuracy on tetrahedra | `3d_accuracy_on_tetrahedra.md` | Diagnose and fix shock position and throat mass flow on tetrahedra until the 4 failing 3D cases pass (first of four stages to 3D at the 2D standard) | **next** |
+| Low-Mach preconditioning | `low_mach_preconditioning.md` | Weiss-Smith preconditioning: accurate, fast steady flows at any Mach number | after 3D reaches the 2D standard |
 
 Earlier stages (desktop GUI, geometry workspace, gas library and units, 2D Euler solver) were planned before this
 folder existed; their results are in the gap register and the CHANGELOG. Where the later stages fit: `next_steps.md`
@@ -43,6 +44,7 @@ wiring (GUI, file formats, workflows, integrations, docs). Each stage file names
 | Robust second order | Opus | diagnosis of a numerical instability, one hypothesis at a time |
 | Viscous flow (laminar + RANS) | Opus | viscous fluxes, turbulence models, wall BCs, MMS for Navier-Stokes |
 | Full 3D release | Opus | simplex shock accuracy, zone topology, 3D turbulent validation |
+| 3D accuracy on tetrahedra | Opus | simplex-mesh numerics, controlled diagnosis |
 | Low-Mach preconditioning | Opus | changes the equations' eigenstructure |
 | AI assistant | Sonnet | integration and GUI around a clear rule (the assistant only fills inputs) |
 | AI connector | Sonnet | protocol plumbing and safety rules around the existing engine |
