@@ -117,3 +117,13 @@ Already known (do not re-measure, build on it):
 
 ## Ledger (progress log)
 
+
+### Plan (2026-11-10, start of the session)
+- Part 1, one cause at a time, cheapest case first. Every experiment is one line of
+  `tools/tet_accuracy_study.py` (results appended to `validation/results/tet_study.jsonl`).
+  1. Ramp box (seconds per run): the same box on hexahedra / prisms / tetrahedra at 16, 24, 32, 48 cells per side.
+     If all cell types converge to one stand-off, the 16-cell "hexahedral reference" is itself a coarse-mesh error.
+  2. Nozzle: cells across the throat (5, 10, 15), mass flow in = out, faceted throat area vs the circle.
+  3. Cone: mesh size at the shock, z = 0+ vs 45 deg measurement plane, the measurement on an extruded wedge.
+  4. Sphere: faceted wall (mirror state on flat facets) vs scheme pieces at a fixed mesh.
+- Part 2 only after the causes are written down here.

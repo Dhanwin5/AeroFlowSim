@@ -1,0 +1,113 @@
+# AeroFlowSim - open-source CFD for nozzle aerodynamics and propulsion
+# Copyright (C) 2026 Dhanwin Mehta
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+"""Controlled experiments of the 3D-accuracy-on-tetrahedra stage (developer tool, not packaged).
+
+Each experiment changes ONE thing on a fixed case and prints one JSON line (also appended to
+validation/results/tet_study.jsonl). Usage:
+    python tools/tet_accuracy_study.py ramp <kind> <n> [key=value ...]     kind: hexahedra, prisms, tetrahedra
+Numerics keys (key=value) override the 3D defaults (gradient, limiter, venkat_k, order, carbuncle_fix, time_scheme...).
+"""
+
+import json
+import math
+import sys
+import time
+from pathlib import Path
+
+import numpy as np
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+OUT = ROOT / "validation" / "results" / "tet_study.jsonl"
+DEFAULTS_3D = {"gradient": "Green-Gauss (node values)", "venkat_k": 1.0, "update_limit": 0.2,
+               "first_order_iterations": 100, "max_iterations": 20000, "residual_drop": 8.0,
+               "freeze_limiter_orders": 4.0}
+
+
+def _value(text):
+    for kind in (int, float):
+        try:
+            return kind(text)
+        except ValueError:
+            pass
+    return {"True": True, "False": False}.get(text, text)
+
+
+def ramp(kind, n, numerics):
+    """The validation ramp (validation/euler3d_ramp) with n cells per box side (validation: n = 16)."""
+    from aeroflowsim.euler.boundary import BoundaryCondition
+    from aeroflowsim.euler.solver import EulerSolver, LUSGS, Numerics
+    from aeroflowsim.euler.state import state_from_mach, uniform_state
+    from aeroflowsim.gases import gas_model
+    from aeroflowsim.mesh import Mesh
+    from aeroflowsim.simple_meshes import box_mesh_3d
+    from validation.euler3d_ramp.validate import _standoff_n
+    gas = gas_model("air")
+    m0 = box_mesh_3d(n, kind, nz=max(n // 4, 1), hi=(1.0, 1.0, 0.25),
+                     kinds={"xmin": "farfield", "xmax": "farfield", "ymin": "wall", "ymax": "farfield",
+                            "zmin": "symmetry", "zmax": "symmetry"})
+    X = m0.nodes.copy()
+    lift = np.maximum(X[:, 0] - 0.3, 0.0) * math.tan(math.radians(30.0))
+    X[:, 1] = lift + (1.0 - lift) * X[:, 1]
+    mesh = Mesh(X, m0.cell_types, m0.cell_nodes, m0.face_nodes, m0.owner, m0.neighbour, m0.patches, 3)
+    fs = {"mach": 2.0, "p": 1e5, "T": 300.0}
+    bcs = {p.name: BoundaryCondition("far_field", fs) if p.type == "farfield" else
+           BoundaryCondition("slip_wall" if p.type == "wall" else "symmetry") for p in mesh.patches}
+    rho, vel = state_from_mach(gas, 2.0, 1e5, 300.0, (1, 0, 0))
+    opts = dict(DEFAULTS_3D, time_scheme=LUSGS)
+    opts.update(numerics)
+    s = EulerSolver(mesh, gas, bcs, Numerics(**opts), L_ref=1.0, scales=(rho, 700, 700, 700, 1e5))
+    out = s.solve(uniform_state(mesh.n_cells, rho, vel, 1e5))
+    return mesh, out, {"standoff": _standoff_n(mesh, out.W, n)}
+
+
+AXI_MDOT = 6.721310e-05      # [kg/s] cases/nozzle_axi defaults (validation/report.md, nozzle_3d)
+AXI_F = 4.711156e-02         # [N]
+
+
+def nozzle(kind, n, numerics):
+    """cases/nozzle_3d with its defaults; n = cells across the throat (default mesh: 5 = surface_size 0.2).
+    kind: the case's own mesh ("default"). Inputs as key=value (template inputs, e.g. max_iter=8000)."""
+    import aeroflowsim
+    from aeroflowsim.post.view3d import slice_plane
+    out = aeroflowsim.run_case("cases/nozzle_3d", {"surface_size": 1.0 / n, **numerics})
+    k, mesh = out.result.key_numbers, out.mesh
+    # faceted throat: the area of the slice x = x_throat of the meshed quarter, x 4, against the circle
+    wall = np.unique(np.concatenate([mesh.face_nodes[mesh.patch(p.name).faces].ravel() for p in mesh.patches
+                                     if p.type == "wall"]))
+    wall = wall[wall >= 0]
+    r = np.hypot(mesh.nodes[wall, 1], mesh.nodes[wall, 2])
+    x_t = float(mesh.nodes[wall[np.argmin(r)], 0])
+    s = slice_plane(mesh, np.zeros(mesh.n_nodes), (x_t, 0, 0), (1, 0, 0))
+    P = s.points[s.triangles]
+    area = 4.0 * 0.5 * float(np.sum(np.linalg.norm(np.cross(P[:, 1] - P[:, 0], P[:, 2] - P[:, 0]), axis=1)))
+
+    class _O:
+        status = "converged" if out.result.converged else "not converged"
+        iterations = out.result.iterations
+        residuals = np.asarray(out.result.residuals, dtype=float).reshape(-1, 1)
+    return mesh, _O, {"mdot_ratio": k["mdot"][0] / AXI_MDOT, "mdot_in_ratio": k["mdot_inlet"][0] / AXI_MDOT,
+                      "thrust_ratio": k["F_vacuum"][0] / AXI_F, "Cd": k["discharge_coefficient"][0],
+                      "throat_area_ratio": area / (math.pi * float(r.min()) ** 2)}
+
+
+def main(argv):
+    case, kind, n = argv[0], argv[1], int(argv[2])
+    numerics = dict(a.split("=", 1) for a in argv[3:])
+    numerics = {k: _value(v) for k, v in numerics.items()}
+    t0 = time.perf_counter()
+    mesh, out, values = {"ramp": ramp, "nozzle": nozzle}[case](kind, n, numerics)
+    row = {"case": case, "kind": kind, "n": n, "cells": int(mesh.n_cells), "numerics": numerics,
+           "status": out.status, "iterations": int(out.iterations),
+           "residual": float(out.residuals.max(axis=1)[-1]) if len(out.residuals) else None,
+           "time_s": round(time.perf_counter() - t0, 1), **values}
+    print(json.dumps(row))
+    OUT.parent.mkdir(parents=True, exist_ok=True)
+    with OUT.open("a") as f:
+        f.write(json.dumps(row) + "\n")
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

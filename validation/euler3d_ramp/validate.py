@@ -31,11 +31,17 @@ def _tool():
 
 
 def _standoff(mesh, W):
+    return _standoff_n(mesh, W, 16)
+
+
+def _standoff_n(mesh, W, n):
+    """The stand-off on a box of n cells per side (validation: n = 16; finer boxes: tools/tet_accuracy_study.py)."""
     c = mesh.cell_centres
-    row = (c[:, 1] < 1.0 / 16.0) & (c[:, 0] < 0.3)
-    edges = np.linspace(0.0, 0.3, 49)
-    which = np.clip(np.digitize(c[row, 0], edges) - 1, 0, 47)
-    p = np.bincount(which, W[-1, row], minlength=48) / np.maximum(np.bincount(which, minlength=48), 1)
+    row = (c[:, 1] < 1.0 / n) & (c[:, 0] < 0.3)
+    bins = 3 * n
+    edges = np.linspace(0.0, 0.3, bins + 1)
+    which = np.clip(np.digitize(c[row, 0], edges) - 1, 0, bins - 1)
+    p = np.bincount(which, W[-1, row], minlength=bins) / np.maximum(np.bincount(which, minlength=bins), 1)
     x = 0.5 * (edges[:-1] + edges[1:])
     level = 0.5 * (1e5 + normal_shock(2.0, 1.4)["p2_p1"] * 1e5)
     i = np.flatnonzero((p[:-1] < level) & (p[1:] >= level))
