@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.3 - Any AI app, not only Claude (November 2026)
+
+- **AeroFlowSim works with any AI app that supports MCP servers on your computer**, and now says so and helps with
+  each: Tools > Use with AI assistants has a tab with the exact text for **Claude, VS Code (GitHub Copilot), Cursor,
+  Windsurf, Claude Code and other MCP apps** (VS Code's own `servers` format included), each with where to paste it.
+- **The same guidance for every AI:** the server's instructions, which every MCP app receives, now carry the template
+  chooser, units, mesh advice, the honesty and cost rules and what AeroFlowSim cannot do (before, the full guide was
+  only in the Claude skill). A test checks that every template is named there.
+- README and user guide: "Use it with an AI assistant", with set-up for each app. Tested so far: Claude.
+- No solver, template or validated number changed (results of 0.3.2 projects show "needs update": press Run).
+
 ## 0.3.2 - Add AeroFlowSim to Claude in a few clicks (November 2026)
 
 - **Add to Claude.** Tools > Use with AI assistants has a button **Add to Claude: make the plugin file**. It writes

@@ -66,17 +66,21 @@ class ConnectorDialog(QDialog):
         self.tabs = QTabWidget()
         python = None                                   # snippets: this Python, or the installed program itself
         program = snippets.server_entry()["command"]
-        self._add_tab("Claude Desktop", snippets.claude_desktop_json(python),
-                      "Easiest: the button 'Add to Claude' above. By hand (older Claude Desktop versions): add this to "
-                      f"{snippets.desktop_config_location()} (Claude Desktop: Settings > Developer > Edit Config), "
-                      "then quit and restart Claude Desktop.")
+        # One tab per AI app (any app that speaks MCP works; these are the common ones with their exact format)
+        self._add_tab("Claude", snippets.claude_desktop_json(python),
+                      "Claude desktop app: easiest is the button 'Add to Claude' above (Customize > Plugins > Add > "
+                      "Upload). By hand (older versions): add this to "
+                      f"{snippets.desktop_config_location()} (Settings > Developer > Edit Config), then restart.")
+        self._add_tab("VS Code", snippets.vscode_json(python), snippets.APP_NOTES["VS Code"])
+        self._add_tab("Cursor", snippets.cursor_json(python), snippets.APP_NOTES["Cursor"])
+        self._add_tab("Windsurf", snippets.windsurf_json(python), snippets.APP_NOTES["Windsurf"])
         self._add_tab("Claude Code", "\n".join(snippets.claude_code_plugin_commands()) + "\n\n# or the server alone:\n"
                       + snippets.claude_code_command(python),
-                      "Plugin (skill + server): type the two /plugin lines in Claude Code; it asks once for the "
-                      "program shown below (AeroFlowSim.exe, or python). Server alone: run the claude mcp add line in a "
-                      "terminal.\n" + program)
+                      "Plugin (skill + server): type the two /plugin lines in Claude Code. Server alone: run the "
+                      "claude mcp add line in a terminal.\n" + program)
         self._add_tab("Other MCP apps", snippets.generic_json(python),
-                      "The common mcpServers entry (stdio). See your app's documentation for where it goes.")
+                      "Any other AI app that supports MCP servers on this computer (stdio): the common mcpServers "
+                      "entry. See your app's documentation for where it goes. Tick 'Allow AI connector' above.")
 
         self.test = QPushButton("Test: start the server and list its tools")
         self.test.clicked.connect(self._run_test)

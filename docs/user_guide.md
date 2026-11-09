@@ -486,18 +486,35 @@ equivalent `--set` options for `run`). `--provider local --model NAME` and
 
 Physics note: see the theory manual, section 15 ("it assists, it never replaces physics").
 
-## Using AeroFlowSim with Claude and other AI assistants
+## Using AeroFlowSim with AI assistants
 
 An AI assistant can drive AeroFlowSim for you: you say in plain English what you want ("thrust and Isp of an N2
 thruster, 5 bar, 1 mm throat, area ratio 25"), and the assistant chooses the template, fills the inputs, meshes,
-checks, runs, reads the results and writes the report. It works with **Claude Desktop**, **Claude Code** and any other
-app that speaks **MCP** (Model Context Protocol, an open standard for connecting AI apps to local tools).
+checks, runs, reads the results and writes the report. It works with **any AI app that supports MCP servers on
+your computer** (MCP, Model Context Protocol, is the open standard for connecting AI apps to local tools): for example
+Claude (desktop app and Claude Code), VS Code with GitHub Copilot, Cursor and Windsurf. Tested so far: Claude. AI
+chats in a web browser cannot start a program on your computer. The workflow, the template guide and the honesty
+rules are sent by AeroFlowSim's server to every app, so every assistant follows the same rules.
 AeroFlowSim itself works fully without it; nothing of it is loaded until you use it.
 
 (Pictures of the page, light and dark: `python tools/connector_screenshots.py` writes them to
 `docs/screenshots/connector/`.)
 
 ### Set it up (once)
+
+**Any MCP app (VS Code, Cursor, Windsurf, ...):** in AeroFlowSim open **Tools > Use with AI assistants**, tick
+**Allow AI connector**, press **Save**, open your app's tab and press **Copy**, and paste it where the tab says:
+
+| App | Where the text goes |
+|---|---|
+| VS Code (GitHub Copilot, agent mode) | Command Palette > "MCP: Open User Configuration" (`mcp.json`, key `servers`) |
+| Cursor | Settings > MCP, or `~/.cursor/mcp.json` (key `mcpServers`) |
+| Windsurf | Settings > Cascade > MCP servers > raw config, `~/.codeium/windsurf/mcp_config.json` (key `mcpServers`) |
+| Other MCP apps | the app's MCP server settings (common `mcpServers` entry, stdio) |
+
+If the file already lists other servers, add the `aeroflowsim` entry next to them. Restart or refresh the app, then
+ask: "List the AeroFlowSim templates".
+
 
 **Claude (Desktop app), recommended:**
 

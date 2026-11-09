@@ -56,6 +56,35 @@ def generic_json(python=None) -> str:
     return json.dumps({"mcpServers": {SERVER_NAME: {"type": "stdio", **server_entry(python)}}}, indent=2)
 
 
+def vscode_json(python=None) -> str:
+    """VS Code (GitHub Copilot agent mode): mcp.json, top-level key "servers" (code.visualstudio.com, MCP configuration
+    reference). Command Palette: "MCP: Open User Configuration"."""
+    return json.dumps({"servers": {SERVER_NAME: {"type": "stdio", **server_entry(python)}}}, indent=2)
+
+
+def cursor_json(python=None) -> str:
+    """Cursor: ~/.cursor/mcp.json (all projects) or .cursor/mcp.json (one project), key "mcpServers"."""
+    return json.dumps({"mcpServers": {SERVER_NAME: server_entry(python)}}, indent=2)
+
+
+def windsurf_json(python=None) -> str:
+    """Windsurf: ~/.codeium/windsurf/mcp_config.json (Windows: %USERPROFILE%\\.codeium\\windsurf\\mcp_config.json),
+    key "mcpServers"."""
+    return json.dumps({"mcpServers": {SERVER_NAME: server_entry(python)}}, indent=2)
+
+
+# Where each app keeps the file, and how to open it (shown on the page next to the text to copy)
+APP_NOTES = {
+    "VS Code": "VS Code (GitHub Copilot, agent mode): Command Palette > \"MCP: Open User Configuration\", paste this "
+               "(merge into \"servers\" if the file has other servers), save; then start AeroFlowSim from the MCP "
+               "server list or the Copilot chat tools.",
+    "Cursor": "Cursor: Settings > MCP (or the file ~/.cursor/mcp.json for all projects), paste this (merge into "
+              "\"mcpServers\" if the file has other servers), save, and enable AeroFlowSim.",
+    "Windsurf": "Windsurf: Settings > Cascade > MCP servers > edit the raw config (the file "
+                "~/.codeium/windsurf/mcp_config.json), paste this (merge into \"mcpServers\"), save and refresh.",
+}
+
+
 def claude_code_command(python=None) -> str:
     entry = server_entry(python)
     command = f'"{entry["command"]}"' if " " in entry["command"] else entry["command"]

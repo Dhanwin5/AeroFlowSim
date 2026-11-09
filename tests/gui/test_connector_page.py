@@ -43,8 +43,14 @@ def test_off_by_default_and_save(qtbot, tmp_path, settings_file):
 def test_snippets_and_copy(qtbot, settings_file):
     d = ConnectorDialog()
     qtbot.addWidget(d)
-    assert [d.tabs.tabText(i) for i in range(d.tabs.count())] == ["Claude Desktop", "Claude Code", "Other MCP apps"]
-    desktop = d.findChild(QPlainTextEdit, "snippet_Claude Desktop").toPlainText()
+    assert [d.tabs.tabText(i) for i in range(d.tabs.count())] == [
+        "Claude", "VS Code", "Cursor", "Windsurf", "Claude Code", "Other MCP apps"]     # any MCP app, not only Claude
+    desktop = d.findChild(QPlainTextEdit, "snippet_Claude").toPlainText()
+    vscode = json.loads(d.findChild(QPlainTextEdit, "snippet_VS Code").toPlainText())
+    assert vscode["servers"]["aeroflowsim"]["type"] == "stdio"                         # VS Code's own key: "servers"
+    for app in ("Cursor", "Windsurf", "Other MCP apps"):
+        entry = json.loads(d.findChild(QPlainTextEdit, f"snippet_{app}").toPlainText())["mcpServers"]["aeroflowsim"]
+        assert entry["command"] == sys.executable
     assert json.loads(desktop)["mcpServers"]["aeroflowsim"]["command"] == sys.executable
     copy = [b for b in d.tabs.widget(0).findChildren(QPushButton) if b.text() == "Copy"][0]
     copy.click()

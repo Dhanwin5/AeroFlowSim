@@ -296,3 +296,14 @@ def test_claude_desktop_extension(tmp_path):
     names, made = asyncio.run(main())
     assert names == TOOLS and made["ok"], made
     assert (ws / "ext.afsproj").is_dir() and not settings.exists()            # the workspace chosen; settings untouched
+
+
+def test_instructions_guide_every_mcp_app():
+    """The guidance is not Claude-only: the server instructions (sent to every MCP client) carry the template chooser,
+    the honesty and cost rules and the limits, and name every template."""
+    from aeroflowsim.discovery import find_cases
+    from aeroflowsim.connector.server import INSTRUCTIONS
+    missing = [t for t in find_cases()[0] if t not in INSTRUCTIONS]
+    assert not missing, f"add these templates to the chooser in connector/server.py INSTRUCTIONS: {missing}"
+    for rule in ("invent", "needs_confirmation", "untrusted_text", "Cannot do", "DIVERGED"):
+        assert rule.lower() in INSTRUCTIONS.lower(), rule

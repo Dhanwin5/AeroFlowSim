@@ -40,21 +40,23 @@ Installers for Windows, macOS (Apple silicon and Intel) and Linux (AppImage): se
   snapshot`, `aeroflowsim.post`).
 - Equations and methods: [docs/theory_manual.md](docs/theory_manual.md); tutorials in [docs/tutorials](docs/tutorials).
 
-## Use it with Claude or another AI assistant (optional)
+## Use it with an AI assistant (optional)
 
-**Claude Desktop:** install AeroFlowSim, open **Tools > Use with AI assistants**, press **Add to Claude: make the
-plugin file**, then in Claude **Customize > Plugins > Add > Upload** that file.
-Then ask Claude in plain English, for example "thrust and Isp of an N2 thruster, 5 bar, 1 mm throat,
-area ratio 25": it sets up, meshes, checks, runs and reports the project through the same input checks, solver and
-validity checks as the GUI.
+Ask an AI assistant in plain English, for example "thrust and Isp of an N2 thruster, 5 bar, 1 mm throat, area ratio
+25": it sets up, meshes, checks, runs and reports the project through the same input checks, solver and validity
+checks as the GUI, and reports the software's own verdict. AeroFlowSim speaks **MCP** (Model Context Protocol), the
+open standard for connecting AI apps to tools, so it works with **any AI app that supports MCP servers on your
+computer**: for example Claude (desktop app, Claude Code), VS Code with GitHub Copilot, Cursor and Windsurf. (Tested:
+Claude. AI chats in a web browser cannot start a program on your computer.)
 
-It is local only (stdio, no network port), works only inside one workspace folder, never deletes anything, asks before
-long runs, and reports the software's own verdict. Claude Code plugin with the skill:
-`/plugin marketplace add Dhanwin5/AeroFlowSim` and `/plugin install aeroflowsim@aeroflowsim` (it asks for the path of
-`AeroFlowSim.exe`). Other MCP apps: the text in **Tools > Use with AI assistants** (`AeroFlowSim mcp`; from source:
-`pip install -e ".[ai]"`, `python -m aeroflowsim mcp`).
-Details and the privacy table: [docs/user_guide.md](docs/user_guide.md) ("Using AeroFlowSim with Claude and other AI
-assistants"); files: [integrations/claude](integrations/claude).
+Set-up: install AeroFlowSim, open **Tools > Use with AI assistants**, tick **Allow AI connector** and copy the text of
+your app's tab (Claude, VS Code, Cursor, Windsurf, Claude Code, other MCP apps). For Claude there is a button that
+makes a plugin file to upload (**Add to Claude**).
+
+It is local only (stdio, no network port), works only inside one workspace folder, never deletes anything and asks
+before long runs; the same rules and the template guide are sent to every AI app by the server itself. From source:
+`pip install -e ".[ai]"`, `python -m aeroflowsim mcp`. Details and the privacy table:
+[docs/user_guide.md](docs/user_guide.md) ("Using AeroFlowSim with AI assistants"); privacy: [PRIVACY.md](PRIVACY.md).
 
 ## Install
 
