@@ -127,3 +127,30 @@ Already known (do not re-measure, build on it):
   3. Cone: mesh size at the shock, z = 0+ vs 45 deg measurement plane, the measurement on an extruded wedge.
   4. Sphere: faceted wall (mirror state on flat facets) vs scheme pieces at a fixed mesh.
 - Part 2 only after the causes are written down here.
+
+### 1a. Ramp: mesh type and resolution (done, 2026-11-10)
+Stand-off [m] ahead of the corner, 3D defaults, all converged to 1e-8 except prisms 48 (2.5e-7 at 20,000 it):
+
+| cells/side | hexahedra | prisms | tetrahedra | tet/hex |
+|---|---|---|---|---|
+| 16 | 0.0809 | - | 0.1478 | 1.83 |
+| 24 | 0.1164 | 0.1480 | 0.1441 | 1.24 |
+| 32 | 0.1276 | 0.1337 | 0.1369 | 1.07 |
+| 48 | 0.1248 | 0.1411 | 0.1449 | 1.16 |
+
+Finding: most of the 83 % is the 16-cell HEXAHEDRAL run (0.081, far from every finer mesh). But the series are not
+monotone and a ~10-15 % tet/hex gap remains at 48 cells. Next: scheme pieces at n = 32 (same change on tet and hex).
+
+### 1b. Ramp: scheme pieces and the measurement (done, 2026-11-10) - CAUSE FOUND
+Scheme pieces at n = 32 (stand-off, old measurement): tetrahedra default 0.1369, first order 0.1364, HLLE blend off
+0.1369, no limiter 0.1372; hexahedra default 0.1276, first order 0.1269, blend off 0.1277, no limiter 0.1279.
+Nothing in the scheme moves the shock by more than 0.5 % on either cell type (least squares on tets: stalls at 0.08,
+stand-off 0.1367). Same solutions, pressure interpolated on the same lines (y = 0.02 / 0.04 / 0.08):
+hexahedra 0.1416 / 0.1413 / 0.1397, tetrahedra 0.1427 / 0.1432 / 0.1404 (within 1.3 %).
+
+**Cause: a measurement bug.** `_standoff` averages the first-row cells into 3n x-bins; an EMPTY bin gave p = 0
+(bincount / max(count, 1)), and the half-level search paired it with the next filled bin. Hexahedra have one cell
+centre per 3 bins, so their crossing snapped to empty-bin positions; scattered tetrahedral centres fill most bins.
+Fix: skip empty bins (validate.py). Tet / hex with the fix: n = 16: 0.1508 / 0.1340 = 1.125; n = 32:
+0.1426 / 0.1401 = 1.018. The remaining 12.5 % at n = 16 is coarse-mesh error (stand-off = 2 cells), converging
+away with refinement. Decision for the user: the case is pre-registered at n = 16 (ASKED, not changed).

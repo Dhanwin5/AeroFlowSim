@@ -60,7 +60,26 @@ def ramp(kind, n, numerics):
     opts.update(numerics)
     s = EulerSolver(mesh, gas, bcs, Numerics(**opts), L_ref=1.0, scales=(rho, 700, 700, 700, 1e5))
     out = s.solve(uniform_state(mesh.n_cells, rho, vel, 1e5))
-    return mesh, out, {"standoff": _standoff_n(mesh, out.W, n)}
+    return mesh, out, {"standoff": _standoff_n(mesh, out.W, n), **_standoff_lines(mesh, out.W)}
+
+
+def _standoff_lines(mesh, W):
+    """Cell-type-neutral stand-off: the pressure interpolated linearly (scipy, from the cell centres) along lines
+    y = h at mid-depth z, for fixed heights h (the same lines on every mesh); half-level crossing as in validation."""
+    from scipy.interpolate import LinearNDInterpolator
+    from aeroflowsim.gasdynamics import normal_shock
+    level = 0.5 * (1e5 + normal_shock(2.0, 1.4)["p2_p1"] * 1e5)
+    c = mesh.cell_centres
+    near = (c[:, 0] < 0.35) & (c[:, 1] < 0.2)
+    f = LinearNDInterpolator(c[near], W[-1, near])
+    x = np.linspace(0.0, 0.3, 3001)
+    found = {}
+    for h in (0.02, 0.04, 0.08):
+        p = f(np.column_stack([x, np.full_like(x, h), np.full_like(x, 0.125)]))
+        i = np.flatnonzero(np.isfinite(p[:-1]) & np.isfinite(p[1:]) & (p[:-1] < level) & (p[1:] >= level))
+        found[f"standoff_y{h}"] = (float(0.3 - (x[i[0]] + (level - p[i[0]]) * (x[1] - x[0]) / (p[i[0] + 1] - p[i[0]])))
+                                   if len(i) else float("nan"))
+    return found
 
 
 AXI_MDOT = 6.721310e-05      # [kg/s] cases/nozzle_axi defaults (validation/report.md, nozzle_3d)

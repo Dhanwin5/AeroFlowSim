@@ -43,6 +43,8 @@ def _standoff_n(mesh, W, n):
     which = np.clip(np.digitize(c[row, 0], edges) - 1, 0, bins - 1)
     p = np.bincount(which, W[-1, row], minlength=bins) / np.maximum(np.bincount(which, minlength=bins), 1)
     x = 0.5 * (edges[:-1] + edges[1:])
+    filled = np.bincount(which, minlength=bins) > 0      # an empty bin has no pressure (it is NOT p = 0)
+    p, x = p[filled], x[filled]
     level = 0.5 * (1e5 + normal_shock(2.0, 1.4)["p2_p1"] * 1e5)
     i = np.flatnonzero((p[:-1] < level) & (p[1:] >= level))
     if not len(i):
