@@ -137,12 +137,28 @@ def cone(kind, n, numerics):
     return out.mesh, _O, {"beta_z0": m0["beta"], "beta_45": m45["beta"], "Cp": m0["Cp"], "stations_45": m45["stations"]}
 
 
+def sphere(kind, n, numerics):
+    """validation/euler3d_sphere Mach 3 with surface_size = 0.02 * 16 / n (validation: n = 16); extra template inputs
+    as key=value (e.g. inflation=True, farfield_size=0.12, max_iter=8000). Stand-off / R."""
+    import aeroflowsim
+    from validation.euler3d_sphere import validate as v
+    inputs = {**v.SPHERE_3D, "surface_size": 0.02 * 16.0 / n, "farfield_size": 0.12, "mach": 3.0, "max_iter": 8000,
+              **numerics}
+    out = aeroflowsim.run_case("cases/external_3d", inputs)
+
+    class _O:
+        status = "converged" if out.result.converged else "not converged"
+        iterations = out.result.iterations
+        residuals = np.asarray(out.result.residuals, dtype=float).reshape(-1, 1)
+    return out.mesh, _O, {"standoff_R": v.standoff_3d(out, 3.0), "structured_axi_R": 0.2139}
+
+
 def main(argv):
     case, kind, n = argv[0], argv[1], int(argv[2])
     numerics = dict(a.split("=", 1) for a in argv[3:])
     numerics = {k: _value(v) for k, v in numerics.items()}
     t0 = time.perf_counter()
-    mesh, out, values = {"ramp": ramp, "nozzle": nozzle, "cone": cone}[case](kind, n, numerics)
+    mesh, out, values = {"ramp": ramp, "nozzle": nozzle, "cone": cone, "sphere": sphere}[case](kind, n, numerics)
     row = {"case": case, "kind": kind, "n": n, "cells": int(mesh.n_cells), "numerics": numerics,
            "status": out.status, "iterations": int(out.iterations),
            "residual": float(out.residuals.max(axis=1)[-1]) if len(out.residuals) else None,

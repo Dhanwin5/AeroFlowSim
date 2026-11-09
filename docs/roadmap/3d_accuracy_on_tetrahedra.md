@@ -166,3 +166,19 @@ cases/nozzle_3d defaults, 20,000 iterations (neither run reaches the residual ta
 Mass is conserved (in = out); the faceted throat is SMALLER than the circle (cannot raise mdot). The 2.8 % excess falls
 to 0.5 % when h is halved (observed order ln(0.0280/0.0051)/ln 2 = 2.5): discretisation error of a 5-cell throat.
 Planned fix (Part 2): default surface_size 0.1 (10 cells across the throat), as the revolved euler3d_nozzle (0.15 %).
+
+### 1d. Cone: plane and resolution (done, 2026-11-10) - CAUSE: resolution (first order in h)
+Validation sizes scaled by 16/n (n = 16 is the validation mesh). beta [deg], Taylor-Maccoll 31.206:
+
+| n | cells | beta z = 0+ | beta 45 deg plane | Cp (TM 0.1045) | time |
+|---|---|---|---|---|---|
+| 16 | 30,825 | 33.392 | 34.018 | 0.1063 | 23 s |
+| 23 | 75,636 | 33.052 | 33.119 | 0.1057 | 50 s |
+| 32 | 181,613 | 32.376 | 32.500 | 0.1055 | 5 min |
+| 45 | 467,627 | 32.088 (not converged) | 32.051 | 0.1053 | 2.7 h |
+
+The symmetry plane is NOT the cause (45 deg plane gives the same or larger). The error 2.19 -> 1.85 -> 1.17 -> 0.88
+deg falls at about first order in h (p ~ 0.8-1); Richardson with p = 1 of the two finest: ~31.4 deg (0.6 % from TM).
+The tetrahedral solution converges to Taylor-Maccoll; the validation mesh (16) has ~1-2 cells across the shock layer
+near the tip region and is simply too coarse for a 3 % shock angle. Fix options (Part 2): refinement at the shock
+(size field from the conical shock / a shock-adapted default) or finer pre-registered sizes (ASK the user).
