@@ -195,6 +195,33 @@ cells > 3M limit). So the sphere gap is not field resolution either. Note the wa
     O-grid by coarsening only the stagnation region;
  2. the wall size near the nose (surface_size 0.01 / 0.005 with farfield 0.12, i.e. cells across the stand-off).
 
+### 1f. Cone: shock-region refinement, base wake, re-registration (done, 2026-11-10) - PASSES
+
+- **Whole-field refinement** (wall 15 mm, field 30 mm, 158k cells): 32.56 deg, converged. Not enough. The field
+  15 mm run was stopped after 6 h (too slow ever to be a validation mesh; it would only have repeated the trend).
+- **Prism layers** (asked by the user): cannot be grown on the cone. At the sharp tip the layer tops cross even at a
+  first layer of 0.002 L; the mesher used to fail with a confusing "face with nodes []" patch error. It now says the
+  layers are too thick near a sharp edge or tip (`workspace_mesh3d._inflate`). New gap: commercial meshers thin or stop
+  the layers at sharp tips automatically.
+- **Shock box** (5 mm cells, x 0.02-0.19 m, r up to 0.12 m, the whole quarter domain so every azimuthal plane gets the
+  same cells): 31.87 / 31.93 deg (z=0 / 45 deg), 135k cells, but NOT converged: a 20-iteration residual oscillation
+  from iteration ~800 at 2e-5 - 7e-4. A 7.5 mm box converged (1,145 it.) but gave 32.13 / 32.49 deg (too close / fails).
+- **The stall, found step by step:** not the limiter (already frozen), not the CFL (pinned at cfl_max; CFL 20 oscillates
+  the same), not the tip slivers (both meshes have the same ones: skewness up to 1.0, dihedral 1.1 deg - a new gap of
+  their own). Comparing p at iterations 1,500 and 1,510: the median cell changes by 2e-14, 463 cells by more than 0.1 %,
+  all just behind the flat base (x 0.285-0.288 m, r 0.037-0.049 m), up to 8 %. The inviscid dead-air region behind a
+  blunt base has no unique steady Euler solution; in supersonic flow it cannot reach the measured shock (the angle was
+  identical to 14 digits at 6,000 and 20,000 iterations).
+- **Fix (user's choice of two, 10 Nov 2026):** the domain ends at the base plane (external_3d "downstream" now
+  accepts 0, default unchanged at 10), the standard set-up for Taylor-Maccoll comparisons. Converged in 733
+  iterations (87 s), residual 1e-9.
+- **Re-registered** with the user's OK (finer meshes approved; domain choice approved): `validate.py` and a dated note
+  in `reference.toml`; references and tolerances unchanged. `validation/run_all.py euler3d_cone`, report.md:
+  **PASS** - beta 31.9458 vs 31.2061 deg, error 2.370 % (tol. 3 %); Cp 0.105983 vs 0.104471, error 1.448 % (tol. 2 %);
+  129,757 cells, 733 iterations, converged. Finer (reported only, 333,598 cells): 31.636 deg, converged in 871.
+- New gaps: (1) layers at sharp tips; (2) sliver tetrahedra at a cone tip; (3) a convergence verdict "residual
+  oscillating locally, quantities of interest steady" as its own status (needed for viscous / hypersonic flow later).
+
 ### Where the stage stands (2026-11-10, end of session 1)
 - Ramp: cause = measurement bug (fixed, committed) + coarse 16-cell box. ASKED the user whether to score on 32 cells.
 - Nozzle: cause = 5 cells across the throat. Part 2: default surface_size 0.1 (10 cells: mdot 1.005, thrust 1.002).

@@ -1,10 +1,10 @@
 # AeroFlowSim validation report
 
-AeroFlowSim 0.3.0, generated 2026-11-08 by `python validation/run_all.py`.
+AeroFlowSim 0.3.3, generated 2026-11-10 by `python validation/run_all.py`.
 
 **Validation set: full** (all meshes of every case; run weekly and on version tags).
 
-**Overall: FAIL** (30 of 35 cases pass; 7 explained shortfall(s), see the cases marked SHORTFALL)
+**Overall: FAIL** (31 of 35 cases pass; 7 explained shortfall(s), see the cases marked SHORTFALL)
 
 **NOT RUN** (no saved result of this set; listed, not hidden): `validation/turbulent_flat_plate`
 
@@ -312,14 +312,14 @@ Sources:
 - Theory: beta = 39.314 deg, p2/p1 = 1.7066, M2 = 1.6405.
 - Cd includes the base drag of the flat base (the base pressure is not part of the oblique-shock theory).
 
-## 10 deg cone at Mach 2 (3D Euler, quarter domain) vs Taylor-Maccoll: FAIL
+## 10 deg cone at Mach 2 (3D Euler, quarter domain) vs Taylor-Maccoll: PASS
 
 Case: `cases/external_3d`, references: `validation/euler3d_cone/reference.toml`
 
 | Quantity | Reference | AeroFlowSim | Error % | Tolerance % | Pass/fail |
 |---|---:|---:|---:|---:|:---:|
-| Conical shock angle (shock position in the plane z = 0+ at 6 stations, line through the tip) | 31.2061 deg | 33.3919 deg | 7.004 | 3 | FAIL |
-| Surface pressure coefficient (mean over the wall faces between 30 % and 80 % of the cone length) | 0.104471 | 0.106265 | 1.717 | 2 | PASS |
+| Conical shock angle (shock position in the plane z = 0+ at 6 stations, line through the tip) | 31.2061 deg | 31.9458 deg | 2.370 | 3 | PASS |
+| Surface pressure coefficient (mean over the wall faces between 30 % and 80 % of the cone length) | 0.104471 | 0.105983 | 1.448 | 2 | PASS |
 
 Sources:
 
@@ -330,10 +330,10 @@ Sources:
 
 | Run | Cells | Iterations | Converged | Time [s] | Shock stations | beta [deg] | beta Taylor-Maccoll [deg] | Cp | Cp Taylor-Maccoll |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| cone | 30,825 | 1,221 | yes | 17 | 6 | 33.392 | 31.206 | 0.1063 | 0.1045 |
-| finer | 72,150 | 1,014 | yes | 38 | 6 | 32.780 | 31.206 | 0.1058 | 0.1045 |
+| cone | 129,757 | 733 | yes | 65 | 6 | 31.946 | 31.206 | 0.1060 | 0.1045 |
+| finer | 333,598 | 871 | yes | 426 | 6 | 31.636 | 31.206 | 0.1054 | 0.1045 |
 
-- 3D quarter domain with two symmetry planes, tetrahedra, the external_3d defaults.
+- 3D quarter domain with two symmetry planes, tetrahedra, the external_3d defaults; domain ends at the base; 5 mm cells in a box round the measured shock (re-registered 10 Nov 2026).
 
 ## N2 nozzle in 3D (revolved quarter) vs 2D axisymmetric: PASS
 

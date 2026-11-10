@@ -57,8 +57,9 @@ def cylinder2d(numerics):
     return mesh, r, p, f"Cd {r.key_numbers['Cd'][0]:.4f}"
 
 
-def ramp(kind, numerics):
-    """30 deg compression ramp at Mach 2 in a box (detached shock): Kuhn tetrahedra, hexahedra or prisms, 16 cells."""
+def ramp(kind, numerics, n=16):
+    """30 deg compression ramp at Mach 2 in a box (detached shock): Kuhn tetrahedra, hexahedra or prisms, n cells per
+    side (the robustness set: 16; validation/euler3d_ramp: 32)."""
     from types import SimpleNamespace
     from aeroflowsim.euler.boundary import BoundaryCondition
     from aeroflowsim.euler.setup import EQUATIONS_3D
@@ -68,7 +69,7 @@ def ramp(kind, numerics):
     from aeroflowsim.mesh import Mesh
     from aeroflowsim.simple_meshes import box_mesh_3d
     gas = gas_model("air")
-    m0 = box_mesh_3d(16, kind, nz=4, hi=(1.0, 1.0, 0.25),
+    m0 = box_mesh_3d(n, kind, nz=max(n // 4, 1), hi=(1.0, 1.0, 0.25),
                      kinds={"xmin": "farfield", "xmax": "farfield", "ymin": "wall", "ymax": "farfield",
                             "zmin": "symmetry", "zmax": "symmetry"})
     X = m0.nodes.copy()

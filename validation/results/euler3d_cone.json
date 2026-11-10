@@ -2,7 +2,7 @@
  "name": "euler3d_cone",
  "title": "10 deg cone at Mach 2 (3D Euler, quarter domain) vs Taylor-Maccoll",
  "case": "cases/external_3d",
- "date": "2026-11-07",
+ "date": "2026-11-10",
  "comparisons": [
   {
    "reference": {
@@ -16,7 +16,7 @@
     "pending": "",
     "shortfall": ""
    },
-   "measured": 33.39190810061613
+   "measured": 31.945818016496133
   },
   {
    "reference": {
@@ -30,7 +30,7 @@
     "pending": "",
     "shortfall": ""
    },
-   "measured": 0.10626495498875245
+   "measured": 0.10598331523299374
   }
  ],
  "study": {
@@ -50,31 +50,31 @@
   "rows": [
    [
     "cone",
-    "30,825",
-    "1,221",
+    "129,757",
+    "733",
     "yes",
-    "17",
+    "65",
     "6",
-    "33.392",
+    "31.946",
     "31.206",
-    "0.1063",
+    "0.1060",
     "0.1045"
    ],
    [
     "finer",
-    "72,150",
-    "1,014",
+    "333,598",
+    "871",
     "yes",
-    "38",
+    "426",
     "6",
-    "32.780",
+    "31.636",
     "31.206",
-    "0.1058",
+    "0.1054",
     "0.1045"
    ]
   ],
   "notes": [
-   "3D quarter domain with two symmetry planes, tetrahedra, the external_3d defaults."
+   "3D quarter domain with two symmetry planes, tetrahedra, the external_3d defaults; domain ends at the base; 5 mm cells in a box round the measured shock (re-registered 10 Nov 2026)."
   ]
  }
 }

@@ -8,6 +8,11 @@
 # is 19 %, so 2 % asks for the same shock to a small fraction of a cell), and the tetrahedral run must converge
 # (residual drop of 8 orders: value 1 = converged).
 
+# RE-REGISTERED 10 Nov 2026 (3D accuracy on tetrahedra stage, with the user's OK; tolerance UNCHANGED): the box has 32
+# cells per side instead of 16. Reason (docs/roadmap/3d_accuracy_on_tetrahedra.md, ledger 1a-1b): the 16-cell run had
+# a measurement bug (empty bins = p 0) and, after its fix, the stand-off is only 2 cells, where hexahedra and
+# tetrahedra differ by 12.5 % from coarse-mesh error alone (32 cells: 1.8 %; they converge together).
+
 title = "30 deg ramp at Mach 2 on tetrahedra vs hexahedra (detached shock)"
 case = "aeroflowsim/simple_meshes.py"     # box_mesh_3d; the run itself: tools/robustness_cases.py (ramp)
 

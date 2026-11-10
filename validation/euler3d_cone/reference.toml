@@ -3,6 +3,9 @@
 # (aeroflowsim.gasdynamics.taylor_maccoll), which agrees with Sims (1964), NASA SP-3004 (beta 31.2 deg, Cp 0.1045).
 # PRE-REGISTERED 4 Nov 2026 (3D Euler solver stage addendum, rule 4) before any 3D validation run: Cp within 2 %,
 # shock angle within 3 %. Never changed after seeing results; a miss is reported as a SHORTFALL.
+# MESH AND DOMAIN RE-REGISTERED 10 Nov 2026 with the user's OK (references and tolerances unchanged): the domain ends
+# at the base and 5 mm cells cover the measured shock (see validate.py). Reason: a mesh-refinement study showed the old
+# 15 mm mesh too coarse for 3 % (first-order convergence towards ~31.4 deg), and the base wake kept the residual oscillating.
 
 title = "10 deg cone at Mach 2 (3D Euler, quarter domain) vs Taylor-Maccoll"
 case = "cases/external_3d"

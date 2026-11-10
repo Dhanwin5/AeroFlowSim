@@ -30,8 +30,11 @@ def _tool():
     return module
 
 
+N_CELLS = 32     # cells per box side (re-registered 10 Nov 2026 with the user's OK; was 16, see reference.toml)
+
+
 def _standoff(mesh, W):
-    return _standoff_n(mesh, W, 16)
+    return _standoff_n(mesh, W, N_CELLS)
 
 
 def _standoff_n(mesh, W, n):
@@ -56,7 +59,7 @@ def _standoff_n(mesh, W, n):
 def measure():
     tool = _tool()
     for kind in ("tetrahedra", "hexahedra"):
-        mesh, r, _p, _n = tool.ramp(kind, DEFAULTS_3D)
+        mesh, r, _p, _n = tool.ramp(kind, DEFAULTS_3D, N_CELLS)
         RUNS[kind] = {"cells": mesh.n_cells, "iterations": r.iterations, "converged": r.converged,
                       "time": r.key_numbers["wall_time"][0], "standoff": _standoff(mesh, r.W),
                       "limited": r.info.get("limited_updates", 0)}
@@ -70,4 +73,7 @@ def study():
     return {"title": "Runs",
             "columns": ["Kind", "Cells", "Iterations", "Converged", "Time [s]", "Stand-off [m]", "Limited updates"],
             "rows": rows,
-            "notes": ["Before the robust-second-order stage the tetrahedral run stalled at a residual of 0.26."]}
+            "notes": ["Before the robust-second-order stage the tetrahedral run stalled at a residual of 0.26.",
+                      "3D accuracy stage: empty x-bins of the stand-off measurement counted as p = 0 (biased the "
+                      "hexahedra); fixed. The 16-cell box (stand-off = 2 cells) gave 1.125 after the fix; scored on "
+                      "32 cells since 10 Nov 2026 (user's decision), the tolerance unchanged."]}

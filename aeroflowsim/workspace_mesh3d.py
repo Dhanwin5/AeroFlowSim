@@ -415,6 +415,9 @@ def _inflate(gmsh, kernel, fluid, surfaces, layer_walls, settings) -> _Layers:
     for t, normal in neighbours.items():
         rows = row[triangles[t]]
         new_tris, new_nodes, next_tag = _remesh_plane(gmsh, all_xyz, rows, top_of, normal, next_tag, tag_of_row)
+        if len(new_tris) == 0:                        # the layer tops crossed: the plane has no valid boundary left
+            raise ValueError("The prism layers are too thick for this geometry (near a sharp edge or tip they cross "
+                             "each other). Use a smaller first layer height or fewer layers.")
         model.mesh.clear([(2, t)])
         fresh = [n for n in new_nodes if n not in added]
         if fresh:

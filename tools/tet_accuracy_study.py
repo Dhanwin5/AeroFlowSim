@@ -12,6 +12,7 @@ Numerics keys (key=value) override the 3D defaults (gradient, limiter, venkat_k,
 
 import json
 import math
+import os
 import sys
 import time
 from pathlib import Path
@@ -118,8 +119,25 @@ def cone(kind, n, numerics):
     import aeroflowsim
     from validation.euler3d_cone import validate as v
     f = 16.0 / n
+    numerics = dict(numerics)
+    shock_box = numerics.pop("shock_box", None)     # cell size [m] in a box round the measured part of the shock
+    if shock_box:
+        # the box covers the whole quarter domain at the measured radii (x 0.02-0.19 m, r up to 0.12 m), so every
+        # azimuthal plane gets the same cells: the refinement is not tuned to the measuring plane
+        import aeroflowsim.geometry_model as gm
+        from aeroflowsim.geometry_model.operations3d import Refinement3D
+        plain = gm.template_document
+
+        def with_box(case):
+            doc = plain(case)
+            doc.add(Refinement3D("op90", shape="box", x0=0.02, y0=0.0, z0=0.0, x1=0.19, y1=0.12, z1=0.12,
+                                 size=float(shock_box)))
+            return doc
+        gm.template_document = with_box
     out = aeroflowsim.run_case("cases/external_3d", {**v.BASE, "surface_size": 0.015 * f, "farfield_size": 0.06 * f,
                                                      **numerics})
+    if shock_box:
+        gm.template_document = plain
     m0 = v._measure(out)
     c, s_ = math.cos(math.pi / 4), math.sin(math.pi / 4)
     X = out.mesh.nodes.copy()                       # rotate the 45-deg plane onto z = 0: y' = c y + s z, z' = -s y + c z
@@ -164,6 +182,9 @@ def main(argv):
            "residual": float(out.residuals.max(axis=1)[-1]) if len(out.residuals) else None,
            "time_s": round(time.perf_counter() - t0, 1), **values}
     print(json.dumps(row))
+    history = os.environ.get("AFS_STUDY_HISTORY")   # optional: save the residual history (one row per iteration)
+    if history and len(out.residuals):
+        np.savetxt(history, np.asarray(out.residuals, dtype=float))
     OUT.parent.mkdir(parents=True, exist_ok=True)
     with OUT.open("a") as f:
         f.write(json.dumps(row) + "\n")

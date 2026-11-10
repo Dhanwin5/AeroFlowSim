@@ -165,12 +165,12 @@ key = "surface_size"
 label = "Cell size on the wall / throat diameter"
 unit = "-"
 type = "float"
-default = 0.2
+default = 0.1
 min = 1e-05
 max = 1.0
 group = "Mesh"
 step = "mesh"
-help = "Size of the triangles on the nozzle wall, in throat diameters (0.2: five cells across the throat)."
+help = "Size of the triangles on the nozzle wall, in throat diameters (0.1: ten cells across the throat; with five the mass flow is about 3 % too high)."
 
 [[input]]
 key = "farfield_size"
