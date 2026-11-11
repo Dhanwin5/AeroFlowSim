@@ -222,6 +222,36 @@ cells > 3M limit). So the sphere gap is not field resolution either. Note the wa
 - New gaps: (1) layers at sharp tips; (2) sliver tetrahedra at a cone tip; (3) a convergence verdict "residual
   oscillating locally, quantities of interest steady" as its own status (needed for viscous / hypersonic flow later).
 
+### 1g. Sphere: what the stand-off error is NOT, and the wake (done, 2026-11-11) - NOT SOLVED
+
+Validation mesh (20 mm wall, quarter domain): 0.2269 R (Billig 0.2050, limit 0.2152). Each suspect tested:
+- **Nose refinement** (ball r = 0.8 R round the nose): 5 mm 0.2238, 2.5 mm 0.2721, neither converged. Finer = worse.
+- **Carbuncle:** on the 2.5 mm mesh the shock bulges forward on the axis (45-deg plane: 0.273 R at 0 deg, 0.225 R at
+  10-20 deg). HLLE on every face (experiment) removes the bulge (0.223 / 0.221) but not the error. Widening the HLLE band
+  by 1 / 2 cell layers (SENSOR_SPREAD): bulge 0.233 / 0.229 R, but the 20 mm mesh stopped converging. Reverted (no solver
+  change is left from this; 2D bit for bit).
+- **Cell shape:** 2D axisymmetric on triangles, 20 mm wall: 0.2142 = the structured grid (0.2142). Not the cause.
+- **Quarter-domain axis** (two symmetry planes): half domain 0.2297, not converged. Not the cause.
+- **Measurement:** same 3D solution, cell values 0.2230 (0.2209 within 0.05 R) vs node values 0.2269: +0.004 from the
+  node averaging, not the cause. The axis profile is a clean shock 2 cells wide at x/R = -1.22.
+- **2D fine triangles** (5 / 2.5 mm): 2D defaults diverge at the switch to second order (it. 207 / 443); 3D numerics
+  never converge (stall ~1e-3) but give 0.2153 / 0.2124 (pass). First order converges (8e-7). Limiter K = 5, freeze at
+  2 orders, HLLE everywhere, no carbuncle fix: none converges. Comparing p 10 iterations apart: ALL 989 oscillating
+  cells are in the WAKE (x/R 1.8-3.6, dp up to 51 %); the forebody is converged to 5e-9. As for the cone's base: the
+  inviscid wake has no unique steady solution.
+- **3D forebody only** (domain ends at x = 0; tried with a temporary negative "downstream", reverted): 163k cells
+  (Gmsh fills the whole domain with ~3 mm cells: the far-field size is lost when the outflow plane cuts the sphere),
+  NOT converged, 0.2327 R; the wake oscillation is gone, and what remains is 18 cells AT THE BOW SHOCK (x/R -1.25..-1.07,
+  r/R 0.1-0.7, dp up to 9e-3).
+- **Conclusion so far:** on fine tetrahedra the 3D bow shock itself is unsteady and sits further out (0.223-0.233 R)
+  than on 2D triangles of the same size (0.212-0.215 R). This is a genuine shock-capturing problem of the 3D scheme on
+  tetrahedra (a shock instability of the carbuncle family), not a mesh, measurement or set-up problem. Its cure is new
+  numerics (e.g. a rotated / shock-aligned Riemann solver in 3D, or a dissipation model built for tetrahedra) and
+  needs its own design work with 2D re-validation.
+- Process slips found: input names unknown to a template are silently ignored by run_case (an experiment used
+  `freeze_limiter_orders`; the input is `freeze_limiter`) - a gap; the 2D fine-triangle divergence at the switch to
+  second order - a gap.
+
 ### Where the stage stands (2026-11-10, end of session 1)
 - Ramp: cause = measurement bug (fixed, committed) + coarse 16-cell box. ASKED the user whether to score on 32 cells.
 - Nozzle: cause = 5 cells across the throat. Part 2: default surface_size 0.1 (10 cells: mdot 1.005, thrust 1.002).

@@ -160,9 +160,25 @@ def sphere(kind, n, numerics):
     as key=value (e.g. inflation=True, farfield_size=0.12, max_iter=8000). Stand-off / R."""
     import aeroflowsim
     from validation.euler3d_sphere import validate as v
+    numerics = dict(numerics)
+    nose_ball = numerics.pop("nose_ball", None)     # cell size [m] in a ball round the nose (shock + shock layer)
     inputs = {**v.SPHERE_3D, "surface_size": 0.02 * 16.0 / n, "farfield_size": 0.12, "mach": 3.0, "max_iter": 8000,
               **numerics}
-    out = aeroflowsim.run_case("cases/external_3d", inputs)
+    import aeroflowsim.geometry_model as gm
+    plain = gm.template_document
+    if nose_ball:
+        from aeroflowsim.geometry_model.operations3d import Refinement3D
+
+        def with_ball(case):                         # centre at the nose (x = -R), radius 0.8 R: shock at ~1.2 R
+            doc = plain(case)
+            doc.add(Refinement3D("op90", shape="sphere", xc=-v.R, yc=0.0, zc=0.0, radius=0.8 * v.R,
+                                 size=float(nose_ball)))
+            return doc
+        gm.template_document = with_ball
+    try:
+        out = aeroflowsim.run_case("cases/external_3d", inputs)
+    finally:
+        gm.template_document = plain
 
     class _O:
         status = "converged" if out.result.converged else "not converged"
