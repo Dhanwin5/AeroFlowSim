@@ -284,7 +284,14 @@ Validation mesh (20 mm wall, quarter domain): 0.2269 R (Billig 0.2050, limit 0.2
   result continues it rather than offering a fresh start; (c) a fresh run's info has continued_from = None or 0
   depending on the path (cosmetic).
 
-### Where the stage stands (2026-11-10, end of session 1)
+### Where the stage stands (2026-11-12, end of the stage)
+- Done: Parts 1-5. Cone, ramp, 3D nozzle PASS in the full report (34 of 36); 2D bit for bit; tests pass (+4 user-action
+  tests); docs: theory manual 13l, gap register, CHANGELOG, audit section 1.
+- NOT done: the sphere (quality gate "the four FAIL cases PASS" is not met). It needs new numerics and moved, with the
+  user's choice "Part 3 now, sphere later" (11 Nov 2026), to its own stage `3d_shock_stability.md`, which comes BEFORE
+  the 3D Results workspace (`3d_results_workspace.md`). Nothing released or announced.
+
+### Where the stage stood (2026-11-10, end of session 1)
 - Ramp: cause = measurement bug (fixed, committed) + coarse 16-cell box. ASKED the user whether to score on 32 cells.
 - Nozzle: cause = 5 cells across the throat. Part 2: default surface_size 0.1 (10 cells: mdot 1.005, thrust 1.002).
 - Cone: cause = resolution (first order in h, converges to TM). Part 2: shock refinement or finer sizes (ASK).

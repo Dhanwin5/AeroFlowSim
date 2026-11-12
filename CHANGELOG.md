@@ -1,5 +1,26 @@
 # Changelog
 
+## Unreleased - 3D accuracy on tetrahedra (November 2026)
+
+Three of the four failing 3D validation cases now pass; nothing is released or announced (3D is not yet at the 2D
+standard). The full validation report: 34 of 36 cases pass (was 31 of 35). No solver code changed: every 2D number in
+`validation/report.md` is identical.
+
+- **3D nozzle** (`nozzle_3d`): the default mesh has 10 cells across the throat (surface size 0.1, was 0.2). Mass flow
+  vs the axisymmetric nozzle 1.028 -> 1.005, thrust 1.023 -> 1.002: PASS. Runs take longer (about 46,000 cells). The
+  3D laminar nozzle comparison moved with it (Cd ratio 1.008 -> 1.012, still PASS). Projects saved before keep their
+  own mesh size (shown as "needs update": press Run).
+- **3D ramp validation:** a bug in the stand-off measurement (empty bins counted as zero pressure) is fixed; scored on
+  32 cells per side (user's decision, tolerance unchanged): 1.83 -> 1.018, PASS.
+- **3D cone validation:** a refinement box at the shock and the domain ending at the cone base (re-registered with
+  the user's OK; reference and tolerance unchanged): PASS (31.95 vs 31.21 deg).
+- **external_3d:** "Downstream" may now be 0 (the domain ends at the back of the body).
+- **Prism layers:** at a sharp tip where the layers cross, the mesher now says so clearly instead of failing with a
+  confusing error.
+- **Turbulent flat plate (NASA TMR, SA and SST)** run in the validation for the first time: PASS.
+- **Still failing:** the Mach 3 sphere on tetrahedra (bow-shock stand-off 0.2269 R, limit 0.2152 R): a shock
+  instability of the 3D scheme on fine tetrahedra, to be cured with new numerics in its own stage.
+
 ## 0.3.3 - Any AI app, not only Claude (November 2026)
 
 - **AeroFlowSim works with any AI app that supports MCP servers on your computer**, and now says so and helps with

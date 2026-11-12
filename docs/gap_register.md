@@ -9,7 +9,7 @@ the status of the items that moved, add any new gaps found, and report both to t
 **Status:** `done` · `partial` · `planned geometry workspace` (planned in that prompt) · `later` · `out of scope`
 **Priority:** **P1** needed for the 2D alpha release · **P2** needed for version 1.0 · **P3** nice to have
 
-Last updated: full 3D release (2026-11-07).
+Last updated: 3D accuracy on tetrahedra (2026-11-12).
 
 ## 1. Platform and GUI
 
@@ -161,7 +161,7 @@ Last updated: full 3D release (2026-11-07).
 | Unsteady flow (dual time stepping) | planned unsteady flow | P2 | |
 | 3D Euler solver (5 equations, every BC through the face normal, LU-SGS, forces with symmetry planes, 3D nozzles, 3D Results, autosave, memory check) | done | P1 | 3D Euler solver stage: free stream 1e-13 on every cell type, MMS order 1.75-1.97, validation/euler3d_* (see report.md); docs/roadmap/3d_euler_solver.md ledger |
 | Multiple fluid zones (Fragment / shared topology, cell zones, per-zone settings) | done | P2 | full 3D release: conformal zones (2D and 3D), per-zone name / size / exclude / start state, zone balance; per-zone physics (porous media, sources, moving frames) and non-conformal interfaces later |
-| Second-order robustness on triangles / tetrahedra at strong shocks | partial | P1 | full 3D release: MEASURED - 2D: structured polar cylinder converges to 0.698 R (+7.6 % from Billig = the correlation), triangles within 0.7 % of it. 3D sphere tets 60k / 144k / 359k: 0.2269 / 0.2236 / 0.2230 R vs structured 0.2139: mostly resolution, but it levels off ~3.5 % above (open; next: longer runs for the wake residual, HLLE blend on skewed faces). Validation rows vs Billig stay SHORTFALLS |
+| Second-order robustness on triangles / tetrahedra at strong shocks | partial | P1 | 3D accuracy on tetrahedra: cone, ramp, 3D nozzle now PASS (causes: resolution, a measurement bug, 5 cells across the throat; theory manual 13l). Sphere Mach 3 still FAIL (0.2269 R, limit 0.2152): a bow-shock instability on fine tetrahedra (18 cells at the shock never settle; 2D triangles of the same size pass). Needs new numerics: stage `3d_shock_stability.md` |
 | Inviscid blunt-body wake on unstructured meshes not steady to round-off (126k sphere timing target cannot be met as defined) | partial | P2 | viscous stage: with viscosity the cylinder wake at Re 40 is a steady recirculation (validation/viscous_cylinder_re40, converged check); inviscid case unchanged. Earlier: robust-second-order stage: residual ~1e-4 held by ~1 % of the cells behind sphere / cylinder (implicit and explicit alike) while Cd settles to 5 digits; forebody results judged with the monitors. Expected to disappear with viscosity (laminar stage) |
 | Far-field near-sonic outflow blend in 2D | later | P2 | not adopted in the robust stage either: it would change 2D numbers |
 | Far-field near-sonic outflow blend (normal Mach 0.9-1.1) in 2D | later | P2 | 3D only (2D bit for bit); adopt in 2D with a re-validation |
@@ -244,7 +244,18 @@ Last updated: full 3D release (2026-11-07).
 | Contributing guide, code of conduct, issue templates, security policy | done | P2 | post-processing and alpha release |
 | Repository pre-public check | done | P1 | post-processing and alpha release: no secrets, personal paths or large binaries in history; CAD test files are generated; commit e-mail becomes public |
 | Optional web demo | later | P3 | |
-| 3D nozzle vs axisymmetric on the default tetrahedral mesh: mass flow +2.8 %, thrust +2.3 % (Isp 0.49 %) | partial | P2 | full 3D release SHORTFALL (pre-registered 2 %); suspected throat resolution (5 cells across the throat); a finer-mesh run is in the ledger |
+| 3D nozzle vs axisymmetric on the default tetrahedral mesh: mass flow +2.8 %, thrust +2.3 % (Isp 0.49 %) | done | P2 | 3D accuracy on tetrahedra: cause 5 cells across the throat (order 2.5 on halving h); default surface_size 0.1: mass flow 1.005, thrust 1.002, Isp 0.997, PASS. Still 'not converged' at 20,000 iterations (monitors settled) |
 | Axisymmetric O-grid 640 x 180 with far field 10 D diverged at iteration 225 (sphere Mach 3) | later | P3 | found in the full 3D release shock study; Medium / Fine converge |
 | Validation references that are correlations (Billig) vs mesh-converged Euler | later | P2 | full 3D release: Billig differs from converged Euler by +7.6 % (cylinder M3), +4.4 % (sphere M3); add the structured mesh-converged value as a second reference |
+| 3D bow-shock instability on fine tetrahedra (sphere Mach 3 stand-off 0.223-0.233 R vs 0.214 on 2D triangles) | open | P1 | 3D accuracy on tetrahedra, ledger 1g: not wall, cell shape, axis, measurement or wake. Cure = new numerics (rotated / shock-aligned Riemann solver or dissipation built for tetrahedra), MMS + full re-validation: `docs/roadmap/3d_shock_stability.md` |
+| Prism layers at sharp tips and edges (cone tip): layer tops cross, meshing fails | open | P2 | 3D accuracy on tetrahedra: now a clear error message (`workspace_mesh3d._inflate`); commercial meshers thin or stop the layers at sharp tips automatically |
+| Sliver tetrahedra at a cone tip (equivolume skewness 1.0, dihedral 1.1 deg) | open | P2 | 3D accuracy on tetrahedra: did not cause the cone's stall, but a quality problem of its own (tip size field / local optimisation) |
+| Convergence status 'residual oscillating locally, quantities of interest steady' | open | P2 | 3D accuracy on tetrahedra: inviscid base / wake regions oscillate while the measured shock is fixed to 14 digits; needed for viscous and hypersonic flows too (monitor-based convergence, as Fluent / STAR-CCM+) |
+| run_case silently ignores input names unknown to the template | open | P1 | 3D accuracy on tetrahedra: an experiment used `freeze_limiter_orders` (the input is `freeze_limiter`) without any error. Unknown inputs should be refused with the list of valid names (CLI, scripts, connector) |
+| 2D fine triangles (sphere 5 / 2.5 mm) diverge at the switch to second order with the 2D defaults | open | P2 | 3D accuracy on tetrahedra, ledger 1g: first order converges; 3D numerics (node GG, K = 1, update limit) do not diverge but stall in the wake |
+| Domain cut through a body (outflow plane at x = 0) loses the far-field size: Gmsh fills it with wall-size cells | open | P3 | 3D accuracy on tetrahedra: forebody-only sphere gave 163k ~3 mm cells instead of a graded mesh |
+| Reopened old project keeps an old template default silently (nozzle_3d surface_size 0.2 vs the new 0.1) | open | P2 | 3D accuracy on tetrahedra, Part 4: keeping it is right (reproducibility), but the user should be told 'the default changed'; needs the template defaults stored in project.yaml |
+| Run on an older version's result continues it instead of offering a fresh start; a run that used all its iterations stops with 'raise Maximum iterations' | open | P2 | 3D accuracy on tetrahedra, Part 4 (same in 2D). Also cosmetic: a fresh run records continued_from = None or 0 depending on the path |
+| Turbulent flat plate (TMR, SA + SST) takes ~6 h in the full validation; finest SA grids stop at 150,000 iterations (residual ~1e-5) | open | P2 | 3D accuracy on tetrahedra, first full run: PASS (0.64 % / 0.99 %, tol 1 %); speed of RANS convergence (implicit turbulence source terms) |
+| GitHub releases v0.3.1 and v0.3.2 ('Latest') have no installer assets; only v0.3.0 has AeroFlowSim-0.3.0-setup.exe | open | P2 | found 2026-11-11; users opening 'Latest' find no download |
 | Plume region of a half nozzle (y >= 0 only) | later | P3 | Revolve sectors start at +y; quarter and full nozzles work |

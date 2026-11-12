@@ -1436,6 +1436,71 @@ References: Billig (1967) J. Spacecraft Rockets 4(6); Roache (1998) Verification
 and Engineering (Richardson extrapolation, observed order); ANSYS Fluent User's Guide, cell zones and interior faces;
 Geuzaine & Remacle (2009) Int. J. Numer. Meth. Eng. 79(11) (Gmsh), OpenCASCADE BOPAlgo (general fuse / fragment).
 
+## 13l. 3D accuracy on tetrahedra: what was wrong and what changed (3D accuracy on tetrahedra stage)
+
+The full 3D release left four 3D validation cases failing (cone, ramp, sphere, 3D nozzle). This stage diagnosed each
+one with controlled experiments (one change at a time, `tools/tet_accuracy_study.py`, every run a line of
+`validation/results/tet_study.jsonl`) before changing anything. No solver code changed: three of the four causes were
+the mesh and the measurement, and the fourth needs new numerics (below). Every 2D number in `validation/report.md` is
+unchanged.
+
+**Order of convergence from a mesh series.** For a quantity q on meshes with cell sizes h1 > h2 (ratio r = h1/h2) and a
+known exact value q*, the errors e_i = |q_i - q*| give the observed order
+
+    p = ln(e1 / e2) / ln(r)
+
+and, without q*, three meshes give p from the differences (Roache 1998). With p known, Richardson extrapolation
+estimates the mesh-converged value q0 = q2 + (q2 - q1) / (r^p - 1). Every cause below was found this way: if the error
+falls at the order of the scheme as h falls, it is discretisation error of a coarse mesh; if it levels off, it is not.
+
+**Ramp (tetrahedra vs hexahedra stand-off 1.83): a measurement bug plus a coarse box.** The stand-off routine
+(`validation/euler3d_ramp/validate.py`, `_standoff`) averages the wall-row cells into 3n x-bins; an EMPTY bin gave
+p = 0 (`bincount / max(count, 1)`), and the half-level search paired it with the next filled bin. Hexahedra have one
+cell centre per three bins, so their shock "snapped" to empty bins; scattered tetrahedral centres fill most bins. A
+second, cell-type-neutral measurement (pressure interpolated linearly from the cell centres along fixed lines y = h)
+gave tet / hex within 1.3 % on the same solutions. Fixed: empty bins are skipped. With the fix the 16-cell box still
+gives 1.125 (the stand-off is only 2 cells there); on 32 cells per side 1.018. Scored on 32 cells since 10 Nov 2026
+(user's decision), tolerance unchanged. Nothing in the scheme (gradient, limiter, HLLE blend, first order) moved the
+shock by more than 0.5 % on either cell type.
+
+**3D nozzle (mass flow +2.8 %, thrust +2.3 %): five cells across the throat.** Mass is conserved (inflow / outflow
+1.00001); the faceted 3D throat is SMALLER than the circle (area ratio 0.9886), so geometry cannot raise the mass flow.
+Halving h (surface_size 0.2 -> 0.1, 10 cells across the throat, 46,464 cells) cuts the excess from 2.80 % to 0.51 %:
+p = ln(0.0280 / 0.0051) / ln 2 = 2.5, the error of an under-resolved sonic line. The template default is now 0.1:
+mass flow 1.005, thrust 1.002, Isp 0.997 (tolerance 2 %).
+
+**Cone (shock angle 33.4 vs 31.2 deg): resolution, then the base wake.** On the validation sizes scaled by 16/n the
+error falls 2.19 -> 1.85 -> 1.17 -> 0.88 deg (n = 16, 23, 32, 45): p ~ 0.8-1, the expected first order at a captured
+discontinuity; Richardson of the two finest: ~31.4 deg. The angle at z = 0+ (a symmetry plane) and in the 45-degree
+plane agree, so the symmetry plane is not the cause. Fix: a refinement box of 5 mm cells over the whole quarter domain
+at the measured radii (x 0.02-0.19 m, r up to 0.12 m, so no azimuthal plane is favoured). That run did not converge:
+comparing p ten iterations apart, the median cell changes by 2e-14, but 463 cells just behind the flat base change by
+up to 8 %. The inviscid dead-air region behind a blunt base has no unique steady Euler solution; in supersonic flow it
+cannot reach the measured shock (the angle was identical to 14 digits at 6,000 and 20,000 iterations). The domain now
+ends at the base plane (`external_3d` input `downstream` accepts 0), the standard set-up for a Taylor-Maccoll
+comparison: 129,757 cells, converged in 733 iterations, beta 31.946 deg (2.37 %, tolerance 3 %), Cp 1.45 % (tol. 2 %).
+
+**Sphere (stand-off 0.2269 R, limit 0.2152 R): a shock instability on fine tetrahedra - NOT fixed.** Ruled out, one at a
+time: the faceted wall (prism layers on the wall: 0.22694 R), the cell shape (2D axisymmetric triangles of the same 20 mm
+size: 0.2142 R = the structured value), the quarter-domain axis (half domain 0.2297 R), the measurement (cell values
+0.2230 vs node values 0.2269: +0.004 R), and the wake (cut off: the forebody alone, 0.2327 R). Refining at the nose
+makes it WORSE (5 mm 0.2238, 2.5 mm 0.2721 R with a bulge on the axis), and neither run converges. On the forebody-only
+mesh the flow behind the shock is converged to ~1e-15, while 18 cells AT the bow shock keep changing (dp up to 9e-3).
+The same solver on 2D triangles of the same size converges and passes (0.2124-0.2153 R). This is the shock-instability
+family of the carbuncle (Quirk 1994; Pandolfi & D'Ambrosio 2001): an upwind scheme with low dissipation on faces
+aligned with a strong shock lets odd-even perturbations grow. The present cure is a pressure-jump sensor that blends
+HLLC into HLLE over about two cells (section 12); on fine tetrahedra that band is not wide or not well-aimed enough
+(widening it by one or two cell layers shrinks the bulge but stops convergence on the 20 mm mesh). Serious codes cure
+this with a dissipation built for multidimensional shocks: rotated Riemann solvers (Nishikawa & Kitamura 2008),
+shock-aligned HLLE / HLLC hybrids, or entropy-consistent dissipation on simplices. That is new numerics with its own MMS
+order check and full 2D / 3D re-validation: the stage "3D shock stability on tetrahedra"
+(`docs/roadmap/3d_shock_stability.md`).
+
+**Where in the code.** `validation/euler3d_ramp/validate.py` (`_standoff`, empty bins), `cases/nozzle_3d/schema.toml`
+(`surface_size` 0.1), `cases/external_3d/schema.toml` (`downstream` min 0), `validation/euler3d_cone/validate.py`
+(`SHOCK_BOX`, `_shock_box`), `aeroflowsim/workspace_mesh3d.py` (`_inflate`: a clear error when prism layers cross at a
+sharp tip), `tools/tet_accuracy_study.py` (the experiments).
+
 ## 14. New shapes, nozzle contours and intakes (Shapes, grids and mesh import stage, part 1)
 
 Code: `aeroflowsim/shapes/` (one `.toml` + `.py` per shape), `aeroflowsim/nozzle_contours.py`,
@@ -1703,6 +1768,8 @@ SDK, version pinned in the `ai` extra).
 - Lovely, D., Haimes, R. (1999). Shock detection from computational fluid dynamics results. AIAA Paper 99-3285.
 - Michalak, C., Ollivier-Gooch, C. (2008). Limiters for unstructured higher-order accurate solutions of the Euler
   equations. AIAA Paper 2008-776.
+- Pandolfi, M., D'Ambrosio, D. (2001). Numerical instabilities in upwind methods: analysis and cures for the
+  "carbuncle" phenomenon. *J. Comput. Phys.* 166, 271-301.
 - Roache, P. J. (1998). *Verification and Validation in Computational Science and Engineering*. Hermosa.
 - Roy, C. J., Nelson, C. C., Smith, T. M., Ober, C. C. (2004). Verification of Euler/Navier-Stokes codes using the
   method of manufactured solutions. *Int. J. Numer. Meth. Fluids* 44, 599-620.

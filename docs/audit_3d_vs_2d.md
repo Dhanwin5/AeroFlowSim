@@ -5,22 +5,26 @@ its 2D Results workspace. Everything below is BELOW that bar and blocks announci
 
 ## 1. Validation (most serious)
 
-| Case | Result | Note |
-|---|---|---|
-| 10 deg cone, Mach 2 (3D Euler) vs Taylor-Maccoll | **FAIL**: shock angle 33.39 vs 31.21 deg (7.0 %, tol 3 %) | surface Cp passes (1.7 %) |
-| 30 deg ramp, tetrahedra vs hexahedra | **FAIL**: stand-off ratio 1.83 (tol 2 %) | tetrahedra place the detached shock 83 % further out |
-| Sphere Mach 3, 3D tetrahedra vs Billig | **FAIL**: 0.2269 vs 0.2050 R (10.7 %) | 2D axisymmetric run is consistent (4.5 %, pass); the tetrahedral result levels off ~3.5 % above the structured value |
-| 3D quarter nozzle vs axisymmetric | **FAIL**: mass flow +2.8 %, thrust +2.3 % (tol 2 %) | Isp passes (0.49 %) |
-| ONERA M6 (Euler) | pass, at the limit (Cp RMS 0.0996 vs 0.10) | Spalart-Allmaras M6 not run |
-| 3D turbulent (SA / SST) | **not validated** in 3D | only 2D flat plate / NACA; TMR flat plate NOT RUN |
-| 3D laminar | square duct SHORTFALL (3.9 % / 3.4 %); CubeSat nozzle pass | |
+**Update 12 November 2026 (3D accuracy on tetrahedra stage, full `validation/report.md`):** three of the four failing
+rows now pass; the sphere does not. Causes in `docs/theory_manual.md` section 13l.
 
-Common thread: on tetrahedra, shocks sit too far from the body and mass flow through a tetrahedral throat is too
-high. That is a solver-accuracy problem on 3D simplex meshes, not a GUI problem, and it must be understood and fixed
-(or the 3D default mesh changed, e.g. prism / hexahedral-dominant) before 3D results can be trusted at the 2D level.
+| Case | Result (10 Nov) | Now (12 Nov) | Cause |
+|---|---|---|---|
+| 10 deg cone, Mach 2 (3D Euler) vs Taylor-Maccoll | **FAIL**: 33.39 vs 31.21 deg (7.0 %, tol 3 %) | **PASS**: 31.95 deg (2.37 %), Cp 1.45 % | resolution (first order in h) + base wake; shock box and domain ending at the base (user approved) |
+| 30 deg ramp, tetrahedra vs hexahedra | **FAIL**: stand-off ratio 1.83 (tol 2 %) | **PASS**: 1.018 | measurement bug (empty bins = zero pressure) + 2-cell stand-off; scored on 32 cells (user approved) |
+| Sphere Mach 3, 3D tetrahedra vs Billig | **FAIL**: 0.2269 vs 0.2050 R (10.7 %) | **FAIL** (unchanged) | bow-shock instability of the 3D scheme on fine tetrahedra; 2D triangles of the same size pass. New numerics needed: `docs/roadmap/3d_shock_stability.md` |
+| 3D quarter nozzle vs axisymmetric | **FAIL**: mass flow +2.8 %, thrust +2.3 % | **PASS**: +0.5 %, +0.2 % | 5 cells across the throat; default now 10 |
+| ONERA M6 (Euler) | pass, at the limit (Cp RMS 0.0996 vs 0.10) | unchanged | Spalart-Allmaras M6 not run |
+| 3D turbulent (SA / SST) | **not validated** in 3D | unchanged in 3D; TMR 2D flat plate now run: PASS (SA 0.64 %, SST 0.99 %) | |
+| 3D laminar | square duct SHORTFALL (3.9 % / 3.4 %); CubeSat nozzle pass | unchanged | |
 
-Correction: I said on 8 Nov that "the cone, ramp and nozzle validation cases pass". That was wrong: cone, ramp,
-sphere and the 3D nozzle mass flow / thrust FAIL in validation/report.md.
+The earlier "common thread" (shocks too far out and too much mass flow on tetrahedra) was mostly coarse meshes and one
+measurement bug, not the scheme. What remains is one real scheme problem: a strong bow shock on fine tetrahedra does
+not settle (sphere).
+
+Correction: I said on 8 Nov that "the cone, ramp and nozzle validation cases pass". That was wrong at the time: cone,
+ramp, sphere and the 3D nozzle mass flow / thrust FAILED in validation/report.md (they pass since 12 Nov, except the
+sphere).
 
 ## 2. Results step (the gap the user found)
 
@@ -79,8 +83,8 @@ describe 3D as complete: they must be corrected to say what is not at the 2D sta
 
 ## What "3D at the 2D standard" needs (order)
 
-1. Solver accuracy on tetrahedra: shock position (cone, ramp, sphere) and throat mass flow, until the four FAIL rows
-   pass, or a better default 3D mesh (prism / hex-dominant) that passes them.
+1. Solver accuracy on tetrahedra: cone, ramp and throat mass flow done (12 Nov); the sphere's bow-shock instability
+   remains (stage `3d_shock_stability.md`).
 2. 3D Results = the 2D Results workspace (every row of section 2), with tests and walk-throughs.
 3. 3D geometry sketching (mouse sketch on a plane, constraints) for revolve / extrude.
 4. Fluent 3D import and a 3D `imported_mesh`.

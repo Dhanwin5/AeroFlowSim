@@ -21,7 +21,9 @@ between sessions by hand.
 | Viscous flow (laminar + RANS) | `laminar_viscous.md` | Laminar Navier-Stokes and RANS (Spalart-Allmaras, k-omega SST), 2D, axisymmetric and 3D: walls, skin friction, heat flux, cube-sat nozzle losses | done (see its ledger for what moved on) |
 | AI connector | `ai_connector.md` | MCP server + skill: Claude or any MCP app sets up, runs and reports AeroFlowSim projects safely | done |
 | Full 3D release | `full_3d_release.md` | Shock position on tetrahedra, multiple zones, 3D Results panels, 3D nozzle template, ONERA M6, release v0.3.0 | released as 0.3.0 but NOT at the 2D standard: see `docs/audit_3d_vs_2d.md` (4 failing 3D validation cases, 3D Results far below 2D) |
-| 3D accuracy on tetrahedra | `3d_accuracy_on_tetrahedra.md` | Diagnose and fix shock position and throat mass flow on tetrahedra until the 4 failing 3D cases pass (first of four stages to 3D at the 2D standard) | **next** |
+| 3D accuracy on tetrahedra | `3d_accuracy_on_tetrahedra.md` | Diagnose and fix shock position and throat mass flow on tetrahedra (first of five stages to 3D at the 2D standard) | done except the sphere: cone, ramp, 3D nozzle pass; the sphere moved to the next stage |
+| 3D shock stability on tetrahedra | `3d_shock_stability.md` | New shock-capturing numerics so a strong bow shock settles on fine tetrahedra (sphere Mach 3) | **next** |
+| 3D Results workspace | `3d_results_workspace.md` | The 3D Results step becomes the 2D Results workspace (every row of audit section 2) | after 3D shock stability |
 | Low-Mach preconditioning | `low_mach_preconditioning.md` | Weiss-Smith preconditioning: accurate, fast steady flows at any Mach number | after 3D reaches the 2D standard |
 
 Earlier stages (desktop GUI, geometry workspace, gas library and units, 2D Euler solver) were planned before this
@@ -45,6 +47,8 @@ wiring (GUI, file formats, workflows, integrations, docs). Each stage file names
 | Viscous flow (laminar + RANS) | Opus | viscous fluxes, turbulence models, wall BCs, MMS for Navier-Stokes |
 | Full 3D release | Opus | simplex shock accuracy, zone topology, 3D turbulent validation |
 | 3D accuracy on tetrahedra | Opus | simplex-mesh numerics, controlled diagnosis |
+| 3D shock stability on tetrahedra | Opus | new shock-capturing numerics, full re-validation |
+| 3D Results workspace | Sonnet | GUI building on the existing 2D workspace |
 | Low-Mach preconditioning | Opus | changes the equations' eigenstructure |
 | AI assistant | Sonnet | integration and GUI around a clear rule (the assistant only fills inputs) |
 | AI connector | Sonnet | protocol plumbing and safety rules around the existing engine |
