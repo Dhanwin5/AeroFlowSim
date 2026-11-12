@@ -269,6 +269,21 @@ Validation mesh (20 mm wall, quarter domain): 0.2269 R (Billig 0.2050, limit 0.2
 - Tests: 1366 passed, 1 skipped. cases/nozzle_3d smoke test (40 iterations) pinned to surface_size 0.2: on the finer
   default mesh the exit-plane and wall thrust have not yet agreed after 40 iterations.
 
+### Ledger 4 (2026-11-12): Part 4, the user's actions on a 3D project
+
+`tests/test_user_actions_3d.py` (4 tests, all pass, ~16 s):
+- New project: nozzle_3d gets surface_size 0.1 (10 cells across the throat); external_3d accepts downstream = 0.
+- Change a mesh input: mesh, run and results show "needs update"; Run re-meshes and starts from scratch on the new mesh.
+- Stop a 3D run after 15 iterations: results of that moment, "stopped"; continue: iteration count carries on.
+- Reopen a project saved by 0.3: warning "the template has changed", mesh and run "needs update" (old results never
+  shown as current), the user's saved inputs kept (surface_size 0.2 stays: reproducibility). Run re-meshes and carries
+  on from the old result on the identical mesh; if that run had used all its iterations, Run stops with "raise
+  Maximum iterations ... or start from scratch" (same as 2D). Both choices tested.
+- Findings for the gap register: (a) a reopened old project keeps the OLD default mesh size silently: nothing tells
+  the user the template's default changed (needs the defaults stored in project.yaml); (b) Run on an older version's
+  result continues it rather than offering a fresh start; (c) a fresh run's info has continued_from = None or 0
+  depending on the path (cosmetic).
+
 ### Where the stage stands (2026-11-10, end of session 1)
 - Ramp: cause = measurement bug (fixed, committed) + coarse 16-cell box. ASKED the user whether to score on 32 cells.
 - Nozzle: cause = 5 cells across the throat. Part 2: default surface_size 0.1 (10 cells: mdot 1.005, thrust 1.002).
