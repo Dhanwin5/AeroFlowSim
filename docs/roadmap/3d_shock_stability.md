@@ -153,3 +153,9 @@ caused by HLLC (gone with HLLE). Scale: a 20 mm cell is 0.4 R; the bias 0.012 R 
 CONCLUSION SO FAR: the validation miss is a STEADY error of the tetrahedral scheme, not the instability this stage was
 named after. Next: does a different flux (rotated hybrid, Nishikawa & Kitamura 2008; experiments `rotated_band`,
 `rotated_all`, NumPy path) move the steady value?
+- E5 rotated hybrid (NumPy, 20 mm, 8,000 it): `rotated_band` (rotated instead of HLLE inside the sensor band): settled
+  (dp 1.2e-11), **0.2210**, but nose pressure **1.065 p0'** (6.5 % above pitot: unphysical) - rejected as it stands.
+  `rotated_all`: NOT settled (15,904 cells, dp 2 %), 0.2238 - unstable here. Neither reaches 0.2152.
+Next candidates for the steady error (one at a time): first-order 3D vs first-order 2D-axi on matched sizes (removes
+reconstruction); gradient method (least squares vs Green-Gauss nodes) in 3D; the stagnation-pressure overshoot of
+rotated_band (why the nose exceeds p0').
