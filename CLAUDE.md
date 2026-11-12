@@ -288,6 +288,17 @@ Commands (from the project folder):
     this session that belongs to it. Behaviour must match the best commercial CFD tools by default; walk
     through the user's next actions (stop, run again, change an input, re-mesh, reopen) for every feature.
 
+20. **Validation discipline (learned in the 3D accuracy stage):**
+    - "Done" means `validation/report.md` says PASS after a run whose report you have read; never claim a result
+      from memory, a partial log or a single study run.
+    - Test every new measurement (stand-off, shock angle, mass flow, ...) on a field with a known answer before
+      trusting it on a real case.
+    - Before registering a validation mesh, run a refinement study (at least three meshes, observed order) and
+      show the registered mesh is in the converging range.
+    - A failing case is diagnosed with controlled experiments (one change at a time), never rationalised or
+      explained away; ask the user before changing any reference, tolerance or set-up.
+    - Make no claim about results (in chat, docs, release notes or posts) without reading the report first.
+
 ## Intelligence
 - **Principle:** intelligence assists, never replaces physics. Every suggestion is shown to the
   user, is editable, and is verified by the validity checks. The core software must work fully
