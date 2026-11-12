@@ -252,6 +252,23 @@ Validation mesh (20 mm wall, quarter domain): 0.2269 R (Billig 0.2050, limit 0.2
   `freeze_limiter_orders`; the input is `freeze_limiter`) - a gap; the 2D fine-triangle divergence at the switch to
   second order - a gap.
 
+### Ledger 3 (2026-11-12): Part 3, full re-validation
+
+`validation/run_all.py` (full set, solver unchanged since 9b4e329): **34 of 36 cases pass** (was 31 of 35).
+- euler3d_ramp: stand-off tet / hex 1.826 -> 1.018 (tolerance 2 %): PASS.
+- nozzle_3d: mass flow 1.028 -> 1.005, thrust 1.023 -> 1.002, Isp 0.9951 -> 0.9972: PASS (still "not converged"
+  at 20,000 iterations; the numbers pass).
+- euler3d_cone: unchanged, PASS (31.946 vs 31.206 deg, Cp 1.45 %).
+- nozzle_3d_laminar (rule 4: moved because the nozzle_3d default mesh is now finer): Cd ratio 1.0083 -> 1.0115,
+  Isp ratio 0.9957 -> 0.9967, still PASS; 3D run now ~80 min.
+- turbulent_flat_plate (first ever run): SA 0.639 %, SST 0.987 % (tolerance 1 %): PASS; ~6 h, finest SA grids stop
+  at 150,000 iterations (residual ~1e-5).
+- Still FAIL: euler3d_sphere (0.2269 vs limit 0.2152; ledger 1g, needs new numerics) and euler2d_cylinder_triangles
+  (unchanged, failing before this stage).
+- 2D: every number in report.md identical, only wall-clock times differ. MMS orders unchanged (2nd order ~2.0).
+- Tests: 1366 passed, 1 skipped. cases/nozzle_3d smoke test (40 iterations) pinned to surface_size 0.2: on the finer
+  default mesh the exit-plane and wall thrust have not yet agreed after 40 iterations.
+
 ### Where the stage stands (2026-11-10, end of session 1)
 - Ramp: cause = measurement bug (fixed, committed) + coarse 16-cell box. ASKED the user whether to score on 32 cells.
 - Nozzle: cause = 5 cells across the throat. Part 2: default surface_size 0.1 (10 cells: mdot 1.005, thrust 1.002).

@@ -2,7 +2,7 @@
  "name": "viscous_cubesat_nozzle",
  "title": "N2 cube-sat nozzle, laminar: discharge coefficient and Isp loss versus Reynolds number (axisymmetric)",
  "case": "cases/nozzle_axi",
- "date": "2026-11-08",
+ "date": "2026-11-12",
  "comparisons": [
   {
    "reference": {

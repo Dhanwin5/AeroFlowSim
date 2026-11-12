@@ -63,12 +63,12 @@ def test_plume_region_is_a_second_zone():
 
 def test_short_runs_mass_flow_thrust_and_plume_exit_numbers():
     import aeroflowsim
-    plain = aeroflowsim.run_case("cases/nozzle_3d", {"max_iter": 40})
+    plain = aeroflowsim.run_case("cases/nozzle_3d", {"max_iter": 40, "surface_size": 0.2})   # smoke test on the coarse mesh (default 0.1 needs more iterations)
     k = plain.result.key_numbers
     assert k["symmetry_factor"][0] == 4.0
     assert k["mdot"][0] == pytest.approx(k["mdot_1D"][0], rel=0.05)
     assert k["F_vacuum"][0] == pytest.approx(k["F_vacuum_wall"][0], rel=0.03)
-    plume = aeroflowsim.run_case("cases/nozzle_3d", {"max_iter": 40, "plume": True})
+    plume = aeroflowsim.run_case("cases/nozzle_3d", {"max_iter": 40, "plume": True, "surface_size": 0.2})
     kp = plume.result.key_numbers
     assert kp["mdot"][0] == pytest.approx(k["mdot"][0], rel=0.02)          # measured on the nozzle -> plume interface
     assert kp["F_vacuum"][0] == pytest.approx(k["F_vacuum"][0], rel=0.02)

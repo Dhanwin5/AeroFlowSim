@@ -2,7 +2,7 @@
  "name": "euler3d_ramp",
  "title": "30 deg ramp at Mach 2 on tetrahedra vs hexahedra (detached shock)",
  "case": "aeroflowsim/simple_meshes.py",
- "date": "2026-11-07",
+ "date": "2026-11-11",
  "comparisons": [
   {
    "reference": {
@@ -16,7 +16,7 @@
     "pending": "",
     "shortfall": ""
    },
-   "measured": 1.8263348577114353
+   "measured": 1.018225446481872
   },
   {
    "reference": {
@@ -47,25 +47,26 @@
   "rows": [
    [
     "tetrahedra",
-    "6,144",
-    "3,108",
+    "49,152",
+    "6,141",
     "yes",
-    "7",
-    "0.1478",
-    "203"
+    "120",
+    "0.1426",
+    "798"
    ],
    [
     "hexahedra",
-    "1,024",
-    "1,230",
+    "8,192",
+    "2,090",
     "yes",
-    "1",
-    "0.0809",
-    "108"
+    "9",
+    "0.1401",
+    "452"
    ]
   ],
   "notes": [
-   "Before the robust-second-order stage the tetrahedral run stalled at a residual of 0.26."
+   "Before the robust-second-order stage the tetrahedral run stalled at a residual of 0.26.",
+   "3D accuracy stage: empty x-bins of the stand-off measurement counted as p = 0 (biased the hexahedra); fixed. The 16-cell box (stand-off = 2 cells) gave 1.125 after the fix; scored on 32 cells since 10 Nov 2026 (user's decision), the tolerance unchanged."
   ]
  }
 }

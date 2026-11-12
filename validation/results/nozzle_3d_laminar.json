@@ -2,7 +2,7 @@
  "name": "nozzle_3d_laminar",
  "title": "3D quarter CubeSat nozzle, laminar with prism layers, vs the axisymmetric laminar nozzle",
  "case": "cases/nozzle_3d",
- "date": "2026-11-07",
+ "date": "2026-11-11",
  "comparisons": [
   {
    "reference": {
@@ -16,7 +16,7 @@
     "pending": "",
     "shortfall": ""
    },
-   "measured": 1.0082575832755167
+   "measured": 1.0115203503527685
   },
   {
    "reference": {
@@ -30,7 +30,7 @@
     "pending": "",
     "shortfall": ""
    },
-   "measured": 0.9956617868847839
+   "measured": 0.9966993201083091
   }
  ],
  "study": {
@@ -50,18 +50,18 @@
     "8,000",
     "10,726",
     "yes",
-    "33",
+    "38",
     "0.94400",
     "70.606"
    ],
    [
     "3D quarter laminar (nozzle_3d)",
-    "34,568",
+    "123,822",
     "30,000",
     "NO",
-    "678",
-    "0.95180",
-    "70.300"
+    "4777",
+    "0.95488",
+    "70.373"
    ]
   ],
   "notes": [

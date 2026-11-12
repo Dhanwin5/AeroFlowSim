@@ -1,0 +1,99 @@
+{
+ "name": "turbulent_flat_plate",
+ "title": "TMR 2D zero-pressure-gradient turbulent flat plate (SA, SST)",
+ "case": "aeroflowsim/euler (EulerSolver + turbulence.py)",
+ "date": "2026-11-12",
+ "comparisons": [
+  {
+   "reference": {
+    "id": "cf_sa",
+    "quantity": "Cf at x = 0.97008, Spalart-Allmaras (finest grid)",
+    "value": 0.00270562153,
+    "unit": "-",
+    "tolerance_percent": 1.0,
+    "source": "NASA TMR, 2DZP flat plate, FlatPlate/SA/cf_convergence.dat, CFL3D N = 208896 (tmbwg.github.io/turbmodels/flatplate_sa.html)",
+    "tolerance_percent_quick": 5.0,
+    "pending": "",
+    "shortfall": ""
+   },
+   "measured": 0.0027229174561834175
+  },
+  {
+   "reference": {
+    "id": "cf_sst",
+    "quantity": "Cf at x = 0.97008, k-omega SST (SST-V; finest grid)",
+    "value": 0.00269085355,
+    "unit": "-",
+    "tolerance_percent": 1.0,
+    "source": "NASA TMR, 2DZP flat plate, FlatPlate/SST/cf_convergence_sstv.dat, CFL3D N = 208896 (tmbwg.github.io/turbmodels/flatplate_sst.html)",
+    "tolerance_percent_quick": 5.0,
+    "pending": "",
+    "shortfall": ""
+   },
+   "measured": 0.002664304061879553
+  }
+ ],
+ "study": {
+  "title": "Grid series",
+  "columns": [
+   "Model",
+   "Grid",
+   "Cells",
+   "Iterations",
+   "Time [s]",
+   "Status",
+   "Residual",
+   "y+ max",
+   "Cf(0.97)"
+  ],
+  "rows": [
+   [
+    "Spalart-Allmaras",
+    "136 x 96",
+    "13,056",
+    "150,000",
+    "1454",
+    "max_iterations",
+    "1.2e-05",
+    "1.42",
+    "2.729627e-03"
+   ],
+   [
+    "Spalart-Allmaras",
+    "272 x 192",
+    "52,224",
+    "150,000",
+    "6434",
+    "max_iterations",
+    "3.2e-07",
+    "0.84",
+    "2.722917e-03"
+   ],
+   [
+    "k-omega SST",
+    "136 x 96",
+    "13,056",
+    "150,000",
+    "2301",
+    "max_iterations",
+    "1.6e-08",
+    "1.44",
+    "2.626275e-03"
+   ],
+   [
+    "k-omega SST",
+    "272 x 192",
+    "52,224",
+    "150,000",
+    "16442",
+    "max_iterations",
+    "3.8e-07",
+    "0.85",
+    "2.664304e-03"
+   ]
+  ],
+  "notes": [
+   "LU-SGS (CFL 5 -> 1000), turbulence loosely coupled implicit SGS, first-order turbulence convection (as the TMR CFL3D/FUN3D runs)."
+  ]
+ }
+}
