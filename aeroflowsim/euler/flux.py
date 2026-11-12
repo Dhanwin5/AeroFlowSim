@@ -133,3 +133,32 @@ def hybrid_flux(WL, WR, normals, gas, weight=None):
         w = weight[near]
         F[sel] = (1.0 - w) * F[sel] + w * F_hlle
     return F
+
+
+# ---- rotated hybrid (Nishikawa & Kitamura 2008) - shock-stability stage, experiment ---------------------
+
+ROTATED_EPS = 1e-3     # velocity jump below ROTATED_EPS x (c_L + c_R) / 2: back to plain HLLC (smooth switch) [-]
+
+
+def rotated_hybrid_flux(WL, WR, normals, gas, eps=ROTATED_EPS):
+    """Rotated hybrid flux: HLLE along n1 (the direction of the velocity jump u_R - u_L, normally the shock normal),
+    HLLC along n2 (the part of the face normal perpendicular to n1): n = a1 n1 + a2 n2, a1, a2 >= 0,
+        F(n) = a1 F_HLLE(n1) + a2 F_HLLC(n2).
+    Consistent (equal states: the physical flux is linear in n). Where the velocity jump is tiny the direction n1 is
+    undefined; there the flux returns smoothly to HLLC(n): F = f F_rot + (1 - f) F_HLLC(n), f = |dq|^2/(|dq|^2+d^2),
+    d = eps (c_L + c_R) / 2."""
+    dq = WR[1:-1] - WL[1:-1]                                          # (dim, F) [m/s]
+    mag = np.sqrt(np.sum(dq**2, axis=0))
+    n = normals.T                                                     # (dim, F)
+    n1 = np.where(mag > 0.0, dq / np.where(mag > 0.0, mag, 1.0), n)
+    a1 = np.sum(n1 * n, axis=0)
+    n1 = np.where(a1 < 0.0, -n1, n1)
+    a1 = np.abs(a1)
+    t = n - a1 * n1
+    a2 = np.sqrt(np.sum(t**2, axis=0))
+    n2 = np.where(a2 > 1e-12, t / np.where(a2 > 1e-12, a2, 1.0), n)
+    a2 = np.where(a2 > 1e-12, a2, 0.0)
+    F_rot = a1 * hlle_flux(WL, WR, n1.T, gas) + a2 * hllc_flux(WL, WR, n2.T, gas)
+    c = 0.5 * (sound_speed(WL, gas) + sound_speed(WR, gas))
+    f = mag**2 / (mag**2 + (eps * c) ** 2)
+    return f * F_rot + (1.0 - f) * hllc_flux(WL, WR, normals, gas)

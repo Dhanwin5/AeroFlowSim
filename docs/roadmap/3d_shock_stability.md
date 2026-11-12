@@ -115,3 +115,41 @@ defaults: LU-SGS, Green-Gauss node gradients, Venkatakrishnan K = 1, update limi
 2. Ledger, gap register, CHANGELOG, audit written. Nothing released or announced.
 
 ## Ledger (progress log)
+
+### 1. Test beds (in progress, 2026-11-12)
+Tool: `tools/shock_stability_study.py` (forebody-only sphere, `downstream = 0`; or the 2D cylinder on triangles). It
+refuses input names the template does not know (run_case ignores them). Oscillation measure: cells whose pressure
+changes by more than 1e-6 (relative) over the last 10 iterations. Checked on a known field first: the 40 mm forebody
+at FIRST order, run to 4,000 iterations: 0 cells, largest change 1.0e-14 (round-off). The forebody mesh now keeps the
+far-field size (43k cells at 20 mm, 27k at 40 mm; the 163k-cell problem of ledger 1g is gone).
+Baseline, second order, 3D defaults, run to round-off (tol 1e-14):
+| wall size | cells | iterations | settled? | stand-off / R | shock on the 30-deg ray / R |
+|---|---|---|---|---|---|
+| 40 mm | 26,814 | 1,460 | yes, dp 2.8e-13 | 0.2360 | 0.2481 |
+| 20 mm | 43,055 | 2,019 | yes, dp 5.7e-13 | 0.2264 | 0.2671 |
+FINDING: at the validation size the forebody shock is STEADY (no oscillating cell) and still 0.2264 R (limit 0.2152).
+So the validation miss at 20 mm is a steady error, not the instability; the 18 oscillating cells of ledger 1g were on
+the 163k-cell (~3 mm) mesh. Next: refinement (10, 5 mm) - does the error fall with h, and where does unsteadiness start?
+| 10 mm | 94,645 | 8,000 | no: slow drift everywhere, dp 8.4e-5 | 0.2293 | 0.2696 |
+| 5 mm | 239,838 | - | out of memory (another program held ~12 GB; not run) | - | - |
+
+Experiments (one change each, forebody, tol 1e-14):
+- E2 pure HLLC (carbuncle_fix False), 20 mm: settled, **0.2294** (hybrid 0.2264). The HLLE band does NOT push the
+  shock out; it pulls it in slightly.
+- E1 HLLE on every face (experiment knob `Numerics.experiment = "hlle_all"`), 10 mm: SETTLED (dp 8e-9) but **0.2365**
+  (hybrid 0.2293). HLLE removes the unsteadiness and smears the shock further out.
+- E3 limiter K, 20 mm: K 1 / 5 / 20 = 0.2264 / 0.2247 / 0.2256, all settled. Not the cause.
+So there are two things: (A) a steady bias already at 20 mm with every flux; (B) unsteadiness on finer meshes,
+caused by HLLC (gone with HLLE). Scale: a 20 mm cell is 0.4 R; the bias 0.012 R is 3 % of one cell.
+- E4 the 10 mm bed to 20,000 iterations: SETTLED (dp 8.8e-9), 0.2293 unchanged. Up to 10 mm there is NO instability;
+  the 8,000-iteration drift was slow convergence.
+- Refinement so far (forebody, settled): 40 / 20 / 10 mm = 0.2360 / 0.2264 / 0.2293 R; together with 13k (full domain
+  60k / 144k / 359k = 0.2269 / 0.2236 / 0.2230) the tetrahedral value does not approach the structured 0.2139.
+- Shock-layer measurement (tool `shock_layer`: entropy p/rho^gamma on the stagnation line vs the normal-shock value,
+  nose pressure vs pitot p0'). Known field first: structured axisymmetric O-grid (0.2142 R): entropy -1.3 % (partly
+  shocked cells), nose 1.0017 p0'. A first version took the nose at x = -R (the 2D sphere's nose is at x = 0) and gave
+  nonsense (-36 %, 0.08); fixed to the wall patch. 3D 20 mm: entropy +0.75 %, nose 1.022 p0'. About 2 % more entropy
+  than the structured grid: at fixed p that is ~1.4 % less density in the layer, a quarter of the 6 % stand-off excess.
+CONCLUSION SO FAR: the validation miss is a STEADY error of the tetrahedral scheme, not the instability this stage was
+named after. Next: does a different flux (rotated hybrid, Nishikawa & Kitamura 2008; experiments `rotated_band`,
+`rotated_all`, NumPy path) move the steady value?
