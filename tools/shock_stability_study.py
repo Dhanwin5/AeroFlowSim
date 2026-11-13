@@ -151,7 +151,23 @@ def main(argv):
         from validation.euler3d_sphere import validate as v
         params = {**v.SPHERE_3D, "downstream": 0.0, "surface_size": size / 1000.0, "farfield_size": 0.12,
                   "mach": 3.0, "max_iter": 8000, **inputs}
-        out = aeroflowsim.run_case("cases/external_3d", params, progress=w)
+        import aeroflowsim.geometry_model as gm
+        plain = gm.template_document
+        if os.environ.get("AFS_KEEP_BOX"):
+            # cells of size AFS_KEEP_BOX [m] inside the validation domain (1 D upstream, 1.5 D lateral and downstream
+            # of the body's box), so a bigger domain changes ONLY the domain, not the cells near the body
+            from aeroflowsim.geometry_model.operations3d import Refinement3D
+            k = float(os.environ["AFS_KEEP_BOX"])
+
+            def with_box(c):
+                doc = plain(c)
+                doc.add(Refinement3D("op91", shape="box", x0=-0.15, y0=0.0, z0=0.0, x1=0.2, y1=0.2, z1=0.2, size=k))
+                return doc
+            gm.template_document = with_box
+        try:
+            out = aeroflowsim.run_case("cases/external_3d", params, progress=w)
+        finally:
+            gm.template_document = plain
         values = {"standoff_R": round(v.standoff_3d(out, 3.0), 5)}
         scale = v.R
     elif case.startswith("sphere2d"):

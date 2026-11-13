@@ -159,3 +159,11 @@ named after. Next: does a different flux (rotated hybrid, Nishikawa & Kitamura 2
 Next candidates for the steady error (one at a time): first-order 3D vs first-order 2D-axi on matched sizes (removes
 reconstruction); gradient method (least squares vs Green-Gauss nodes) in 3D; the stagnation-pressure overshoot of
 rotated_band (why the nose exceeds p0').
+- E6 (user's question, 13 Nov: "a 10 D upstream / 20 D downstream box, as people use - does it help?"). Box upstream 10,
+  downstream 20, lateral 5 (body diameters; validation: 1 / 1.5 / 1.5), 20 mm wall; far-field 0.12 m would be 4.7M cells
+  (over the limit), so a refinement box (`AFS_KEEP_BOX=0.12`) keeps 0.12 m cells in the validation domain and 0.5 m
+  outside. 62,652 cells, 2,260 it, forebody settled (the 1,804 moving cells are all in the wake, x/R 0.8-2.3):
+  **0.2341 R** (validation domain 0.2264). The bigger box does NOT help (further out). Physics: at Mach 3 nothing
+  travels upstream, so the inlet distance cannot matter; the 0.008 R difference is the slightly different cells near
+  the shock (the stand-off is ~half a cell; it reacts to a few % of a cell). The 10 D / 20 D rule is for subsonic
+  viscous flow (blockage, wake length), not for this case.
