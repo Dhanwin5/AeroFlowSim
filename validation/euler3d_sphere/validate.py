@@ -123,7 +123,8 @@ def measure():
     RUNS["2D axisymmetric Mach 3"] = _run2d(3.0)
     if not is_quick():
         RUNS["3D Mach 6"] = _run3d(6.0)
-    return {"standoff": RUNS["3D Mach 3"]["standoff"], "standoff_2d": RUNS["2D axisymmetric Mach 3"]["standoff"]}
+    s3 = RUNS["3D Mach 3"]["standoff"]
+    return {"standoff": s3, "standoff_2d": RUNS["2D axisymmetric Mach 3"]["standoff"], "standoff_euler": s3}
 
 
 def study():

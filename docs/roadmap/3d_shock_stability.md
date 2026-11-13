@@ -167,3 +167,7 @@ rotated_band (why the nose exceeds p0').
   travels upstream, so the inlet distance cannot matter; the 0.008 R difference is the slightly different cells near
   the shock (the stand-off is ~half a cell; it reacts to a few % of a cell). The 10 D / 20 D rule is for subsonic
   viscous flow (blockage, wake length), not for this case.
+- Decision (user, 13 Nov 2026): keep the sphere case and its Billig rows unchanged; ADD a row `standoff_euler`: the 3D
+  stand-off vs the mesh-converged 2D axisymmetric Euler value 0.2139 R, tolerance 2 % (set before any scoring; labelled
+  in reference.toml as added after the Billig failure was known). Current 20 mm value 0.2264 = +5.8 %: would FAIL.
+  The investigation of the steady 3D error continues (next: first order 3D vs 2D-axi at matched size).

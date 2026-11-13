@@ -24,3 +24,17 @@ value = 0.204966
 unit = "-"
 tolerance_percent = 5.0
 source = "Billig (1967), as above"
+
+# ADDED 13 Nov 2026 with the user's approval, AFTER the Billig row had failed in every report since 4 Nov (it is kept
+# unchanged above). Why: the mesh-converged inviscid Euler stand-off itself is +4.4 % from Billig's correlation (a fit to
+# experiments), so the 5 % Billig row leaves the 3D scheme only ~0.6 % margin and mixes two questions. This row asks only
+# "does the 3D solver on tetrahedra agree with this code's verified, mesh-converged axisymmetric Euler answer?".
+# Tolerance 2 % set before any run was scored against it (2D triangles vs the structured grid agree within 0.7 %; 2 %
+# allows the coarser 3D cells). Never changed after seeing results.
+[[reference]]
+id = "standoff_euler"
+quantity = "The same 3D stand-off vs the mesh-converged 2D axisymmetric Euler value (structured O-grid)"
+value = 0.2139
+unit = "-"
+tolerance_percent = 2.0
+source = "AeroFlowSim 2D axisymmetric Euler, structured O-grid, mesh-converged (0.2142 Medium, 0.2139 Fine; theory manual 13k)"
