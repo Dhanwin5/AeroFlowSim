@@ -171,3 +171,52 @@ rotated_band (why the nose exceeds p0').
   stand-off vs the mesh-converged 2D axisymmetric Euler value 0.2139 R, tolerance 2 % (set before any scoring; labelled
   in reference.toml as added after the Billig failure was known). Current 20 mm value 0.2264 = +5.8 %: would FAIL.
   The investigation of the steady 3D error continues (next: first order 3D vs 2D-axi at matched size).
+
+### 2. Cause found: resolution at the shock and a biased ruler; not a flux defect (2026-11-13, second session)
+NOTE ON SIZES: `surface_size` / `farfield_size` are in reference lengths (D = 0.1 m). The "20 mm" of this ledger and of
+the brief is 0.02 D = **2 mm** at the wall; the cells at the shock were ~4.5 mm (stand-off 10.7 mm: ~2 cells).
+- Lead 1 (first order, 3D vs 2D): 3D tets 0.2353, 2D axisymmetric triangles 0.2029 (second order with the 3D numerics
+  0.2083). They differ already at first order, on unmatched cells: the stand-off is a sub-cell quantity on these meshes.
+- KNOWN-SHOCK TEST OF THE RULER (never done before): an exact shock at 0.2139 R, cell-averaged onto the 3D mesh, is read
+  by `standoff_3d` (node values) as **0.2186** (+2.2 %), by the cell method as 0.2121. "Calibrated" value below = the
+  exact-shock position that gives the same reading on that mesh.
+- Refinement AT THE SHOCK (box near the axis; the earlier series only went 4.7 -> 3.7 mm there because the size at the
+  shock is set by the growth rate): 4.5 / 2.5 / 1.25 mm = 0.2264 / 0.2186 / 0.2161 (calibrated 0.2205 / 0.2179 /
+  0.2159), all settled to round-off. Smaller box 1.25 / 0.625 mm: 0.2165 / 0.2158, NOT settled (dp 6.5 % / 0.8 %).
+  Whole subsonic layer at 2.5 mm: calibrated 0.2177 (no gain: only the cells near the stagnation line matter); at
+  1.25 mm: carbuncle (dp 170 %, 0.229 on the axis, 0.208 off it). Fine tets over a wide shock stay unstable.
+- SHOCK-ALIGNED PRISM LAYERS that contain the shock (Gnoffo 2009; needed the mesher fix `_drop_buried` in
+  workspace_mesh3d.py: thick layers bury axis edge nodes). Full domain, surface 2 mm, layers 30 x 1.0 / 50 x 0.6 /
+  50 x 0.4 / 50 x 0.25 (growth 1.01) mm: **0.2164 / 0.2154 / 0.2155 / 0.2155**, ruler unbiased there, forebody settled,
+  shock-layer entropy +0.02 % (tets +0.75 %). One change each on 50 x 0.6 mm: Venkatakrishnan K 5: 0.2152; surface
+  1.2 mm: 0.2156; least-squares gradients: diverged at iteration 1,700; the user's boundary set (far field upstream,
+  pressure outlets elsewhere): 0.2154 (identical).
+- THE 2D REFERENCE 0.2139 WAS A RULER ERROR. Known-shock test of `standoff_2d` on the structured grids: Fine reads an
+  exact 0.2139 as 0.2127. Calibrated 2D values: Fine 0.2154, 19,200 cells 0.2152. Finer 2D grids diverge with the 2D
+  defaults (known gap) but run with the 3D numerics (GG nodes, K 1, update limit 0.2; stop at max iterations): spacing
+  at the shock 0.0076 / 0.0059 / 0.0036 R: calibrated 0.2155 / 0.2153 / 0.2151. So 2D = 3D (~0.2154 at equal spacing,
+  tending to ~0.2150); converged Euler is 4.8-5.1 % above Billig: the Billig row at 5.0 % cannot give a verdict.
+- Van Dyke & Gordon (NASA TR R-1, read in this session): inverse method (conic shock prescribed), "sphere" within 1 part
+  in 1000 of a sphere to beyond the sonic point, stated accuracy "less than 1 percent in all physical quantities".
+  0.2130 R (table value taken from the brief): our 0.2150-0.2154 is +0.9 to +1.1 %.
+CONCLUSION: no flux defect. Cause = too few cells in the shock layer + ruler bias on coarse cells. Cure = shock-aligned
+prism layers that contain the bow shock (mesh), not new numerics. The flux experiments are to be removed.
+
+### 3. Decision (user, 13 Nov 2026) and PRE-REGISTERED tolerance recipe - written BEFORE any tolerance is computed
+The user decided: the pass criteria of the sphere are quantities with a solid reference; Billig is reported, not
+scored; tolerances come from a fixed recipe ("solid calculation"), not from a round number.
+Scored rows: (1) nose pressure / pitot pressure (exact), (2) entropy at the nose / normal-shock entropy (exact),
+(3) stand-off vs Van Dyke & Gordon 0.2130 R, (4) stand-off, 3D vs this code's fine-grid 2D axisymmetric value.
+RECIPE (ASME V&V 20 idea: tolerance = uncertainty of the reference + numerical uncertainty of the result):
+1. Three meshes with refinement ratio 1.5 in every direction that matters. 3D: surface size AND prism layer height
+   (0.045 / 0.03 / 0.02 D and 22 x 1.35 / 33 x 0.9 / 50 x 0.6 mm; far field 0.12 D, quarter domain, 3D defaults).
+   2D: structured O-grid 214 / 320 / 480 in both directions, far distance 5 D, the 3D numerics.
+2. Numerical uncertainty of the FINE mesh, per quantity: GCI21 of `aeroflowsim.gci.three_mesh` (Celik et al. 2008,
+   Fs = 1.25) if the convergence is monotone and the observed order p >= 0.5, with p capped at 1 (everything behind a
+   captured shock is formally first order). Otherwise (oscillatory or p < 0.5): 3 x the largest difference among the
+   three meshes, relative to the fine value (Fs = 3).
+3. Uncertainty of the reference: pitot and normal-shock entropy 0; Van Dyke & Gordon 1 % (stated); the 2D value: its
+   own number from step 2, and the 2D reference VALUE is the fine-grid (480) calibrated stand-off.
+4. Tolerance = reference uncertainty + numerical uncertainty, rounded UP to 0.1 %. No floor, no other adjustment.
+5. The registered 3D mesh is the fine mesh of the study. Each new measurement is tested on a known field first.
+The numbers that fall out are the tolerances, whether the case then passes or not.
