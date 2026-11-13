@@ -79,3 +79,25 @@ Ruled out, one change each:
   held ~12 GB on 12 Nov and stopped a 239k-cell run).
 * Any flux change touches 2D: list every moved 2D number old -> new; no 2D case may go from PASS to FAIL.
 * Ledger entry + commit after every part.
+
+## 6. Literature check (13 Nov 2026, web research)
+
+* **Independent inviscid reference:** Van Dyke & Gordon, NASA TR R-1 (1959), Table III, case 176 (sphere, M = 3,
+  gamma = 7/5): Delta / R_shock = 0.13505, R_body / R_shock = 0.634, so **Delta / R_body = 0.2130**. Our mesh-converged
+  axisymmetric Euler 0.2139 agrees within 0.4 %. Billig (0.2050) is 3.8 % BELOW exact inviscid theory at Mach 3 (same
+  table: M = 4 gives 0.1742 vs Billig 0.175; M = infinity 0.1283). The `standoff_euler` row's value is therefore
+  confirmed by an independent source (the row itself stays as registered).
+* **Same symptom in another code:** mallard (open-source GPU Euler code, GitHub MatthewBonanni/mallard PR #77): inviscid
+  Mach 3 sphere, quarter domain, ~800k Gmsh tetrahedra, HLL + TENO5: **0.226 R** (+10 % vs Billig); RHLL dropped because
+  of a stagnation-line carbuncle. Our 0.2264 is the same number: a known behaviour of standard upwind schemes on tets.
+* **Cause named by NASA:** Gnoffo (2009), AIAA 2009-599 (FUN3D): "Tetrahedral cell topologies by their very nature will
+  always have at least one surface that is skewed to the captured shock"; skewness in a conventional (two-state,
+  quasi-1D) upwind flux smears the flow into "a non-physical distribution of entropy from streamline to streamline
+  crossing the shock", hardly damped in the stagnation region. NASA practice: prismatic (shock-aligned) cells at the
+  body AND the bow shock ("no better alternative with today's algorithms"), or shock adaptation / shock fitting. Gnoffo's
+  multi-dimensional rotated reconstruction helped symmetry but rang at the shock and stalled convergence.
+  -> Leads to add: (a) prism / hex layers aligned with the bow shock (a meshing cure); (b) shock-adapted tet meshes;
+  (c) a genuinely multi-dimensional flux (research-level). Our entropy measurement (+2 %) fits Gnoffo's mechanism.
+* **Tolerances:** AIAA G-077-1998 and ASME V&V 20 set NO universal percentage; the required accuracy is fixed per
+  intended use (Oberkampf & Roy). Billig is a fit to experiments; ballistic-range stand-off measurements carry about
+  +-3-8 % (Springer 2017, 5-6.5 km/s spheres).
