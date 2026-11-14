@@ -92,3 +92,67 @@ standard is the 2D Results workspace: a 3D user must find the same tabs, the sam
 2. Ledger, gap register, CHANGELOG, audit section 2 and the next stage file are written. Nothing released or announced.
 
 ## Ledger (progress log)
+
+### 0. Start (14 Nov 2026)
+
+Stage before this one: done for this stage's purpose (`3d_shock_stability.md` ledger 2-5, commit `8801edf`; the sphere
+passes in `validation/report.md`, no solver numerics changed). Baseline: 35 of 36 validation cases pass (the one
+failure, `euler2d_cylinder_triangles`, is a reference question outside this stage).
+
+Plan in plain words: teach the pieces of the 2D workspace about a third coordinate, one layer at a time, from the
+bottom up - (1) the numbers without a window (`aeroflowsim/post/`): 3D surfaces, values at points, integrals,
+streamlines; (2) the scene logic (`gui/results_logic.py`): what a 3D picture consists of; (3) the drawing
+(`gui/flow_view.py`); (4) the panels (`gui/post_panels.py`); (5) the page (`gui/steps/results.py`) sends a 3D result
+to the same workspace; then animation, tests, screenshots, docs.
+
+### 1. Design note (Part 1)
+
+**What is different in 3D.** A 2D picture shows the whole domain: every cell is visible. In 3D the cells are inside
+the volume, so a picture is a set of SURFACES coloured by the field: boundaries (the walls by default), planes,
+iso-surfaces, clips. Therefore:
+
+| | 2D scene | 3D scene |
+|---|---|---|
+| What is coloured | the whole mesh | the ticked boundaries + every visible named surface (plane, iso-surface, clip) |
+| Camera | flat, pan / zoom, from +z | trackball rotation, standard views (x, y, z, isometric), an axes triad |
+| "Boundaries" tick box | boundary lines in their type colours | the outline (feature edges) of all boundaries in their type colours |
+| Transparency | none | opacity of the boundaries (to see a plane inside a body's enclosure) |
+| Mirror | about the axis / symmetry line | about every flat symmetry plane (half / quarter domains shown whole) |
+| 3D revolved view | axisymmetric results | not offered (the result is 3D already) |
+| Automatic colour range | the field over the domain | the field over what is drawn (as ParaView); "Whole domain" is a further choice |
+| Vectors | arrows at evenly spread cells | arrows on the drawn surfaces (at their triangles' cells), evenly thinned |
+| Streamlines | VTK tracer on the 2D grid | own tracer through the face-based mesh (RK4, cell by cell), no VTK, tested |
+
+Everything else of a Scene is shared unchanged: field, colouring (smooth / cell values / banded), contour lines and
+labels, colour map, range modes, log scale, colour bar position and number format, mesh edges, saved scenes,
+1 / 2 / 4 linked views (one shared camera), picture export in the paper style, histogram, hover values.
+
+**Data model of a named 3D surface** (`post/surfaces.py`, the SAME `Surface` class and the same project key
+`surfaces` as in 2D; a definition is geometric, so it survives a new run and a new mesh):
+
+| Type | Stored | In 2D |
+|---|---|---|
+| `boundary` | patch names | same |
+| `plane` | point (3) + normal (3) | new; replaces `x_line` / `y_line`, which stay 2D-only |
+| `iso` | field + value: an iso-SURFACE | iso-line |
+| `clip` | point + normal: the boundaries on the normal's side, closed by the cut plane | 3D only |
+| `line`, `rake` | two points (3 coordinates) | two points (2 coordinates) |
+| `point` | one point (3) | one point (2) |
+
+A 3D surface evaluated on a mesh is a triangle list (`SurfaceData3D`: points, triangles, the cell behind every
+triangle, unit normals, areas, boundary face numbers), where 2D gives straight segments. The cell behind each
+triangle is what makes the rest possible without new numerics: cell-value colouring, the mesh edges of a plane
+(drawn where two triangles belong to different cells), vectors, and integrals (the cell's own linear reconstruction
+at the triangle's centre: exact for a linear field, as the 2-point Gauss rule on a 2D segment).
+
+**Shared, unchanged:** report definitions, monitors, snapshots, compare, custom fields (the formula parser gains
+`w` and `z`), key-result cards, plots under the view, export, report. **3D only:** plane, clip, opacity, standard
+views, symmetry mirror. **2D only:** revolved view, `x_line` / `y_line`.
+
+**The old 3D panel** (`gui/results3d.py`) is no longer used once the page sends 3D results to the workspace; the
+file is deleted only with the user's yes (rule 11).
+
+**Found while reading (fixed in this stage):** `post.integrals.flux_balance` takes rows 0-3 of the boundary flux,
+which in 3D are mass and the THREE momenta; the old 3D panel printed the last of them (z-momentum) under
+"Energy [W]", and the relative energy imbalance used it too. No validation number uses this (the solver's own mass
+balance check is separate).
