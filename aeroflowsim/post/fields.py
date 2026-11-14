@@ -53,6 +53,7 @@ class FieldInfo:
 
 _BASE = {
     "rho": ("Density", "kg/m³"), "u": ("Velocity x", "m/s"), "v": ("Velocity y (radial)", "m/s"),
+    "w": ("Velocity z", "m/s"),                     # 3D results only
     "p": ("Pressure", "Pa"), "T": ("Temperature", "K"), "M": ("Mach number", "-"),
     "p0": ("Total pressure", "Pa"), "T0": ("Total temperature", "K"), "s": ("Entropy", "J/(kg K)"),
 }
@@ -83,11 +84,14 @@ _DERIVED = {
     "stanton": ("Stanton number", "-", "Wall"),
     "y_plus": ("Wall y+ of the first cell", "-", "Wall"),
     "y": ("y coordinate (radius)", "m", "Mesh quality"),
+    "z": ("z coordinate", "m", "Mesh quality"),     # 3D results only
     "zone": ("Cell zone (number, in the order of the zone list)", "-", "Mesh quality"),
 }
 SCHLIEREN_K = 15.0
 VISCOUS_ONLY = ("mu", "mu_t_ratio", "wall_shear", "skin_friction", "wall_heat_flux", "stanton", "y_plus")
 WALL_FIELDS = ("wall_shear", "skin_friction", "wall_heat_flux", "stanton", "y_plus")
+ONLY_2D = ("aspect_ratio", "non_orthogonality", "volume_ratio")    # quality measures written for 2D cells
+ONLY_3D = ("w", "z")
 
 
 def wall_face_values(sol, name) -> np.ndarray:
@@ -138,15 +142,22 @@ def _wall_reference(sol) -> dict:
 
 def field_info(sol, name) -> FieldInfo:
     """Label, unit and group of a field of this solution (built-in, derived or custom)."""
+    three_d = sol.mesh.dim == 3
+    if name in ONLY_3D and not three_d:
+        raise FieldError(f"'{name}' belongs to 3D results; this one is 2D.")
     if name in _BASE:
         label, unit = _BASE[name]
+        if name == "v" and three_d:
+            label = "Velocity y"
         return FieldInfo(name, sol.labels.get(name, label), sol.units.get(name, unit), "Flow")
     if name in _DERIVED:
         label, unit, group = _DERIVED[name]
         if name == "Cp" and sol.kind != "external":
             label = "Pressure ratio p/p0"
-        if name == "y" and sol.axisymmetric:
-            label = "Radius r"
+        if name == "y":
+            label = "Radius r" if sol.axisymmetric else "y coordinate"
+        if name == "vorticity" and three_d:
+            label = "Vorticity magnitude"
         return FieldInfo(name, label, unit, group)
     if name in sol.custom_fields:
         spec = sol.custom_fields[name]
@@ -165,7 +176,8 @@ def available_fields(sol) -> list:
     names = [k for k in _BASE if k in sol.fields] + [k for k in sol.fields if k not in _BASE]
     viscous = getattr(sol, "viscous", False)
     zoned = bool(getattr(sol.mesh, "cell_zones", None))
-    names += [k for k in _DERIVED if (viscous or k not in VISCOUS_ONLY) and (zoned or k != "zone")]
+    skip = ONLY_2D if sol.mesh.dim == 3 else ONLY_3D
+    names += [k for k in _DERIVED if (viscous or k not in VISCOUS_ONLY) and (zoned or k != "zone") and k not in skip]
     names += list(sol.custom_fields)
     return [field_info(sol, n) for n in names]
 
@@ -234,7 +246,8 @@ def _compute(sol, name, stack):
         gp = sol.gradients[-1]                      # the pressure gradient (2D and 3D)
         mag = np.sqrt(np.sum(gp * gp, axis=0))
         c = sound_speed(W, gas)
-        return np.where(mag > 0.0, (u * gp[0] + v * gp[1]) / (c * np.where(mag > 0.0, mag, 1.0)), 0.0)
+        along = u * gp[0] + v * gp[1] + (w * gp[2] if W.shape[0] == 5 else 0.0)        # V . grad p
+        return np.where(mag > 0.0, along / (c * np.where(mag > 0.0, mag, 1.0)), 0.0)
     if name == "zone":                              # colour / threshold by cell zone (multi-zone meshes)
         return sol.mesh.cell_zone_index().astype(float)
     if name in ("aspect_ratio", "non_orthogonality", "volume_ratio", "cell_size", "min_angle", "skewness"):
@@ -249,8 +262,8 @@ def _compute(sol, name, stack):
         norm = sol.info.get("residual_norm")
         scale = float(norm[k]) if norm and norm[k] > 0 else float(np.sqrt(np.mean(R[k] ** 2)) or 1.0)
         return np.abs(R[k]) / scale
-    if name in ("x", "y"):
-        return sol.geom.cell_centres[:, 0 if name == "x" else 1]
+    if name in ("x", "y") or (name == "z" and sol.mesh.dim == 3):
+        return sol.geom.cell_centres[:, "xyz".index(name)]
     if name == "mu":
         from aeroflowsim.euler.state import temperature
         return np.asarray(gas.mu(temperature(W, gas)), dtype=float)
@@ -283,7 +296,7 @@ def _node_operator(sol):
     mesh, g = sol.mesh, sol.geom
     N = mesh.n_nodes if hasattr(mesh, "n_nodes") else len(mesh.nodes)
     cn = mesh.cell_nodes
-    cells, slots = np.nonzero(cn >= 0)
+    cells, slots = np.nonzero(cn >= 0)                     # every (cell, corner) pair
     nodes = cn[cells, slots]
     k = 3 if mesh.dim == 3 else 2
     d = np.linalg.norm(mesh.nodes[nodes, :k] - g.cell_centres[cells, :k], axis=1)
@@ -314,6 +327,8 @@ def boundary_face_values(sol, name, values=None) -> np.ndarray:
         pointwise["w"] = lambda: Wb[3]
     if name in pointwise:
         return pointwise[name]()
+    if name in ("x", "y", "z") and name in "xyz"[:g.face_centres.shape[1]]:
+        return g.face_centres[g.boundary_faces][:, "xyz".index(name)]    # a coordinate: the face centre itself
     if name in WALL_FIELDS:
         return wall_face_values(sol, name)
     if name in ("T", "M", "p0", "T0", "s", "speed", "h", "h0", "Cp"):
@@ -355,7 +370,8 @@ MAX_FORMULA_LENGTH = 500
 
 
 def _names(sol):
-    return set(sol.fields) | set(_BASE) | set(_DERIVED) | set(sol.custom_fields)
+    names = set(sol.fields) | set(_BASE) | set(_DERIVED) | set(sol.custom_fields)
+    return names if sol.mesh.dim == 3 else names - set(ONLY_3D)
 
 
 def _parse(text):

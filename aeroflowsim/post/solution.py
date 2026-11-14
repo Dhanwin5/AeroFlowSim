@@ -135,7 +135,7 @@ class Solution:
         if solver.viscous is not None and "mu_t" in self.fields:
             solver.mu_t = np.asarray(self.fields["mu_t"], dtype=float)      # turbulent runs: the stored eddy viscosity
         frozen = self.series.get("limiter_frozen")
-        if frozen is not None and np.shape(frozen) == (4, self.mesh.n_cells):
+        if frozen is not None and np.shape(frozen) == (self.W.shape[0], self.mesh.n_cells):   # 4 rows; 3D: 5
             solver.psi_frozen = np.asarray(frozen, dtype=float)
         return solver
 
@@ -195,7 +195,8 @@ class Solution:
         final evaluation). Per radian for axisymmetric meshes (multiply by full_circle)."""
         from aeroflowsim.euler.state import primitive_to_conserved
         stored = self.series.get("boundary_flux")
-        if stored is not None and np.shape(stored) == (4, self.geom.n_boundary):
+        if stored is not None and np.ndim(stored) == 2 and np.shape(stored)[0] >= self.W.shape[0] \
+                and np.shape(stored)[1] == self.geom.n_boundary:        # (4, B); 3D: (5, B)
             return np.asarray(stored, dtype=float)      # the solver's own final fluxes (saved with the run)
         if self._solver is None:
             raise ValueError("This result has no boundary conditions stored: boundary fluxes cannot be computed.")

@@ -156,3 +156,40 @@ file is deleted only with the user's yes (rule 11).
 which in 3D are mass and the THREE momenta; the old 3D panel printed the last of them (z-momentum) under
 "Energy [W]", and the relative energy imbalance used it too. No validation number uses this (the solver's own mass
 balance check is separate).
+
+### 2. The 3D numbers without a window (14 Nov 2026)
+
+Done, all in `aeroflowsim/post/` (no Qt, no VTK), tested in `tests/test_post3d.py` (50 tests, 2 s) on box meshes of
+every cell type (hexahedra, prisms, tetrahedra, pyramids, mixed), each on a field with a known answer:
+
+* `view3d.py`: the marching-tetrahedra cut now keeps, for every triangle, the cell it came from, and gives points
+  on the same mesh edge one number (`EdgeSurface`: a point is a blend of two mesh nodes, so a surface is cut once and
+  coloured by any field). New: `clip_triangles` (cut a triangle surface by a plane), `cell_edges` (the outlines of
+  the cut cells: the mesh as it looks on a plane), `off_the_nodes`.
+* `surfaces.py` + new `surfaces3d.py`: surface types `plane` and `clip`, 3 coordinates, `SurfaceData3D` (triangles
+  with cell, normal, area, boundary face), seed points spread by area, point cloud, `cut_by_plane` (a wing section).
+* `sampling.py`: `locate_3d` (the containing cell by its face planes), `walk` (from cell to cell through faces),
+  `cut_line_3d` (a line cut cell by cell by walking; a line through a body keeps only the parts in the fluid),
+  values at 3D points.
+* `integrals.py`: surface integrals on triangles (area, averages, mass flow, fluxes incl. z-momentum), a line in 3D
+  (length, averages), 3D regions (box, sphere).
+* `xy.py`: curves on 3D surfaces; a surface cut by a named plane gives the section in the order of the curve.
+* `fields.py`: `w` and `z` for formulas, 2D-only quality measures hidden in 3D.
+* new `streamlines.py`: RK4 through the face-based mesh (see Part 5 below).
+
+Verified (numbers from the test run): plane area 1.000000000 and mass flow 120.000000 kg/s (exact) on all five mesh
+kinds; tilted plane sqrt(2) and 156.0 kg/s; clip area 4.52; line length to 12 digits; linear pressure reproduced to
+1e-11 at interior points; streamlines of uniform flow straight to 4e-16 and ending on the boundary; solid-body
+rotation: radius drift 9.5e-5 after 16 turns, equal to the RK4 prediction (omega dt)^6 / 144 per step.
+
+**Found and fixed here:**
+1. A plane exactly through mesh nodes (x = 0.5 of a regular mesh, z = 0 of a symmetric one) gave NO surface: nodes
+   with distance exactly zero were neither inside nor outside. Also in the old 3D panel's slice. Fixed
+   (`view3d.off_the_nodes`), tested at an interior node plane and at both walls.
+2. `flux_balance` in 3D: energy column was the z-momentum (see Part 1). Now mass, three momenta, energy.
+3. The shock indicator `mach_normal` ignored the z velocity in 3D (`u dp/dx + v dp/dy` only). Fixed, tested.
+4. `Solution.boundary_flux` and the frozen limiter were only taken from the run file when they had 4 rows, so a 3D
+   result (5 rows) recomputed its boundary fluxes instead of using the solver's own. Fixed.
+5. Node values of the coordinate fields x, y (z) at boundary nodes were cell-centre values; now the face centres.
+
+Next: the scene logic (`gui/results_logic.py`) and the drawing (`gui/flow_view.py`).

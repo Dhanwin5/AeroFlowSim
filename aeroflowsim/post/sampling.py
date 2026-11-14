@@ -19,6 +19,10 @@ for the linear value times the linear radius of an axisymmetric surface.
 
 Interpolation onto a new mesh: inverse-distance weighting from the k nearest old cell centres (scipy cKDTree),
 k = 4 by default; an old cell centre that coincides with a new one is copied exactly.
+
+3D meshes (3D Results workspace stage): the same functions take points with three coordinates. The containing cell is
+found with the cells' face planes (locate_3d), and a line is cut by walking from cell to cell through the faces it
+crosses (cut_line_3d), see the end of this file.
 """
 
 from dataclasses import dataclass
@@ -33,7 +37,7 @@ LINEAR, CELL, NODE = "linear", "cell", "node"
 
 def _tree(sol):
     if "_tree" not in sol._cache:
-        sol._cache["_tree"] = cKDTree(sol.geom.cell_centres[:, :2])
+        sol._cache["_tree"] = cKDTree(sol.geom.cell_centres)       # (C, 2) or, for a 3D mesh, (C, 3)
     return sol._cache["_tree"]
 
 
@@ -64,7 +68,9 @@ def _inside(points, polys, counts):
 
 
 def locate(sol, points, candidates=12) -> np.ndarray:
-    """(n,) index of the cell containing each point (x, y), or -1 outside the mesh."""
+    """(n,) index of the cell containing each point (x, y) - 3D meshes: (x, y, z) - or -1 outside the mesh."""
+    if sol.mesh.dim == 3:
+        return locate_3d(sol, points, max(candidates, 16))
     pts = np.atleast_2d(np.asarray(points, dtype=float))[:, :2]
     polys, counts = _cell_polygons(sol)
     k = min(candidates, sol.mesh.n_cells)
@@ -88,7 +94,7 @@ def locate(sol, points, candidates=12) -> np.ndarray:
 
 
 def field_gradient(sol, name):
-    """Least-squares gradient (2, C) of a field (boundary values from the boundary condition)."""
+    """Least-squares gradient (2, C) - 3D: (3, C) - of a field (boundary values from the boundary condition)."""
     cache = sol._cache.setdefault("gradients_of", {})
     if name not in cache:
         values = field_values(sol, name)
@@ -98,7 +104,8 @@ def field_gradient(sol, name):
 
 def values_at(sol, name, points, cells=None, mode=LINEAR) -> np.ndarray:
     """(n,) field values at points (NaN outside the mesh). cells: the containing cells if known."""
-    pts = np.atleast_2d(np.asarray(points, dtype=float))[:, :2]
+    dim = 3 if sol.mesh.dim == 3 else 2
+    pts = np.atleast_2d(np.asarray(points, dtype=float))[:, :dim]
     cells = locate(sol, pts) if cells is None else np.asarray(cells)
     out = np.full(len(pts), np.nan)
     ok = cells >= 0
@@ -110,17 +117,19 @@ def values_at(sol, name, points, cells=None, mode=LINEAR) -> np.ndarray:
         out[ok] = _node_interpolation(sol, name, pts[ok], c)
     else:
         g = field_gradient(sol, name)
-        d = pts[ok] - sol.geom.cell_centres[c, :2]
-        out[ok] = values[c] + g[0, c] * d[:, 0] + g[1, c] * d[:, 1]
+        d = pts[ok] - sol.geom.cell_centres[c, :dim]
+        out[ok] = values[c] + sum(g[i, c] * d[:, i] for i in range(dim))
     return out
 
 
 def _node_interpolation(sol, name, pts, cells):
     """Inverse-distance mean of the cell's node values at the points (smooth across cells)."""
     nv = node_values(sol, name)
-    polys, counts = _cell_polygons(sol)
     cn = sol.mesh.cell_nodes[cells]
-    corners = polys[cells]
+    if sol.mesh.dim == 3:
+        corners = sol.mesh.nodes[np.where(cn >= 0, cn, cn[:, :1]), :3]
+    else:
+        corners = _cell_polygons(sol)[0][cells]
     d = np.linalg.norm(corners - pts[:, None, :], axis=2)
     w = np.where(cn >= 0, 1.0 / np.maximum(d, 1e-300), 0.0)
     exact = d < 1e-14
@@ -134,7 +143,7 @@ def _node_interpolation(sol, name, pts, cells):
 class LinePieces:
     """A straight line cut into pieces, one per cell it crosses (pieces outside the mesh are left out)."""
 
-    start: np.ndarray        # (2,) [m]
+    start: np.ndarray        # (2,) [m]; (3,) on a 3D mesh
     end: np.ndarray          # (2,) [m]
     t0: np.ndarray           # (n,) start of each piece as a fraction of the line [0, 1]
     t1: np.ndarray           # (n,) end of each piece
@@ -150,13 +159,15 @@ class LinePieces:
 
     @property
     def normal(self) -> np.ndarray:
-        """Unit normal of the line: the direction vector turned 90 deg clockwise ((dy, -dx) / L)."""
+        """Unit normal of the line: the direction vector turned 90 deg clockwise ((dy, -dx) / L). 2D only."""
         d = (self.end - self.start) / max(self.length, 1e-300)
         return np.array([d[1], -d[0]])
 
 
 def cut_line(sol, start, end) -> LinePieces:
-    """Cut the segment start -> end at every face it crosses (2D meshes)."""
+    """Cut the segment start -> end at every face it crosses (3D meshes: cut_line_3d)."""
+    if sol.mesh.dim == 3:
+        return cut_line_3d(sol, start, end)
     p0, p1 = np.asarray(start, dtype=float)[:2], np.asarray(end, dtype=float)[:2]
     d = p1 - p0
     mesh = sol.mesh
@@ -206,3 +217,176 @@ def interpolate_cells(old_centres, old_values, new_centres, k=4) -> np.ndarray:
     w[exact, 0] = 1.0
     w /= w.sum(axis=1, keepdims=True)
     return np.einsum("vck,ck->vc", old_values[:, idx], w)
+
+
+# ---- 3D: the cell that contains a point, a line cut cell by cell --------------------------------------
+# A 3D cell is a convex polyhedron: a point is inside when it lies behind every face plane,
+#     (x - x_face) . n_out <= 0        for all the faces of the cell.
+# FVGeometry already stores every cell's faces with their outward normals (slot_normal) and centres (slot_offset).
+
+INSIDE_TOL = 1e-9          # x the cell size: round-off allowance of the inside test
+NEAR_TOL = 1e-3            # x the cell size: a point picked ON a boundary (a hair outside) still belongs to its cell
+
+
+def cell_violation(g, pts, cells):
+    """How far each point lies OUTSIDE its cell [m]: the largest distance beyond one of the cell's face planes
+    (<= 0: inside), and the slot of that face. pts (n, 3), cells (n,)."""
+    d = np.einsum("nkd,nkd->nk", pts[:, None, :] - g.cell_centres[cells][:, None, :] - g.slot_offset[cells],
+                  g.slot_normal[cells])
+    d = np.where(g.slot_used[cells], d, -np.inf)
+    worst = d.argmax(axis=1)
+    return d[np.arange(len(cells)), worst], worst
+
+
+def walk(g, pts, cells, max_hops=200) -> np.ndarray:
+    """From a start cell, step through the face each point lies farthest beyond, until the cell that contains the
+    point is reached; -1 where the way leads out through a boundary face (the point is outside the mesh, or behind
+    a wall). The streamline tracer uses this after every step (the next cell is one or two faces away)."""
+    pts = np.asarray(pts, dtype=float)
+    out = np.array(cells, dtype=np.int64)
+    prev = np.full(len(out), -1, dtype=np.int64)
+    todo = np.flatnonzero(out >= 0)
+    for _ in range(max_hops):
+        if not len(todo):
+            break
+        c = out[todo]
+        v, slot = cell_violation(g, pts[todo], c)
+        nxt = g.slot_other[c, slot]
+        # inside; or two neighbours each send the point to the other (it lies in the sliver of a warped face)
+        done = (v <= INSIDE_TOL * g.cell_size[c]) | (nxt == prev[todo])
+        leave = ~done & (nxt >= g.n_cells)
+        move = ~done & ~leave
+        out[todo[leave]] = -1
+        prev[todo[move]] = c[move]
+        out[todo[move]] = nxt[move]
+        todo = todo[move]
+    out[todo] = -1
+    return out
+
+
+def locate_3d(sol, points, candidates=16, exhaustive=False) -> np.ndarray:
+    """(n,) the cell containing each point (x, y, z), or -1 outside the mesh. First the cells with the nearest
+    centres are tested, then a walk from the nearest one; a point a hair outside a boundary face (picked on a wall)
+    goes to that wall's cell. exhaustive: test every cell for the points still not found (slow on large meshes)."""
+    g = sol.geom
+    pts = np.atleast_2d(np.asarray(points, dtype=float))[:, :3]
+    k = min(candidates, g.n_cells)
+    _, idx = _tree(sol).query(pts, k=k)
+    idx = idx.reshape(len(pts), k)
+    out = np.full(len(pts), -1, dtype=np.int64)
+    best_v = np.full(len(pts), np.inf)                 # smallest violation / cell size seen, and its cell
+    best_c = np.full(len(pts), -1, dtype=np.int64)
+    todo = np.arange(len(pts))
+    for j in range(k):
+        if not len(todo):
+            break
+        c = idx[todo, j]
+        v, _ = cell_violation(g, pts[todo], c)
+        rel = v / g.cell_size[c]
+        better = rel < best_v[todo]
+        best_v[todo[better]], best_c[todo[better]] = rel[better], c[better]
+        hit = rel <= INSIDE_TOL
+        out[todo[hit]] = c[hit]
+        todo = todo[~hit]
+    if len(todo):
+        found = walk(g, pts[todo], idx[todo, 0])
+        out[todo] = found
+        todo = todo[found < 0]
+    if len(todo):
+        near = best_v[todo] <= NEAR_TOL
+        out[todo[near]] = best_c[todo[near]]
+        todo = todo[~near]
+    if len(todo) and exhaustive:
+        every = np.arange(g.n_cells)
+        for i in todo:
+            for start in range(0, g.n_cells, 200_000):
+                c = every[start:start + 200_000]
+                v, _ = cell_violation(g, np.repeat(pts[i:i + 1], len(c), axis=0), c)
+                hit = np.flatnonzero(v <= INSIDE_TOL * g.cell_size[c])
+                if len(hit):
+                    out[i] = c[hit[0]]
+                    break
+    return out
+
+
+def _segment_triangles(p0, d, A, B, C) -> np.ndarray:
+    """t in (0, 1) where the segment p0 + t d crosses each triangle A, B, C (n, 3), NaN where it does not
+    (Moeller & Trumbore 1997, "Fast, minimum storage ray / triangle intersection")."""
+    e1, e2 = B - A, C - A
+    h = np.cross(d, e2)
+    a = np.einsum("ij,ij->i", e1, h)
+    ok = np.abs(a) > 1e-300
+    f = 1.0 / np.where(ok, a, 1.0)
+    s = p0 - A
+    u = f * np.einsum("ij,ij->i", s, h)
+    q = np.cross(s, e1)
+    v = f * (q @ d)
+    t = f * np.einsum("ij,ij->i", e2, q)
+    eps = 1e-9
+    hit = ok & (u >= -eps) & (v >= -eps) & (u + v <= 1.0 + eps) & (t > 0.0) & (t < 1.0)
+    return np.where(hit, t, np.nan)
+
+
+def _ray_walk(g, p0, d, t0, t1, cell) -> list:
+    """Pieces [(t_in, t_out, cell)] of the line x(t) = p0 + t d from t0 to t1 (either direction), starting inside
+    `cell` at t0: in each cell the line leaves through the nearest face plane ahead, into the cell behind that face.
+    The work is one small step per cell crossed, whatever the size of the mesh."""
+    sign = 1.0 if t1 >= t0 else -1.0
+    t, c, out = float(t0), int(cell), []
+    for _ in range(4 * g.n_cells + 100):
+        n = g.slot_normal[c]
+        nd = n @ d
+        ahead = g.slot_used[c] & (sign * nd > 1e-14 * np.linalg.norm(d))
+        if not ahead.any():
+            out.append((t, float(t1), c))
+            break
+        with np.errstate(divide="ignore", invalid="ignore"):
+            tt = np.where(ahead, ((g.cell_centres[c] + g.slot_offset[c] - p0) * n).sum(axis=1) / np.where(ahead, nd, 1.0),
+                          sign * np.inf)
+        k = int(np.argmin(sign * tt))
+        t_exit = float(tt[k])
+        if sign * (t_exit - t) < 0.0:            # already a hair beyond that plane (warped face): pass through
+            t_exit = t
+        if sign * (t_exit - t1) >= 0.0:
+            out.append((t, float(t1), c))
+            break
+        out.append((t, t_exit, c))
+        other = int(g.slot_other[c, k])
+        if other >= g.n_cells:                   # a boundary face: the line leaves the mesh here
+            break
+        c, t = other, t_exit
+    return [(min(a, b), max(a, b), cell) for a, b, cell in out]
+
+
+def cut_line_3d(sol, start, end) -> LinePieces:
+    """Cut the 3D segment start -> end into pieces, one per cell it crosses. The boundary faces it crosses divide it
+    into stretches inside and outside the mesh (a line through a body leaves at one wall and comes back at
+    another); each stretch inside is walked cell by cell from its middle (_ray_walk)."""
+    g, mesh = sol.geom, sol.mesh
+    p0, p1 = np.asarray(start, dtype=float)[:3], np.asarray(end, dtype=float)[:3]
+    d = p1 - p0
+    fn = mesh.face_nodes[g.boundary_faces]
+    quad = fn[:, 3] >= 0 if fn.shape[1] > 3 else np.zeros(len(fn), dtype=bool)
+    tri = np.vstack([fn[:, :3], fn[quad][:, [0, 2, 3]]]) if quad.any() else fn[:, :3]
+    x = mesh.nodes[:, :3]
+    t = _segment_triangles(p0, d, x[tri[:, 0]], x[tri[:, 1]], x[tri[:, 2]])
+    ts = np.unique(np.concatenate([[0.0, 1.0], t[~np.isnan(t)]]))
+    ts = ts[np.concatenate([[True], np.diff(ts) > 1e-12])]
+    if ts[-1] < 1.0:
+        ts[-1] = 1.0
+    mids = 0.5 * (ts[:-1] + ts[1:])
+    cells = locate_3d(sol, p0[None, :] + mids[:, None] * d[None, :], exhaustive=True)
+    pieces = []
+    for a, b, m, c in zip(ts[:-1], ts[1:], mids, cells):
+        if c >= 0:
+            pieces += _ray_walk(g, p0, d, m, a, c) + _ray_walk(g, p0, d, m, b, c)
+    pieces = sorted(p for p in pieces if p[1] - p[0] > 1e-13)
+    merged = []
+    for a, b, c in pieces:                       # the two half pieces of the middle cell become one
+        if merged and merged[-1][2] == c and abs(merged[-1][1] - a) < 1e-13:
+            merged[-1] = (merged[-1][0], b, c)
+        else:
+            merged.append((a, b, c))
+    t0 = np.array([p[0] for p in merged], dtype=float)
+    t1 = np.array([p[1] for p in merged], dtype=float)
+    return LinePieces(p0, p1, t0, t1, np.array([p[2] for p in merged], dtype=np.int64))

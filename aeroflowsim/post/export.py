@@ -159,6 +159,15 @@ def surface_csv(sol, surface, path, fields=DEFAULT_FIELDS) -> Path:
     from aeroflowsim.post.xy import surface_samples
     columns = {}
     s = None
+    if sol.mesh.dim == 3:                          # 3D: the points of the surface (or the ends of a line's pieces)
+        from aeroflowsim.post.xy import surface_samples_3d
+        xyz = None
+        for f in fields:
+            s, xyz, values, _ = surface_samples_3d(sol, surface, f)
+            columns[f] = values
+        header = ["s [m]", "x [m]", "y [m]", "z [m]"] + [_column(sol, f) for f in fields]
+        rows = np.column_stack([s, xyz] + [columns[f] for f in fields]) if s is not None else []
+        return table_csv(path, header, rows, f"AeroFlowSim {__version__}: surface '{surface.name}' of {sol.name}")
     for f in fields:
         s, x, y, values = surface_samples(sol, surface, f)
         columns[f] = values

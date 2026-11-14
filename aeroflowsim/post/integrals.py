@@ -25,6 +25,13 @@ the report equals the solver's mass flow to round-off.
 Volume operations over a region (whole domain, box, circle, polygon such as a workspace face; cells whose
 centroid is inside): volume [m³] (planar per metre of depth, axisymmetric full circle), mass [kg],
 volume_weighted average, min, max.
+
+3D results (3D Results workspace stage): a surface is a list of triangles (surfaces3d.SurfaceData3D) and dA is the
+area of a triangle. The value on a triangle is its cell's linear reconstruction at the triangle's centre, which
+integrates a linear field exactly (one-point rule on a flat triangle); on a boundary it is the face state, and mass
+flow and fluxes are the solver's own boundary fluxes, as in 2D. There is a third momentum (z_momentum); a region is a
+box with three coordinates per corner or a sphere ("circle" with a 3D centre). Along a LINE in 3D there is no area:
+length, integral along the line, averages, minimum and maximum work; a mass flow needs a plane.
 """
 
 import math
@@ -75,6 +82,80 @@ def _velocity_normal(sol, data, pts, cells, seg):
     return rho, u * n[:, 0] + v * n[:, 1]
 
 
+def conserved(sol) -> dict:
+    """{quantity: (row of the flux vector, unit)} for this solution: 3D results have a z-momentum."""
+    if sol.mesh.dim == 3:
+        return {"mass": (0, "kg/s"), "x_momentum": (1, "N"), "y_momentum": (2, "N"), "z_momentum": (3, "N"),
+                "energy": (4, "W")}
+    return CONSERVED
+
+
+def _surface_integral_3d(sol, surface, data, operation, field, quantity):
+    """surface_integral on a 3D mesh (see the module docstring): triangles, or the pieces of a line."""
+    label = SURFACE_OPERATIONS[operation]
+    unit = field_info(sol, field).unit if field else ""
+    if not hasattr(data, "areas"):                          # a line or rake: pieces with a length, no area
+        if operation in ("mass_flow", "flux", "mass_weighted"):
+            raise ValueError(f"'{label}' needs a surface with an area (a plane, an iso-surface or a boundary); "
+                             f"'{surface.name}' is a line.")
+        L = data.lengths
+        if operation == "area":
+            return float(L.sum()), "m"
+        f = np.concatenate([values_at(sol, field, data.a + t * (data.b - data.a), data.cells) for t in GAUSS])
+        w = np.concatenate([0.5 * L, 0.5 * L])
+    else:
+        w = data.areas
+        if operation == "area":
+            return float(w.sum()), "m²"
+        centres = data.centres
+        on_face = data.faces >= 0
+
+        def value(name):
+            """The field on every triangle: the face state on a boundary, else the cell's reconstruction."""
+            out = np.empty(data.n)
+            if on_face.any():
+                out[on_face] = boundary_face_values(sol, name)[data.faces[on_face]]
+            if not on_face.all():
+                inside = ~on_face
+                out[inside] = values_at(sol, name, centres[inside], data.cells[inside])
+            return out
+
+        if operation in ("mass_flow", "flux", "mass_weighted"):
+            table = conserved(sol)
+            if operation == "flux" and quantity not in table:
+                raise ValueError(f"Unknown quantity '{quantity}'; use one of {', '.join(table)}.")
+            if operation != "mass_weighted" and data.on_boundary:          # the solver's own boundary fluxes
+                k, flux_unit = table["mass" if operation == "mass_flow" else quantity]
+                return float(sol.boundary_flux[k, np.unique(data.faces)].sum()), flux_unit
+            rho = value("rho")
+            vel = np.column_stack([value("u"), value("v"), value("w")])
+            un = np.einsum("ij,ij->i", vel, data.normals)
+            if operation == "mass_weighted":
+                m = rho * np.abs(un) * w
+                if np.sum(m) <= 0.0:
+                    raise ValueError(f"No mass flows through '{surface.name}': a mass-weighted average is not "
+                                     "defined there.")
+                return float(np.sum(value(field) * m) / np.sum(m)), unit
+            if operation == "mass_flow" or quantity == "mass":
+                return float(np.sum(rho * un * w)), "kg/s"
+            k, flux_unit = table[quantity]
+            if quantity == "energy":
+                return float(np.sum(rho * un * value("h0") * w)), flux_unit
+            axis = k - 1                                                 # x, y or z momentum: rho u_i (V.n) + p n_i
+            return float(np.sum((rho * vel[:, axis] * un + value("p") * data.normals[:, axis]) * w)), flux_unit
+        f = value(field)
+    if operation == "min":
+        return float(np.nanmin(f)), unit
+    if operation == "max":
+        return float(np.nanmax(f)), unit
+    if operation == "integral":
+        return float(np.sum(f * w)), (_times_area(unit) if hasattr(data, "areas") else (f"{unit} m" if unit not in ("", "-") else "m"))
+    mean = np.sum(f * w) / np.sum(w)
+    if operation == "area_weighted":
+        return float(mean), unit
+    return float(np.sqrt(np.sum((f - mean) ** 2 * w) / np.sum(w))), unit        # std_dev
+
+
 def surface_integral(sol, surface, operation, field=None, quantity="mass"):
     """Value of a surface operation (see the module docstring) in SI units, and its unit: (value, unit)."""
     if operation not in SURFACE_OPERATIONS:
@@ -82,6 +163,10 @@ def surface_integral(sol, surface, operation, field=None, quantity="mass"):
     if operation in NEEDS_FIELD and not field:
         raise ValueError(f"'{SURFACE_OPERATIONS[operation]}' needs a field.")
     data = evaluate_surface(sol, surface)
+    if sol.mesh.dim == 3 and surface.type != "point":
+        if data.n == 0:
+            raise ValueError(f"Surface '{surface.name}' does not cross the mesh.")
+        return _surface_integral_3d(sol, surface, data, operation, field, quantity)
     if surface.type == "point":
         if operation in ("min", "max", "area_weighted", "mass_weighted", "integral"):
             v = values_at(sol, field, data.seeds, data.cells)[0]
@@ -146,8 +231,14 @@ def region_cells(sol, region=None) -> np.ndarray:
 
     region: None / {"type": "domain"}; {"type": "zone", "name": zone name}; {"type": "box", "min": (x, y), "max": (x, y)};
     {"type": "circle", "centre": (x, y), "radius": r}; {"type": "polygon", "points": [(x, y), ...]} [m].
+    3D results: three coordinates per point (a "circle" is then a sphere); a polygon is 2D only.
     """
-    c = sol.geom.cell_centres[:, :2]
+    c = sol.geom.cell_centres                              # (C, 2), or (C, 3) for a 3D mesh
+    dim = c.shape[1]
+    for key in ("min", "max", "centre"):
+        if region and key in region and len(region[key]) != dim:
+            raise ValueError(f"The region's '{key}' needs {dim} coordinates for this {dim}D result, "
+                             f"not {len(region[key])}.")
     if not region or region.get("type", "domain") == "domain":
         return np.ones(len(c), dtype=bool)
     kind = region["type"]
@@ -160,6 +251,8 @@ def region_cells(sol, region=None) -> np.ndarray:
         return np.all((c >= np.minimum(lo, hi)) & (c <= np.maximum(lo, hi)), axis=1)
     if kind == "circle":
         return np.linalg.norm(c - np.asarray(region["centre"], float), axis=1) <= float(region["radius"])
+    if kind == "polygon" and dim == 3:
+        raise ValueError("A polygon region is for 2D results; use a box or a sphere in 3D.")
     if kind == "polygon":
         from matplotlib.path import Path as MplPath
         return MplPath(np.asarray(region["points"], float)).contains_points(c)
@@ -199,21 +292,24 @@ def volume_integral(sol, operation, field=None, region=None):
 def flux_balance(sol) -> dict:
     """Mass, momentum and energy through every boundary (outward positive) and the net imbalance (Fluent "Fluxes").
 
-    Returns {"rows": [(patch, type, mass [kg/s], x-momentum [N], y-momentum [N], energy [W])], "net": (...),
+    Returns {"rows": [(patch, type, mass [kg/s], x-momentum [N], y-momentum [N], (3D: z-momentum [N],) energy [W])],
+             "net": (...), "columns": the matching headings,
              "relative": {mass, energy: |net| / largest inflow}, "pressure_source": axisymmetric radial pressure
              source [N] (it balances the radial momentum), "note": text}.
     Momentum fluxes include the pressure force p n A, so at a steady state the x-momentum sum is the force of the
     walls on the gas.
     """
     F = sol.boundary_flux * sol.full_circle
+    nvar = sol.mesh.dim + 2 if sol.mesh.dim == 3 else 4     # mass, 2 or 3 momenta, energy (energy is the LAST of them)
     rows = []
     for p in sol.mesh.patches:
         local = sol.patch_faces(p.name)
         bc = sol.conditions.get(p.name)
-        rows.append((p.name, bc.label if bc else p.type, *[float(F[k, local].sum()) for k in range(4)]))
-    net = tuple(float(F[k].sum()) for k in range(4))
+        rows.append((p.name, bc.label if bc else p.type, *[float(F[k, local].sum()) for k in range(nvar)]))
+    net = tuple(float(F[k].sum()) for k in range(nvar))
+    energy = F[nvar - 1]
     inflow_mass = float(-F[0][F[0] < 0].sum()) or 1.0
-    inflow_energy = float(-F[3][F[3] < 0].sum()) or 1.0
+    inflow_energy = float(-energy[energy < 0].sum()) or 1.0
     source = 0.0
     note = ""
     if sol.axisymmetric:
@@ -221,10 +317,11 @@ def flux_balance(sol) -> dict:
         note = ("Axisymmetric: the radial momentum is balanced by the pressure source int p dA of the r-momentum "
                 "equation (shown separately); only mass, x-momentum and energy should sum to zero over the walls' "
                 "forces.")
+    momentum = tuple(f"{a}-momentum [N]" for a in "xyz"[:nvar - 2])
     return {"rows": rows, "net": net, "relative": {"mass": abs(net[0]) / inflow_mass,
-                                                   "energy": abs(net[3]) / inflow_energy},
+                                                   "energy": abs(net[-1]) / inflow_energy},
             "pressure_source": source, "note": note,
-            "columns": ("Boundary", "Type", "Mass [kg/s]", "x-momentum [N]", "y-momentum [N]", "Energy [W]")}
+            "columns": ("Boundary", "Type", "Mass [kg/s]", *momentum, "Energy [W]")}
 
 
 def forces_and_moments(sol, walls, moment_point=(0.0, 0.0), p_ref=None, q_ref=None, A_ref=1.0, L_ref=1.0,
@@ -280,7 +377,7 @@ def forces_and_moments(sol, walls, moment_point=(0.0, 0.0), p_ref=None, q_ref=No
             "moment_unit": "N m" if sol.axisymmetric else "N m/m"}
 
 
-__all__ = ["SURFACE_OPERATIONS", "VOLUME_OPERATIONS", "CONSERVED", "surface_integral", "volume_integral",
+__all__ = ["SURFACE_OPERATIONS", "VOLUME_OPERATIONS", "CONSERVED", "conserved", "surface_integral", "volume_integral",
            "region_cells", "cell_volumes", "flux_balance", "forces_and_moments", "FieldError"]
 
 

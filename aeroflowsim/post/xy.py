@@ -12,6 +12,11 @@ axes can be logarithmic, and the figure can be saved in the light "paper" style 
 
 The figure is built with matplotlib's object interface (no pyplot, no Qt), so the GUI, the report and scripts
 draw the same thing.
+
+3D results (3D Results workspace stage): a line through the volume plots as in 2D (exact per cell). A surface with
+an area (boundary, plane, iso-surface) can be CUT BY A PLANE (XYPlot.cut_plane = the name of a plane surface): the
+curve is where the two meet, in the order of the curve itself - a wing section's Cp against x is the wall cut by a
+plane at one span position. Without a cut plane the values at the surface's points are plotted as dots.
 """
 
 import csv
@@ -26,6 +31,75 @@ from aeroflowsim.post.sampling import CELL, LINEAR, values_at
 from aeroflowsim.post.surfaces import evaluate_surface
 
 X_CHOICES = {"x": "Position x", "y": "Position y (radius)", "s": "Arc length along the surface"}
+X_CHOICES_3D = {"x": "Position x", "y": "Position y", "z": "Position z", "s": "Arc length along the line or cut"}
+
+
+def x_choices(sol) -> dict:
+    """{key: label} of the positions an XY plot of this solution can have on its x axis."""
+    return X_CHOICES_3D if sol.mesh.dim == 3 else X_CHOICES
+
+
+def _chains(n, segments) -> list:
+    """Point numbers in the order of the curve(s) the segments make: [array, ...], one per connected piece (an open
+    piece starts at one of its ends; a closed one, e.g. a wing section, anywhere)."""
+    neighbours = [[] for _ in range(n)]
+    for a, b in segments:
+        if a != b:
+            neighbours[a].append(b)
+            neighbours[b].append(a)
+    seen = np.zeros(n, dtype=bool)
+    out = []
+    for first in sorted(range(n), key=lambda i: (len(neighbours[i]) != 1, i)):     # open ends first
+        if seen[first] or not neighbours[first]:
+            continue
+        chain, here, before = [first], first, -1
+        seen[first] = True
+        while True:
+            ahead = [k for k in neighbours[here] if k != before and not seen[k]]
+            if not ahead:
+                break
+            before, here = here, ahead[0]
+            seen[here] = True
+            chain.append(here)
+        if len(neighbours[first]) == 2 and first in neighbours[here] and len(chain) > 2:
+            chain.append(first)                              # close the loop
+        out.append(np.array(chain))
+    return out
+
+
+def surface_samples_3d(sol, surface, name, mode=LINEAR, cut=None):
+    """(s, points (n, 3), values, kind) along a surface of a 3D result. kind: "line" (the ends of every piece of a
+    line through the volume: exact per cell, sort along the x axis of the plot), "chain" (a surface cut by the plane
+    `cut`: the points in the order of the cut curve, pieces separated by a NaN row, s = distance along the curve) or
+    "cloud" (the points of a surface without a cut: draw dots)."""
+    from aeroflowsim.post.fields import node_values
+    from aeroflowsim.post.surfaces3d import cut_by_plane
+    data = evaluate_surface(sol, surface)
+    none = (np.zeros(0), np.zeros((0, 3)), np.zeros(0))
+    if data.n == 0:
+        return (*none, "cloud")
+    if surface.type == "point":
+        return np.zeros(1), data.seeds, values_at(sol, name, data.seeds, data.cells, mode), "cloud"
+    if not hasattr(data, "areas"):                           # a line or rake
+        s0, s1 = data.arc_length()
+        pts = np.stack([data.a, data.b], axis=1).reshape(-1, 3)
+        return (np.column_stack([s0, s1]).ravel(), pts, values_at(sol, name, pts, np.repeat(data.cells, 2), mode),
+                "line")
+    if cut is None:
+        if mode == CELL:
+            return np.zeros(data.n), data.centres, field_values(sol, name)[data.cells], "cloud"
+        return np.zeros(len(data.points)), data.points, data.values(node_values(sol, name)), "cloud"
+    curve = cut_by_plane(data, cut.start, cut.normal)
+    values = curve.values(data.values(node_values(sol, name)))
+    S, P, V = [], [], []
+    for chain in _chains(len(curve.points), curve.segments):
+        p = curve.points[chain]
+        S += [np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))]), [np.nan]]
+        P += [p, np.full((1, 3), np.nan)]
+        V += [values[chain], [np.nan]]
+    if not P:
+        return (*none, "chain")
+    return np.concatenate(S)[:-1], np.vstack(P)[:-1], np.concatenate(V)[:-1], "chain"
 
 
 def surface_samples(sol, surface, name, mode=LINEAR):
@@ -57,7 +131,7 @@ class Curve:
     x: np.ndarray
     y: np.ndarray
     label: str
-    style: str = "line"          # line, markers (reference data), dashed (other result)
+    style: str = "line"          # line, markers (reference data), dashed (other result), points (a cloud of dots)
 
 
 @dataclass
@@ -73,6 +147,7 @@ class XYPlot:
     reference_csv: str = ""                              # path (relative to the project) of reference data
     reference_label: str = "Reference"
     mode: str = LINEAR                                   # linear (per cell) or cell (cell values)
+    cut_plane: str = ""                                  # 3D: name of a plane surface that cuts the surfaces
 
     def to_dict(self) -> dict:
         return dict(self.__dict__)
@@ -86,6 +161,23 @@ class XYPlot:
 def curves(sol, plot, surfaces, label_prefix="") -> list:
     """The curves of an XY plot for one solution. surfaces: {name: Surface}."""
     out = []
+    if sol.mesh.dim == 3:
+        cut = surfaces.get(plot.cut_plane) if plot.cut_plane else None
+        if plot.cut_plane and (cut is None or cut.type != "plane"):
+            raise ValueError(f"The cut plane '{plot.cut_plane}' is not one of the plane surfaces of this project.")
+        many = len(plot.fields) > 1 or len(plot.surfaces) > 1
+        for sname in plot.surfaces:
+            surface = surfaces[sname]
+            for f in plot.fields:
+                s, xyz, values, kind = surface_samples_3d(sol, surface, f, plot.mode, cut)
+                if plot.x_axis in X_CHOICES_3D:
+                    xs = s if plot.x_axis == "s" else xyz[:, "xyz".index(plot.x_axis)]
+                else:
+                    xs = surface_samples_3d(sol, surface, plot.x_axis, plot.mode, cut)[2]
+                order = np.argsort(xs, kind="stable") if kind == "line" and plot.x_axis != "s" else np.arange(len(xs))
+                label = f"{label_prefix}{field_info(sol, f).label}" + (f" on {sname}" if many else "")
+                out.append(Curve(xs[order], values[order], label, "points" if kind == "cloud" else "line"))
+        return out
     for sname in plot.surfaces:
         surface = surfaces[sname]
         for f in plot.fields:
@@ -123,9 +215,9 @@ def read_reference_csv(path):
 
 
 def axis_label(sol, name, convert=None) -> str:
-    if name in X_CHOICES:
+    if name in X_CHOICES_3D:
         unit = "m"
-        label = {"x": "x", "y": "r" if sol.axisymmetric else "y", "s": "s (along the surface)"}[name]
+        label = {"x": "x", "y": "r" if sol.axisymmetric else "y", "z": "z", "s": "s (along the surface)"}[name]
     else:
         info = field_info(sol, name)
         label, unit = info.label, info.unit
@@ -154,6 +246,9 @@ def xy_figure(curve_list, xlabel, ylabel, log_x=False, log_y=False, style="paper
     for c in curve_list:
         if c.style == "markers":
             ax.plot(c.x, c.y, "o", ms=4, mfc="none", color=st["text"], label=c.label)
+        elif c.style == "points":
+            ax.plot(c.x, c.y, ".", ms=3, color=st["colours"][k % 7], label=c.label)
+            k += 1
         else:
             ax.plot(c.x, c.y, "--" if c.style == "dashed" else "-", lw=1.4, color=st["colours"][k % 7], label=c.label)
             k += 1

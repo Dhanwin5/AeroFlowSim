@@ -21,6 +21,15 @@ ends; integrals use 2-point Gauss points on each segment (integrals.py).
 Normals: a boundary's normal points OUT of the domain (as the solver's); a line's normal is its direction turned
 90 deg clockwise, so a line drawn upwards (+y) has its normal along +x (flow left to right counts positive);
 an iso-line's normal is along the field gradient.
+
+3D meshes (3D Results workspace stage): the same Surface class, with three coordinates per point and two more types,
+
+    plane      the plane through a point (start) with a normal
+    clip       the domain on the normal's side of such a plane, seen from outside
+
+while `iso` is an iso-SURFACE and `x_line` / `y_line` are not offered (a plane with its normal along x or y does
+that). On a 3D mesh evaluate_surface() returns triangles (surfaces3d.SurfaceData3D) instead of segments; lines,
+rakes and points stay segments with 3D ends.
 """
 
 import dataclasses
@@ -30,9 +39,17 @@ import numpy as np
 
 from aeroflowsim.post.sampling import cut_line, locate
 
-TYPES = ("boundary", "line", "rake", "point", "iso", "x_line", "y_line")
+TYPES = ("boundary", "line", "rake", "point", "iso", "x_line", "y_line", "plane", "clip")
 TYPE_LABELS = {"boundary": "Boundary", "line": "Line", "rake": "Rake", "point": "Point (probe)",
                "iso": "Iso-line", "x_line": "Line x = constant", "y_line": "Line y = constant"}
+TYPE_LABELS_3D = {"boundary": "Boundary", "plane": "Plane", "iso": "Iso-surface", "clip": "Clip (cut the domain open)",
+                  "line": "Line", "rake": "Rake", "point": "Point (probe)"}
+ONLY_2D, ONLY_3D = ("x_line", "y_line"), ("plane", "clip")
+
+
+def type_labels(dim) -> dict:
+    """{type: label} of the surface types a mesh of this dimension offers."""
+    return TYPE_LABELS_3D if dim == 3 else TYPE_LABELS
 
 
 @dataclass
@@ -48,12 +65,14 @@ class Surface:
     field: str = ""                                  # iso: field name
     value: float = 0.0                               # iso: field value [SI]; x_line / y_line: c [m]
     visible: bool = True                             # shown in the Results view
+    normal: tuple = (1.0, 0.0, 0.0)                  # plane, clip (3D): the normal; start is a point of the plane
 
     def __post_init__(self):
         if self.type not in TYPES:
             raise ValueError(f"'{self.type}' is not a surface type; use one of {', '.join(TYPES)}.")
         self.start = tuple(float(v) for v in self.start)
         self.end = tuple(float(v) for v in self.end)
+        self.normal = tuple(float(v) for v in self.normal)
         self.patches = [str(p) for p in self.patches]
 
     # convenient constructors
@@ -78,6 +97,14 @@ class Surface:
         return cls(name or f"{field_name} = {value:g}", "iso", field=field_name, value=float(value))
 
     @classmethod
+    def plane(cls, point, normal=(1.0, 0.0, 0.0), name="plane"):
+        return cls(name, "plane", start=tuple(point), normal=tuple(normal))
+
+    @classmethod
+    def clip(cls, point, normal=(1.0, 0.0, 0.0), name="clip"):
+        return cls(name, "clip", start=tuple(point), normal=tuple(normal))
+
+    @classmethod
     def x_line(cls, c, name=None):
         return cls(name or f"x = {c:g} m", "x_line", value=float(c))
 
@@ -89,8 +116,10 @@ class Surface:
         d = {"name": self.name, "type": self.type, "visible": self.visible}
         if self.type == "boundary":
             d["patches"] = list(self.patches)
-        if self.type in ("line", "rake", "point"):
+        if self.type in ("line", "rake", "point", "plane", "clip"):
             d["start"] = [float(v) for v in self.start]
+        if self.type in ("plane", "clip"):
+            d["normal"] = [float(v) for v in self.normal]
         if self.type in ("line", "rake"):
             d["end"] = [float(v) for v in self.end]
         if self.type == "rake":
@@ -104,26 +133,38 @@ class Surface:
     @classmethod
     def from_dict(cls, d) -> "Surface":
         d = dict(d)
-        known = {"name", "type", "patches", "start", "end", "n_points", "field", "value", "visible"}
-        return cls(**{k: (tuple(v) if k in ("start", "end") else v) for k, v in d.items() if k in known})
+        known = {"name", "type", "patches", "start", "end", "n_points", "field", "value", "visible", "normal"}
+        return cls(**{k: (tuple(v) if k in ("start", "end", "normal") else v) for k, v in d.items() if k in known})
 
     def describe(self, length_unit="m", scale=1.0) -> str:
         """One line in plain words (coordinates in the given display unit: value x scale)."""
         f = lambda v: f"{v * scale:.4g}"
+        at = lambda p: "(" + ", ".join(f(v) for v in p) + ")"
         if self.type == "boundary":
             return "Boundary: " + ", ".join(self.patches)
         if self.type == "point":
-            return f"Point ({f(self.start[0])}, {f(self.start[1])}) {length_unit}"
+            return f"Point {at(self.start)} {length_unit}"
         if self.type in ("line", "rake"):
-            text = (f"{TYPE_LABELS[self.type]} ({f(self.start[0])}, {f(self.start[1])}) to "
-                    f"({f(self.end[0])}, {f(self.end[1])}) {length_unit}")
+            text = f"{TYPE_LABELS[self.type]} {at(self.start)} to {at(self.end)} {length_unit}"
             return text + (f", {self.n_points} seeds" if self.type == "rake" else "")
+        if self.type in ("plane", "clip"):
+            n = np.asarray(self.normal, dtype=float)
+            axis = [a for a, e in zip("xyz", np.eye(3)) if np.allclose(n / max(np.linalg.norm(n), 1e-300), e)]
+            where = (f"{axis[0]} = {f(self.start['xyz'.index(axis[0])])} {length_unit}" if axis and len(self.start) == 3
+                     else f"through {at(self.start)} {length_unit}, normal ({', '.join(f'{v:.3g}' for v in n)})")
+            return ("Plane " if self.type == "plane" else "Clip, keeps the side of +normal: ") + where
         if self.type == "iso":
-            return f"Iso-line {self.field} = {self.value:g} (SI)"
+            return f"Iso {self.field} = {self.value:g} (SI)"
         return f"{'x' if self.type == 'x_line' else 'y'} = {f(self.value)} {length_unit}"
 
     def problem(self, sol) -> str:
         """'' if the surface can be evaluated on this solution's mesh, else why not (plain words)."""
+        dim = 3 if sol.mesh.dim == 3 else 2
+        if (dim == 3 and self.type in ONLY_2D) or (dim == 2 and self.type in ONLY_3D):
+            return (f"A surface of type '{self.type}' belongs to a {5 - dim}D result; this one is {dim}D "
+                    f"(use: {', '.join(type_labels(dim))}).")
+        if self.type in ONLY_3D and not np.linalg.norm(self.normal) > 0.0:
+            return "The normal of the plane is zero."
         if self.type == "boundary":
             names = {p.name for p in sol.mesh.patches}
             missing = [p for p in self.patches if p not in names]
@@ -150,7 +191,7 @@ class SurfaceData:
     """A surface evaluated on a mesh: straight segments, each in one cell or on one boundary face."""
 
     surface: Surface
-    a: np.ndarray            # (n, 2) segment starts [m]
+    a: np.ndarray            # (n, 2) segment starts [m]; a line on a 3D mesh: (n, 3)
     b: np.ndarray            # (n, 2) segment ends [m]
     cells: np.ndarray        # (n,) cell of each segment (boundary: the owner cell)
     normals: np.ndarray      # (n, 2) unit normals
@@ -264,6 +305,10 @@ def evaluate_surface(sol, surface) -> SurfaceData:
     cache = sol._cache.setdefault("surfaces", {})
     key = repr(sorted(surface.to_dict().items()))
     if key in cache:
+        return cache[key]
+    if sol.mesh.dim == 3:
+        from aeroflowsim.post.surfaces3d import evaluate_surface_3d
+        cache[key] = evaluate_surface_3d(sol, surface)
         return cache[key]
     if surface.type == "boundary":
         data = _boundary_data(sol, surface)
