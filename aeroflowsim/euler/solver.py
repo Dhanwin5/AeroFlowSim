@@ -85,8 +85,6 @@ class Numerics:
     cfl_max: float = 100.0                  # implicit LU-SGS: the CFL ramp goes from cfl up to this [-]
     update_limit: float = 0.0               # implicit LU-SGS: largest relative change of rho, E and p of a cell per
                                             # iteration (its update is scaled down to it); 0 = off (old behaviour)
-    experiment: str = ""                    # developer experiments of the shock-stability stage (AEROFLOWSIM_NUMERICS
-                                            # only; never a template input): "hlle_all" = HLLE on every face
 
     def __post_init__(self):
         if self.time_scheme not in TIME_SCHEMES:
@@ -379,19 +377,7 @@ class EulerSolver:
             WR = np.concatenate([W[:, nb], ghost_c], axis=1)
 
         weight = self._shock_weight(W, ghost_c) if self.numerics.carbuncle_fix else None
-        if "hlle_all" in self.numerics.experiment:
-            weight = np.ones(g.n_faces)
         F = hybrid_flux(WL, WR, g.normals, self.gas, weight)
-        if "rotated_all" in self.numerics.experiment:          # rotated hybrid on every face (flux.py)
-            from aeroflowsim.euler.flux import rotated_hybrid_flux
-            F = rotated_hybrid_flux(WL, WR, g.normals, self.gas)
-        elif "rotated_band" in self.numerics.experiment and weight is not None:   # rotated instead of HLLE in the band
-            from aeroflowsim.euler.flux import rotated_hybrid_flux
-            near = np.flatnonzero(weight > 0.0)
-            w = weight[near]
-            F_r = rotated_hybrid_flux(WL[:, near], WR[:, near], g.normals[near], self.gas)
-            F_c = hybrid_flux(WL[:, near], WR[:, near], g.normals[near], self.gas, None)
-            F[:, near] = (1.0 - w) * F_c + w * F_r
         FA = F * g.flux_areas
         self.face_mass_flux = FA[0].copy()                   # [kg/s per radian or per m]: turbulence convection
         v_source = None
@@ -444,8 +430,7 @@ class EulerSolver:
         if use_weight:
             kn.shock_weight(W, ghost_c, g.owner, g.neighbour, K.normals, K.slot_face, K.s_face, K.s_cell, K.weight)
         kn.fluxes(K.WL, K.WR, W, ghost_c, g.owner, g.neighbour, K.normals, g.flux_areas, K.weight, use_weight,
-                  bool(second_order), K.R, K.cv, K.gamma, K.FA, K.bad) if "hlle_all" not in self.numerics.experiment             else kn.fluxes(K.WL, K.WR, W, ghost_c, g.owner, g.neighbour, K.normals, g.flux_areas,
-                           np.ones_like(K.weight), True, bool(second_order), K.R, K.cv, K.gamma, K.FA, K.bad)
+                  bool(second_order), K.R, K.cv, K.gamma, K.FA, K.bad)
         self.last_positivity = int(np.count_nonzero(K.bad))
         self.face_mass_flux = K.FA[0].copy()
         source = self.source

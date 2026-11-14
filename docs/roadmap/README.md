@@ -22,8 +22,9 @@ between sessions by hand.
 | AI connector | `ai_connector.md` | MCP server + skill: Claude or any MCP app sets up, runs and reports AeroFlowSim projects safely | done |
 | Full 3D release | `full_3d_release.md` | Shock position on tetrahedra, multiple zones, 3D Results panels, 3D nozzle template, ONERA M6, release v0.3.0 | released as 0.3.0 but NOT at the 2D standard: see `docs/audit_3d_vs_2d.md` (4 failing 3D validation cases, 3D Results far below 2D) |
 | 3D accuracy on tetrahedra | `3d_accuracy_on_tetrahedra.md` | Diagnose and fix shock position and throat mass flow on tetrahedra (first of five stages to 3D at the 2D standard) | done except the sphere: cone, ramp, 3D nozzle pass; the sphere moved to the next stage |
-| 3D shock stability on tetrahedra | `3d_shock_stability.md` | New shock-capturing numerics so a strong bow shock settles on fine tetrahedra (sphere Mach 3) | **next** |
-| 3D Results workspace | `3d_results_workspace.md` | The 3D Results step becomes the 2D Results workspace (every row of audit section 2) | after 3D shock stability |
+| 3D shock stability on tetrahedra | `3d_shock_stability.md` | The Mach 3 sphere: cause found (shock-layer resolution on tetrahedra + a biased stand-off ruler; no flux defect), shock-aligned prism layers, exact stagnation-point rows, tolerances from a recipe | see its ledger (entries 2-5) |
+| 3D Results workspace | `3d_results_workspace.md` | The 3D Results step becomes the 2D Results workspace (every row of audit section 2) | **next** |
+| Structured blocking | `structured_blocking.md` | Multi-block hexahedral meshes at ICEM CFD Hexa level (blocks, association, O-grids, edge laws, quality) with a beginner-friendly workflow; the sphere on a blocked O-grid | asked for by the user 13 Nov 2026; place in the order = user's decision (suggested: after the 3D Results workspace) |
 | Low-Mach preconditioning | `low_mach_preconditioning.md` | Weiss-Smith preconditioning: accurate, fast steady flows at any Mach number | after 3D reaches the 2D standard |
 
 Earlier stages (desktop GUI, geometry workspace, gas library and units, 2D Euler solver) were planned before this

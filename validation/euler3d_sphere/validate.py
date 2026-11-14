@@ -2,9 +2,17 @@
 # Copyright (C) 2026 Dhanwin Mehta
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""Sphere at Mach 3 in 3D (external_3d, quarter domain, tetrahedra): bow-shock stand-off vs Billig; the same sphere as a
-2D axisymmetric run (external_2d, structured O-grid) for the 2D / 3D consistency check; and a Mach 6 run on tetrahedra
-for the positivity fallback and carbuncle behaviour (reported). The template's 3D defaults (LU-SGS, Green-Gauss, K = 1).
+"""Sphere at Mach 3 in 3D (external_3d, quarter domain): the stagnation point against exact theory (pitot pressure,
+normal-shock entropy) and the bow-shock stand-off against inviscid theory (Van Dyke & Gordon 1959) and against this
+code's fine-grid 2D axisymmetric value; the same sphere as a 2D axisymmetric run (external_2d, structured O-grid) and a
+Mach 6 run for the positivity fallback and carbuncle behaviour (both reported). Billig's correlation (a fit to
+experiments, ~5 % below inviscid theory at Mach 3) is reported in the table, not scored (user decision 13 Nov 2026).
+The template's 3D defaults (LU-SGS, Green-Gauss, K = 1).
+
+Mesh: tetrahedra with PRISM LAYERS on the sphere thick enough to contain the bow shock (50 layers of 0.6 mm = 0.6 R).
+Near the nose the shock is almost parallel to the wall, so these layers are shock-aligned cells (Gnoffo 2009: on plain
+tetrahedra every cell has a face skewed to the shock, which creates false entropy and moves the shock out; measured
+here: stand-off 0.2264 R on 4.5 mm tetrahedra, 0.2154 R on these layers). Theory manual 13k / 13m.
 
 Stand-off: in the 3D run the cells within 0.1 R of the x axis upstream of the nose, in the 2D run the cells along the
 axis; the shock is where their pressure, ordered by x, crosses half-way between p_inf and the pressure behind a normal
@@ -29,7 +37,13 @@ RUNS = {}
 
 
 def _sizes_3d():
-    return {"surface_size": 0.04, "farfield_size": 0.25} if is_quick() else {"surface_size": 0.02, "farfield_size": 0.12}
+    """The fine mesh of the three-mesh study (ledger of docs/roadmap/3d_shock_stability.md, entry 4); quick set: its
+    coarse mesh. Layer heights are in reference lengths (D): 0.006 D = 0.6 mm."""
+    if is_quick():
+        return {"surface_size": 0.045, "farfield_size": 0.12, "inflation": True, "first_layer_height": 0.0135,
+                "n_layers": 22, "growth_rate": 1.0}
+    return {"surface_size": 0.02, "farfield_size": 0.12, "inflation": True, "first_layer_height": 0.006,
+            "n_layers": 50, "growth_rate": 1.0}
 
 
 def billig(mach):
@@ -97,13 +111,48 @@ def standoff_2d(out, mach):
     return (nose - x_shock) / R
 
 
+def exact_nose(mach, gamma=1.4):
+    """(pitot pressure / p_inf, entropy p / rho^gamma behind a normal shock / the free-stream value): both exact."""
+    ns = normal_shock(mach, gamma)
+    pitot = (1.0 + 0.5 * (gamma - 1.0) * mach**2) ** (gamma / (gamma - 1.0)) * ns["p02_p01"]
+    return pitot, ns["p2_p1"] / ns["rho2_rho1"] ** gamma
+
+
+def nose_values(mesh, p, rho, p_inf, rho_inf, gamma=1.4, radius=0.3):
+    """(pressure / p_inf, entropy p / rho^gamma / free-stream value) AT THE STAGNATION POINT of the sphere.
+
+    The cells on the wall within `radius` R of the stagnation line are used; pressure and entropy are even functions of
+    the distance r from that line, so a least-squares fit a + b r^2 gives the value on the line (a) without the bias of
+    taking the nearest cell or the largest value. Works for the 3D mesh (r from y, z) and the 2D axisymmetric one."""
+    faces = np.concatenate([mesh.patch(q.name).faces for q in mesh.patches if q.type == "wall"])
+    fc = mesh.face_centres[faces]
+    nose = float(fc[:, 0].min())
+    r = np.hypot(fc[:, 1], fc[:, 2]) if mesh.dim == 3 else np.abs(fc[:, 1])
+    sel = (r < radius * R) & (fc[:, 0] < nose + R)
+    cells, r = mesh.owner[faces[sel]], r[sel] / R
+    A = np.column_stack([np.ones_like(r), r**2])
+    s = (p[cells] / p_inf) / (rho[cells] / rho_inf) ** gamma
+    return (float(np.linalg.lstsq(A, p[cells] / p_inf, rcond=None)[0][0]),
+            float(np.linalg.lstsq(A, s, rcond=None)[0][0]))
+
+
 def _run3d(mach, extra=None):
     out = aeroflowsim.run_case("cases/external_3d", {**SPHERE_3D, **_sizes_3d(), "mach": mach, **(extra or {})})
     r = out.result
     # a diverged run has no valid flow: no stand-off is read from it (it fails instead of passing by chance)
     standoff = float("nan") if r.info["status"] == "diverged" else standoff_3d(out, mach)
     old = float("nan") if r.info["status"] == "diverged" else standoff_3d_cells(out, mach)
-    return {"standoff": standoff, "standoff_cells": old, "cells": out.mesh.n_cells, "iterations": r.iterations,
+    p_nose = s_nose = float("nan")
+    if r.info["status"] != "diverged":
+        from aeroflowsim.gases import gas_model
+        gamma = float(gas_model(out.params["gas"]).gamma(out.params["T_inf"]))
+        rho = r.fields["rho"].values
+        rho_inf = float(rho[np.argmin(out.mesh.cell_centres[:, 0])])          # the most upstream cell: free stream
+        p_fit, s_fit = nose_values(out.mesh, r.fields["p"].values, rho, out.params["p_inf"], rho_inf, gamma)
+        pitot, s_exact = exact_nose(mach, gamma)
+        p_nose, s_nose = p_fit / pitot, s_fit / s_exact
+    return {"standoff": standoff, "standoff_cells": old, "p_nose": p_nose, "s_nose": s_nose,
+            "cells": out.mesh.n_cells, "iterations": r.iterations,
             "converged": r.converged, "time": r.key_numbers["wall_time"][0], "Cd": r.key_numbers["Cd"][0],
             "positivity": r.info["positivity_events"], "cfl_reductions": r.info["cfl_reductions"]}
 
@@ -123,8 +172,9 @@ def measure():
     RUNS["2D axisymmetric Mach 3"] = _run2d(3.0)
     if not is_quick():
         RUNS["3D Mach 6"] = _run3d(6.0)
-    s3 = RUNS["3D Mach 3"]["standoff"]
-    return {"standoff": s3, "standoff_2d": RUNS["2D axisymmetric Mach 3"]["standoff"], "standoff_euler": s3}
+    m3 = RUNS["3D Mach 3"]
+    return {"nose_pressure": m3["p_nose"], "nose_entropy": m3["s_nose"], "standoff_theory": m3["standoff"],
+            "standoff_euler": m3["standoff"]}
 
 
 def study():
@@ -133,10 +183,18 @@ def study():
         mach = 6.0 if "6" in name else 3.0
         rows.append([name, f"{m['cells']:,}", f"{m['iterations']:,}", "yes" if m["converged"] else "NO",
                      f"{m['time']:.0f}", f"{m['standoff']:.4f}", f"{m.get('standoff_cells', float('nan')):.4f}",
-                     f"{billig(mach):.4f}", f"{m['Cd']:.4f}",
+                     f"{billig(mach):.4f}", f"{100.0 * (m['standoff'] / billig(mach) - 1.0):+.1f}",
+                     f"{m.get('p_nose', float('nan')):.4f}", f"{m.get('s_nose', float('nan')):.4f}", f"{m['Cd']:.4f}",
                      f"{m['positivity']:,}", f"{m['cfl_reductions']}"])
     return {"title": "Runs", "columns": ["Run", "Cells", "Iterations", "Converged", "Time [s]", "Stand-off / R",
-                                         "Stand-off / R (old cell method)", "Billig", "Cd", "Positivity fallbacks", "CFL reductions"],
+                                         "Stand-off / R (old cell method)", "Billig", "vs Billig %",
+                                         "Nose p / pitot", "Nose entropy / exact", "Cd", "Positivity fallbacks",
+                                         "CFL reductions"],
             "rows": rows,
-            "notes": ["Mach 6 on tetrahedra (full set): reported for the positivity fallback and the carbuncle; a "
-                      "converged run with a stand-off near Billig means no carbuncle bulge on the stagnation line."]}
+            "notes": ["Billig (1967) is a correlation of experiments (photographs: several percent of scatter) and lies "
+                      "about 5 % below inviscid theory at Mach 3 (Van Dyke & Gordon 0.2130 R; this code's mesh-converged "
+                      "Euler value ~0.215 R in 2D and in 3D). It is therefore reported here and not scored.",
+                      "The 2D axisymmetric run (structured O-grid, Medium) is reported: its stand-off ruler (cell values "
+                      "on the axis) reads up to 0.001 R low on that grid (known-shock test, theory manual 13m).",
+                      "Mach 6 (full set): reported for the positivity fallback and the carbuncle; a converged run with "
+                      "a stand-off near Billig means no carbuncle bulge on the stagnation line."]}

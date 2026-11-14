@@ -266,6 +266,7 @@ second-order runs oscillate near strong shocks; see the theory manual, section 1
   solved as an internal flow: set p0 and T0 of the inlet and the back pressure in the boundary table. Results: mass flow,
   thrust two ways, Isp, Cf, discharge coefficient.
 - **Prism layers** are off by default: an Euler (inviscid) run needs none.
+- **Blunt body in supersonic flow (sphere, capsule, blunted cone): switch the prism layers on and make them thick enough to reach past the bow shock.** Near the nose the shock is almost parallel to the wall, so these layers are cells aligned with the shock. With plain tetrahedra the shock stands about 5 % too far from the body (measured on the Mach 3 sphere: 0.226 R instead of 0.215 R) and the gas behind it carries a false entropy rise. Example (the validation case): sphere D = 0.1 m at Mach 3, stand-off about 11 mm; 50 layers of 0.6 mm, growth 1.0 (30 mm in total). Estimate of the stand-off / nose radius: 0.143 exp(3.24 / M^2) (Billig). Theory manual section 13m.
 - **Memory.** Before every 3D run the check *Run memory* estimates what the run needs (about 4 GB per million cells)
   and warns if that is more than 70 % of the free memory. Use a coarser mesh or a quarter domain then.
 - **Stop, Continue, Cancel.** Stop ends the run cleanly after the current iteration; Run then carries on from it

@@ -85,6 +85,38 @@ def test_layers_end_on_a_symmetry_plane():
     assert mesh.nodes[:, 1].min() > -1e-12
 
 
+def test_thick_layers_bury_axis_nodes_in_a_quarter_domain():
+    """Layers thick enough to contain a bow shock (0.6 R here): at the nose the column runs along the axis (the edge of
+    the two symmetry planes) and covers axis edge nodes; the planes are meshed again without them (_drop_buried)."""
+    ops = [Sphere("op1", radius=0.5),
+           Enclosure3D("op2", kind="box", upstream=3, downstream=5, lateral=3, half=True, quarter=True)]
+    mesh = mesh_3d(doc3(*ops), None, MeshSettings3D(**COARSE, inflation=Inflation(0.03, 10, 1.0)))
+    assert mesh.cell_volumes.min() > 0.0
+    assert np.count_nonzero(mesh.cell_types == WEDGE) > 0
+    # closed cells: the area vectors of every cell sum to zero (no hole where the axis nodes were removed)
+    S = mesh.face_normals * mesh.face_areas[:, None]
+    total = np.zeros((mesh.n_cells, 3))
+    np.add.at(total, mesh.owner, S)
+    inner = mesh.neighbour >= 0
+    np.add.at(total, mesh.neighbour[inner], -S[inner])
+    assert np.abs(total).max() < 1e-9 * mesh.face_areas.max()
+    # the top of the layers on the axis: 0.3 m ahead of the nose (x = -0.5), and no node left inside the column
+    on_axis = np.flatnonzero((np.hypot(mesh.nodes[:, 1], mesh.nodes[:, 2]) < 1e-9) & (mesh.nodes[:, 0] < -0.5 + 1e-9))
+    x = np.sort(mesh.nodes[on_axis, 0])[::-1]
+    assert np.allclose(x[:11], -0.5 - 0.03 * np.arange(11), atol=1e-3)       # (the facet normals stretch it by ~0.1 %)
+
+
+def test_drop_buried_keeps_thin_layer_loops():
+    """A loop whose wall-end column (height 0.1) covers no edge node is returned unchanged; one that covers two loses
+    exactly those (and a third that would leave a segment shorter than half its spacing)."""
+    from aeroflowsim.workspace_mesh3d import _drop_buried
+    xyz = np.array([[0.0, 0, 0], [0.0, 1, 0], [-0.3, 0, 0], [-0.6, 0, 0], [-0.9, 0, 0], [-0.1, 0, 0], [-0.7, 0, 0],
+                    [0.0, 1.1, 0], [0.0, 1.7, 0]])
+    loop = [0, 2, 3, 4, 8, 1]                       # wall nodes 0 and 1; axis nodes 2, 3, 4 ahead of node 0
+    assert _drop_buried(loop, {0: 5, 1: 7}, xyz) == loop                     # top at -0.1: nothing covered
+    assert _drop_buried(loop, {0: 6, 1: 7}, xyz) == [0, 4, 8, 1]             # top at -0.7: nodes at -0.3, -0.6 covered
+
+
 def test_nozzle_layers_end_on_inlet_and_outlet(tmp_path):
     (tmp_path / "wall.csv").write_text("x_mm,r_mm\n0,10\n10,10\n20,4\n35,6\n50,8\n", encoding="utf-8")
     doc = doc3(Revolve("op1", profile="wall", file="wall.csv", role="fluid"))

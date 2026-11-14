@@ -1,40 +1,60 @@
-# Sphere at Mach 3 (and Mach 6, reported), air (gamma = 1.4), 3D Euler on tetrahedra (external_3d, quarter domain).
-# Reference: Billig's (1967) correlation of the bow-shock stand-off distance of spheres, Delta / R = 0.143 exp(3.24 / M^2)
-# (0.2050 at Mach 3). Consistency check (addendum rule 5a): the same sphere as a 2D axisymmetric run (external_2d) must
-# give the same stand-off within the same tolerance.
-# PRE-REGISTERED 4 Nov 2026 (addendum rule 4) before any 3D validation run: stand-off within 5 %. Never changed after
-# seeing results; a miss is reported as a SHORTFALL. The Mach 6 run (positivity fallback and carbuncle behaviour,
-# rule 6) is reported in the study table, without a tolerance.
+# Sphere at Mach 3 (and Mach 6, reported), air (gamma = 1.4), 3D Euler (external_3d, quarter domain, tetrahedra with
+# shock-aligned prism layers on the sphere that contain the bow shock).
+#
+# HISTORY (nothing hidden):
+# * 4 Nov 2026: pre-registered as "stand-off within 5 % of Billig's correlation" (0.2050 R), 3D and 2D rows. The 3D row
+#   failed in every report (0.2269 R on plain tetrahedra).
+# * 13 Nov 2026: a row against "mesh-converged 2D axisymmetric Euler 0.2139 R, 2 %" was added (user approved).
+# * 13-14 Nov 2026 (shock-stability stage, ledger entries 2-4 of docs/roadmap/3d_shock_stability.md): the cause was
+#   found. (a) Plain tetrahedra had ~2 cells in the shock layer; shock-aligned prism layers give 0.2154 R. (b) The
+#   stand-off rulers read wrong on coarse cells (known-shock tests): the "0.2139" of the 2D grids was such an error;
+#   measured properly the 2D value is 0.2151 R, the same as 3D. (c) Mesh-converged Euler is therefore 4.8-5.1 % above
+#   Billig, a fit to experimental photographs that lies ~4 % below inviscid theory (Van Dyke & Gordon 0.2130 R): a 5 %
+#   Billig row can give no verdict on an Euler solver.
+# * USER DECISION 13 Nov 2026: the pass criteria are quantities with a solid reference; Billig is REPORTED in the study
+#   table of the report, not scored; tolerances come from a recipe fixed in the ledger (commit 7809c10) BEFORE any
+#   tolerance was computed:
+#       tolerance = uncertainty of the reference + numerical uncertainty of the registered (fine) mesh,
+#       numerical uncertainty from a three-mesh study with refinement ratio 1.5 (Celik et al. 2008 GCI, Fs = 1.25, when
+#       the convergence is monotone with observed order >= 0.5; otherwise 3 x the largest difference), rounded UP to 0.1 %.
+#   The study (ledger entry 4): 3D coarse / medium / fine (57k / 102k / 231k cells)
+#       stand-off / R          0.21747 / 0.21633 / 0.21542   monotone, observed order 0.54 -> GCI 2.164 %
+#       nose pressure / pitot  0.98919 / 0.99133 / 0.99405   differences not shrinking     -> 3 x 0.00486 = 1.468 %
+#       nose entropy / exact   1.00160 / 1.00166 / 1.00593   differences not shrinking     -> 3 x 0.00433 = 1.290 %
+#   2D structured 214 / 320 / 480 (calibrated stand-off) 0.21514 / 0.21497 / 0.21513: oscillatory -> 3 x 0.00017 = 0.237 %
+# Never changed after seeing the result of the registered run.
 
-title = "Sphere at Mach 3 (3D Euler, tetrahedra): bow-shock stand-off vs Billig"
+title = "Sphere at Mach 3 (3D Euler, shock-aligned prism layers): stagnation point and bow-shock stand-off"
 case = "cases/external_3d"
 
 [[reference]]
-id = "standoff"
-quantity = "Bow-shock stand-off distance / sphere radius on the stagnation line, Mach 3 (3D quarter domain)"
-value = 0.204966
+id = "nose_pressure"
+quantity = "Pressure at the stagnation point / pitot pressure (normal shock, then isentropic to rest), Mach 3"
+value = 1.0
 unit = "-"
-tolerance_percent = 5.0
-source = "Billig, F. S. (1967), J. Spacecraft Rockets 4(6): Delta/R = 0.143 exp(3.24/M^2) for spheres"
+tolerance_percent = 1.5
+source = "Exact: Rayleigh pitot formula (e.g. Anderson, Modern Compressible Flow, sec. 3.6-3.7); tolerance = 0 (exact) + 1.468 % numerical"
 
 [[reference]]
-id = "standoff_2d"
-quantity = "The same from the 2D axisymmetric run (external_2d, shape Sphere): consistency 2D vs 3D"
-value = 0.204966
+id = "nose_entropy"
+quantity = "Entropy p / rho^gamma at the stagnation point / the value behind a normal shock, Mach 3"
+value = 1.0
 unit = "-"
-tolerance_percent = 5.0
-source = "Billig (1967), as above"
+tolerance_percent = 1.3
+source = "Exact: normal-shock relations (the stagnation streamline crosses a normal shock, then entropy is constant); tolerance = 0 (exact) + 1.290 % numerical"
 
-# ADDED 13 Nov 2026 with the user's approval, AFTER the Billig row had failed in every report since 4 Nov (it is kept
-# unchanged above). Why: the mesh-converged inviscid Euler stand-off itself is +4.4 % from Billig's correlation (a fit to
-# experiments), so the 5 % Billig row leaves the 3D scheme only ~0.6 % margin and mixes two questions. This row asks only
-# "does the 3D solver on tetrahedra agree with this code's verified, mesh-converged axisymmetric Euler answer?".
-# Tolerance 2 % set before any run was scored against it (2D triangles vs the structured grid agree within 0.7 %; 2 %
-# allows the coarser 3D cells). Never changed after seeing results.
+[[reference]]
+id = "standoff_theory"
+quantity = "Bow-shock stand-off distance / sphere radius on the stagnation line, Mach 3, vs inviscid theory"
+value = 0.2130
+unit = "-"
+tolerance_percent = 3.2
+source = "Van Dyke, M. D. & Gordon, H. D. (1959), NASA TR R-1, sphere, M = 3, gamma = 7/5: Delta/R_s = 0.13505, R_b/R_s = 0.634 (stated accuracy: less than 1 % in all physical quantities); tolerance = 1 % (reference) + 2.164 % numerical"
+
 [[reference]]
 id = "standoff_euler"
-quantity = "The same 3D stand-off vs the mesh-converged 2D axisymmetric Euler value (structured O-grid)"
-value = 0.2139
+quantity = "The same 3D stand-off vs this code's 2D axisymmetric Euler value (fine structured grid, calibrated ruler)"
+value = 0.2151
 unit = "-"
-tolerance_percent = 2.0
-source = "AeroFlowSim 2D axisymmetric Euler, structured O-grid, mesh-converged (0.2142 Medium, 0.2139 Fine; theory manual 13k)"
+tolerance_percent = 2.5
+source = "AeroFlowSim 2D axisymmetric Euler, structured O-grid 480 x 480, far distance 5 D, stand-off calibrated with a known shock (theory manual 13m); tolerance = 0.237 % (2D study) + 2.164 % numerical"

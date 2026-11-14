@@ -1,10 +1,10 @@
 # AeroFlowSim validation report
 
-AeroFlowSim 0.3.3, generated 2026-11-12 by `python validation/run_all.py`.
+AeroFlowSim 0.3.3, generated 2026-11-14 by `python validation/run_all.py`.
 
 **Validation set: full** (all meshes of every case; run weekly and on version tags).
 
-**Overall: FAIL** (34 of 36 cases pass; 7 explained shortfall(s), see the cases marked SHORTFALL)
+**Overall: FAIL** (35 of 36 cases pass; 7 explained shortfall(s), see the cases marked SHORTFALL)
 
 ## Back, Massier and Gier 45-15 deg conical nozzle: measured wall pressure (2D axisymmetric Euler, nozzle_axi): PASS
 
@@ -380,29 +380,35 @@ Sources:
 - Before the robust-second-order stage the tetrahedral run stalled at a residual of 0.26.
 - 3D accuracy stage: empty x-bins of the stand-off measurement counted as p = 0 (biased the hexahedra); fixed. The 16-cell box (stand-off = 2 cells) gave 1.125 after the fix; scored on 32 cells since 10 Nov 2026 (user's decision), the tolerance unchanged.
 
-## Sphere at Mach 3 (3D Euler, tetrahedra): bow-shock stand-off vs Billig: FAIL
+## Sphere at Mach 3 (3D Euler, shock-aligned prism layers): stagnation point and bow-shock stand-off: PASS
 
 Case: `cases/external_3d`, references: `validation/euler3d_sphere/reference.toml`
 
 | Quantity | Reference | AeroFlowSim | Error % | Tolerance % | Pass/fail |
 |---|---:|---:|---:|---:|:---:|
-| Bow-shock stand-off distance / sphere radius on the stagnation line, Mach 3 (3D quarter domain) | 0.204966 | 0.226894 | 10.698 | 5 | FAIL |
-| The same from the 2D axisymmetric run (external_2d, shape Sphere): consistency 2D vs 3D | 0.204966 | 0.214171 | 4.491 | 5 | PASS |
+| Pressure at the stagnation point / pitot pressure (normal shock, then isentropic to rest), Mach 3 | 1 | 0.994053 | 0.595 | 1.5 | PASS |
+| Entropy p / rho^gamma at the stagnation point / the value behind a normal shock, Mach 3 | 1 | 1.00593 | 0.593 | 1.3 | PASS |
+| Bow-shock stand-off distance / sphere radius on the stagnation line, Mach 3, vs inviscid theory | 0.213 | 0.215423 | 1.137 | 3.2 | PASS |
+| The same 3D stand-off vs this code's 2D axisymmetric Euler value (fine structured grid, calibrated ruler) | 0.2151 | 0.215423 | 0.150 | 2.5 | PASS |
 
 Sources:
 
-- Billig, F. S. (1967), J. Spacecraft Rockets 4(6): Delta/R = 0.143 exp(3.24/M^2) for spheres
-- Billig (1967), as above
+- Exact: Rayleigh pitot formula (e.g. Anderson, Modern Compressible Flow, sec. 3.6-3.7); tolerance = 0 (exact) + 1.468 % numerical
+- Exact: normal-shock relations (the stagnation streamline crosses a normal shock, then entropy is constant); tolerance = 0 (exact) + 1.290 % numerical
+- Van Dyke, M. D. & Gordon, H. D. (1959), NASA TR R-1, sphere, M = 3, gamma = 7/5: Delta/R_s = 0.13505, R_b/R_s = 0.634 (stated accuracy: less than 1 % in all physical quantities); tolerance = 1 % (reference) + 2.164 % numerical
+- AeroFlowSim 2D axisymmetric Euler, structured O-grid 480 x 480, far distance 5 D, stand-off calibrated with a known shock (theory manual 13m); tolerance = 0.237 % (2D study) + 2.164 % numerical
 
 ### Runs
 
-| Run | Cells | Iterations | Converged | Time [s] | Stand-off / R | Stand-off / R (old cell method) | Billig | Cd | Positivity fallbacks | CFL reductions |
-|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 3D Mach 3 | 59,998 | 20,000 | NO | 659 | 0.2269 | 0.2230 | 0.2050 | 0.9686 | 665,290 | 0 |
-| 2D axisymmetric Mach 3 | 4,800 | 3,062 | yes | 4 | 0.2142 | nan | 0.2050 | 0.9526 | 404 | 3 |
-| 3D Mach 6 | 59,998 | 20,000 | NO | 657 | 0.1516 | 0.1530 | 0.1565 | 0.8873 | 133,999 | 0 |
+| Run | Cells | Iterations | Converged | Time [s] | Stand-off / R | Stand-off / R (old cell method) | Billig | vs Billig % | Nose p / pitot | Nose entropy / exact | Cd | Positivity fallbacks | CFL reductions |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 3D Mach 3 | 230,826 | 20,000 | NO | 3139 | 0.2154 | 0.2134 | 0.2050 | +5.1 | 0.9941 | 1.0059 | 0.9700 | 3,054,439 | 0 |
+| 2D axisymmetric Mach 3 | 4,800 | 3,062 | yes | 3 | 0.2142 | nan | 0.2050 | +4.5 | nan | nan | 0.9526 | 404 | 3 |
+| 3D Mach 6 | 230,826 | 20,000 | NO | 3085 | 0.1503 | 0.1496 | 0.1565 | -4.0 | 0.9838 | 1.0101 | 0.8973 | 3,831,230 | 0 |
 
-- Mach 6 on tetrahedra (full set): reported for the positivity fallback and the carbuncle; a converged run with a stand-off near Billig means no carbuncle bulge on the stagnation line.
+- Billig (1967) is a correlation of experiments (photographs: several percent of scatter) and lies about 5 % below inviscid theory at Mach 3 (Van Dyke & Gordon 0.2130 R; this code's mesh-converged Euler value ~0.215 R in 2D and in 3D). It is therefore reported here and not scored.
+- The 2D axisymmetric run (structured O-grid, Medium) is reported: its stand-off ruler (cell values on the axis) reads up to 0.001 R low on that grid (known-shock test, theory manual 13m).
+- Mach 6 (full set): reported for the positivity fallback and the carbuncle; a converged run with a stand-off near Billig means no carbuncle bulge on the stagnation line.
 
 ## Gmsh mesh geometry: external domains and rounded-throat nozzle: PASS
 

@@ -220,3 +220,70 @@ RECIPE (ASME V&V 20 idea: tolerance = uncertainty of the reference + numerical u
 4. Tolerance = reference uncertainty + numerical uncertainty, rounded UP to 0.1 %. No floor, no other adjustment.
 5. The registered 3D mesh is the fine mesh of the study. Each new measurement is tested on a known field first.
 The numbers that fall out are the tolerances, whether the case then passes or not.
+
+### 4. Three-mesh studies and the tolerances that fall out of the recipe (2026-11-14)
+New measurements (`validate.py`): `nose_values` (pressure and entropy at the stagnation point from a fit a + b r^2 over
+the wall cells within 0.3 R of the stagnation line), `exact_nose` (pitot 12.061 p_inf, entropy ratio 1.5612). Known
+field on each mesh (p = pitot (1 - 1.2 r^2/R^2), s = exact (1 + 0.3 r^2/R^2)): returns 1.00002 / 1.00000 / 1.00000.
+3D study (quarter domain, far field 0.12 D, 8,000 iterations, tol 1e-14; forebody dp over 10 iterations < 1e-13 on all):
+| mesh | surface | layers | cells | stand-off / R | calibrated | nose p / pitot | nose entropy / exact |
+|---|---|---|---|---|---|---|---|
+| coarse | 4.5 mm | 22 x 1.35 mm | 57,486 | 0.21747 | 0.21504 | 0.98919 | 1.00160 |
+| medium | 3 mm | 33 x 0.9 mm | 101,669 | 0.21633 | 0.21558 | 0.99133 | 1.00166 |
+| fine | 2 mm | 50 x 0.6 mm | 230,826 | 0.21542 | 0.21541 | 0.99405 | 1.00593 |
+2D study (structured O-grid, far 5 D, 3D numerics, 20,000 iterations = max; forebody dp < 2e-10 on all):
+| grid | cells | spacing at the shock / R | raw | calibrated |
+|---|---|---|---|---|
+| 214 x 214 | 22,898 | 0.0065 | 0.21467 | 0.21514 |
+| 320 x 320 | 51,200 | 0.0047 | 0.21486 | 0.21497 |
+| 480 x 480 | 115,200 | 0.0036 | 0.21498 | 0.21513 |
+Recipe applied (script output kept here):
+- 3D stand-off: monotone, converging, observed order 0.54 -> GCI21 = 2.164 %.
+- 3D nose pressure: differences not shrinking (0.00214 then 0.00273) -> fallback 3 x 0.00486 / 0.99405 = 1.468 %
+  (the plain GCI formula would have given 1.24 %).
+- 3D nose entropy: differences not shrinking -> fallback 3 x 0.00433 / 1.00593 = 1.290 % (plain GCI: 1.06 %).
+- 2D calibrated stand-off: oscillatory -> fallback 3 x 0.00017 / 0.21513 = 0.237 % (plain GCI: 1.49 %; here the
+  fallback is the SMALLER number - the recipe is applied as written, in both directions).
+- Reading of step 2 used: "converging" = same sign AND |fine - medium| < |medium - coarse|; fixed before the tolerances
+  were computed, noted here because the recipe text said only "monotone".
+TOLERANCES: nose_pressure 1.5 %, nose_entropy 1.3 %, standoff_theory 1 + 2.164 -> 3.2 %, standoff_euler (reference
+0.2151) 0.237 + 2.164 -> 2.5 %. Written to `reference.toml`; Billig moved to the study table (reported).
+Honest notes: (1) the stand-off's observed order 0.54 means the three meshes are not in the asymptotic range, hence the
+large 2.2 %; a mesh family that is (structured blocking) would allow a tighter row. (2) The nose entropy RISES with
+refinement (1.0016 -> 1.0059) instead of falling: not understood, inside its tolerance, to be looked at with the
+blocked O-grid. (3) Van Dyke & Gordon's table values (0.13505, 0.634) are quoted from the brief; this session read
+the report's method and accuracy statement (pages 1, 5, 7, 10, 12 of the scan), not the table row itself.
+(4) `_drop_buried`'s spacing rule was corrected after the study (spacing to the node BEFORE, not after); if the
+registered fine mesh differs from the study's (cells != 230,826) the study has to be repeated.
+Also done: flux experiments removed (`Numerics.experiment`, `rotated_hybrid_flux`): `aeroflowsim/euler/` is identical
+to the commit before they were added (git diff c372b48^ is empty). Mesher tests: thick layers in a quarter domain
+(closed cells, positive volumes), `_drop_buried` unit test; all 20 mesher / inflation tests pass.
+
+### 5. Registered run: euler3d_sphere PASS in validation/report.md (2026-11-14, report read)
+`python validation/run_all.py euler3d_sphere` (6,257 s; the other cases from their saved results: solver code is
+identical, so they were not re-run). Report, sphere section: **PASS**, four rows:
+| row | reference | AeroFlowSim | error | tolerance |
+|---|---|---|---|---|
+| nose pressure / pitot | 1 | 0.994053 | 0.595 % | 1.5 % |
+| nose entropy / exact | 1 | 1.00593 | 0.593 % | 1.3 % |
+| stand-off vs Van Dyke & Gordon | 0.2130 | 0.215423 | 1.137 % | 3.2 % |
+| stand-off vs fine-grid 2D | 0.2151 | 0.215423 | 0.150 % | 2.5 % |
+The registered mesh is the study's fine mesh (230,826 cells, the same stand-off to 6 digits), so the correction of
+`_drop_buried` did not change it. Reported (not scored): Billig +5.1 %; 2D Medium grid 0.2142; Mach 6 0.1503 R
+(Billig 0.1565, -4.0 %).
+Report overall: 35 of 36 cases pass (was 34). Compared line by line with the report before: nothing outside the sphere
+section changed. The one failing case is `euler2d_cylinder_triangles` (Billig row; gap register).
+NOT hidden:
+- The 3D Mach 3 run stops at 20,000 iterations "not converged" by the residual test (as before this stage): the wake
+  stalls the residual; the forebody is settled to round-off (study runs, dp < 1e-13).
+- Positivity fallbacks: 3,054,439 over 20,000 iterations (153 per iteration on 231k cells; before: 665,290 on 60k
+  cells, 33 per iteration). Not investigated here; where they occur (wake? shock?) should be looked at.
+- Mach 6 on the prism mesh: not converged, stand-off 4.0 % below Billig (before, on tetrahedra: -3.1 %); reported only.
+- Fast tests: 1,371 passed, 1 skipped, 1 FAILED: `tests/gui/test_connector_page.py::test_snippets_and_copy` (Qt:
+  "Unable to obtain clipboard" in the unattended session; also fails alone; no changed file is involved; NOT checked
+  on a clean tree).
+- Parts 6-7 of this stage's plan (user actions across a numerics change) do not apply: no numerics changed.
+STAGE STATUS: the sphere passes on its new, pre-registered criteria. What stays open is in the gap register (unstable
+fine tetrahedra at wide shocks, the other shock rulers, the 2D cylinder's Billig row, the smart rule for blunt bodies,
+structured blocking). Next stage by the plan: 3D Results workspace (`3d_results_workspace.md`: its "must be done
+FIRST" condition on this stage is met for the sphere); structured blocking where the user places it.

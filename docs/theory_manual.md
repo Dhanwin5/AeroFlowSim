@@ -1372,7 +1372,8 @@ front of the Mach 3 cylinder (grid lines along the shock, converged to 1e-6) giv
 (0.6485). The triangle mesh of the validation case gives 0.7027, 0.7 % from that converged value. So the 2D "triangle
 error" is the difference between converged inviscid Euler and Billig's correlation (a fit to experiments; its error grows
 at low Mach: +2.3 % at Mach 6 on the same polar grid), not an error of triangles.
-For the sphere the structured axisymmetric O-grid converges to 0.2139 R (+4.4 % from Billig: 0.2142 Medium, 0.2139 Fine),
+(CORRECTED in section 13m: the 0.2139 R below was a low reading of the stand-off ruler on these grids; the calibrated
+2D value is 0.2151 R.) For the sphere the structured axisymmetric O-grid converges to 0.2139 R (+4.4 % from Billig: 0.2142 Medium, 0.2139 Fine),
 and the tetrahedra give 0.2269 R at 60k cells and 0.2236 R at 144k cells (template defaults, 8,000 iterations; the
 60k value equals the 20,000-iteration one). Measured against the structured value the tetrahedral error falls from
 +6.1 % to +4.5 % for h ratio r = (144k/60k)^(1/3) = 1.34, i.e. order
@@ -1500,6 +1501,90 @@ order check and full 2D / 3D re-validation: the stage "3D shock stability on tet
 (`surface_size` 0.1), `cases/external_3d/schema.toml` (`downstream` min 0), `validation/euler3d_cone/validate.py`
 (`SHOCK_BOX`, `_shock_box`), `aeroflowsim/workspace_mesh3d.py` (`_inflate`: a clear error when prism layers cross at a
 sharp tip), `tools/tet_accuracy_study.py` (the experiments).
+
+## 13m. The Mach 3 sphere: shock-layer resolution, a ruler tested on a known shock, and tolerances from a recipe (shock-stability stage)
+
+The sphere stand-off had failed since it was registered (0.2269 R against Billig's 0.2050 R + 5 %). This stage found
+the cause with controlled experiments (`tools/shock_stability_study.py`; ledger of `docs/roadmap/3d_shock_stability.md`).
+**No solver code changed** and no 2D number in `validation/report.md` moved; the flux experiments tried on the way
+(rotated hybrid, HLLE everywhere) were removed again.
+
+**1. The cells were too coarse where it matters.** Mesh sizes of `external_3d` are in reference lengths (D = 0.1 m):
+the "0.02" wall size is 2 mm, and with the growth rate 1.25 the cells at the bow shock (10.7 mm ahead of the nose)
+were about 4.5 mm: two cells in the shock layer. Refining the wall (the earlier series) barely changes them, because the
+size at the shock is h = h_wall + (growth - 1) d. Refining the shock region itself moves the shock in:
+4.5 / 2.5 / 1.25 mm give 0.2264 / 0.2186 / 0.2161 R. A captured shock is located to a fraction of a cell, so the
+position error is first order in the cell size at the shock.
+
+**2. Tetrahedra are a poor cell for a strong shock; shock-aligned cells are the cure.** On a tetrahedral mesh every
+cell has at least one face skewed to the shock; an upwind flux across skewed faces creates false entropy in the gas
+that crosses the shock, and near a stagnation point that error is hardly damped (Gnoffo 2009). Measured here: +0.75 %
+entropy in the shock layer on tetrahedra, +0.02 % on aligned cells. Fine tetrahedra over a wide stretch of shock also
+go unstable (carbuncle). The cure is in the mesh: **prism layers grown from the wall, thick enough to contain the bow
+shock** (50 layers of 0.6 mm = 0.6 R here). Near the nose the shock is almost parallel to the wall, so the layers are
+rows of shock-aligned cells. (Mesher: where a wall ends on the edge between two flat boundaries, e.g. the nose on the
+axis of a quarter domain, the last column of thick layers runs along that edge and covers edge nodes; these are now
+removed from the plane's outline, `workspace_mesh3d._drop_buried`. Thin layers cover no node: unchanged meshes.)
+
+**3. The ruler was wrong on coarse cells.** The stand-off is read where the pressure on the stagnation line crosses
+half-way between p_inf and the normal-shock value. Tested for the first time on a KNOWN shock (an exact jump at a
+chosen position, averaged over each cell of the real mesh, then measured by the real routine):
+
+| mesh | ruler | exact shock at 0.2139 R is read as |
+|---|---|---|
+| 3D tetrahedra, 4.5 mm at the shock | node values (`standoff_3d`) | 0.2186 R (+2.2 %) |
+| 3D prism layers 0.6 mm | node values | 0.2139 R (unbiased) |
+| 2D structured, Fine (spacing 0.012 R) | cells on the axis (`standoff_2d`) | 0.2127 R (-0.6 %) |
+| 2D structured 480 x 480 (spacing 0.0036 R) | cells on the axis | 0.2137 R |
+
+The "calibrated" stand-off of a run is the exact-shock position that gives the same reading on that mesh. The old
+"mesh-converged 2D value 0.2139 R" was the low reading of the coarse 2D grids; calibrated, and on finer grids, the
+2D axisymmetric answer is 0.2151 R, the same as 3D on comparable cells (0.2154 R). Rule: **a shock-position ruler is
+only trusted where the shock layer has many cells, and is tested on a known shock on the mesh it is used on.**
+
+**4. What the references are worth.** Billig's (1967) formula is a fit to photographs of experiments (several percent
+of scatter) and lies about 4 % below inviscid theory at Mach 3. Van Dyke & Gordon (1959) solved the inviscid problem
+by an inverse method (the shock is prescribed as a conic, the body follows; their "sphere" is spherical to 1 part in
+1000 beyond the sonic point; stated accuracy below 1 % in all physical quantities): Delta/R_s = 0.13505 and
+R_b/R_s = 0.634 give Delta/R_b = 0.2130. Mesh-converged Euler of this code is 0.215 R: +1 % from Van Dyke & Gordon and
++5 % from Billig. An Euler solver is validated against inviscid theory and against exact relations; Billig is
+reported.
+
+**5. Exact checks at the stagnation point** (`validation/euler3d_sphere/validate.py`, `exact_nose`, `nose_values`).
+The stagnation streamline crosses a normal shock and then comes to rest isentropically, so
+
+    p_nose / p_inf = (p02 / p01) (1 + (gamma - 1) M^2 / 2)^(gamma / (gamma - 1))        (Rayleigh pitot: 12.06 at Mach 3)
+    (p / rho^gamma)_nose / (p / rho^gamma)_inf = (p2 / p1) / (rho2 / rho1)^gamma        (normal shock, Mach 3: 1.561)
+
+Both are measured from the wall cells within 0.3 R of the stagnation line by a least-squares fit a + b r^2 (pressure
+and entropy are even in the distance r from the line; the value on the line is a). On a known field
+p = pitot (1 - 1.2 r^2 / R^2) the fit returns 1.0000 on all three meshes.
+
+**6. Tolerances from a recipe** (the idea of ASME V&V 20, fixed in the ledger before any tolerance was computed):
+
+    tolerance = uncertainty of the reference + numerical uncertainty of the registered mesh
+
+The numerical uncertainty comes from three meshes with refinement ratio r = 1.5: the Grid Convergence Index of the
+fine mesh (section 13.2; Celik et al. 2008), GCI = 1.25 |f2 - f1| / |f1| / (r^p - 1) with the observed order p (capped
+at 1: behind a captured shock everything is formally first order), when the three values converge monotonically with
+p >= 0.5; otherwise 3 x the largest difference among them. Rounded up to 0.1 %.
+
+| quantity | coarse / medium / fine | behaviour | numerical | reference | tolerance |
+|---|---|---|---:|---:|---:|
+| stand-off / R (3D) | 0.21747 / 0.21633 / 0.21542 | monotone, p = 0.54 | 2.164 % | Van Dyke & Gordon 1 % | 3.2 % |
+| the same vs 2D | (2D calibrated 0.21514 / 0.21497 / 0.21513: oscillatory) | | 2.164 % | 0.237 % | 2.5 % |
+| nose pressure / pitot | 0.98919 / 0.99133 / 0.99405 | differences not shrinking | 1.468 % | exact | 1.5 % |
+| nose entropy / exact | 1.00160 / 1.00166 / 1.00593 | differences not shrinking | 1.290 % | exact | 1.3 % |
+
+(3D meshes: surface 4.5 / 3 / 2 mm with 22 x 1.35 / 33 x 0.9 / 50 x 0.6 mm layers, 57k / 102k / 231k cells; all three
+forebodies settled to round-off.) The low observed order of the stand-off (0.54) says the meshes are not yet in the
+asymptotic range; the GCI is then large, which is the honest statement of what three such meshes can prove.
+
+**For users:** a blunt body in supersonic flow needs prism layers that reach past the bow shock (stand-off estimate:
+Billig, `validation/euler3d_sphere/validate.py: billig`); with plain tetrahedra the shock stands about 5 % too far out.
+
+References: Van Dyke & Gordon (1959) NASA TR R-1; Gnoffo (2009) AIAA 2009-599; Billig (1967); Celik et al. (2008);
+ASME V&V 20-2009; Roache (1998).
 
 ## 14. New shapes, nozzle contours and intakes (Shapes, grids and mesh import stage, part 1)
 
@@ -1724,6 +1809,12 @@ SDK, version pinned in the `ai` extra).
 - Cengel, Y. A., Boles, M. A. *Thermodynamics: An Engineering Approach*. McGraw-Hill (Table A-1: gas constants).
 - Barth, T. J., Jespersen, D. C. (1989). The design and application of upwind schemes on unstructured meshes.
   AIAA Paper 89-0366.
+- Van Dyke, M. D., Gordon, H. D. (1959). Supersonic flow past a family of blunt axisymmetric bodies. *NASA
+  Technical Report R-1*. (Inviscid sphere, Mach 3, gamma = 7/5: stand-off 0.2130 R; section 13m.)
+- Gnoffo, P. A. (2009). Multi-dimensional, inviscid flux reconstruction for simulation of hypersonic heating on
+  tetrahedral grids. *AIAA Paper 2009-599*. (Why tetrahedra corrupt a bow shock; shock-aligned prisms; section 13m.)
+- ASME V&V 20-2009. Standard for verification and validation in computational fluid dynamics and heat transfer.
+  (Tolerance = reference uncertainty + numerical uncertainty; section 13m.)
 - Billig, F. S. (1967). Shock-wave shapes around spherical- and cylindrical-nosed bodies. *J. Spacecraft
   Rockets* 4(6), 822-823.
 - Blazek, J. (2015). *Computational Fluid Dynamics: Principles and Applications*, 3rd ed. Elsevier.

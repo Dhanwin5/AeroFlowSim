@@ -1,5 +1,28 @@
 # Changelog
 
+## Unreleased - The Mach 3 sphere: cause found (November 2026)
+
+Nothing is released or announced. **No solver code changed; every 2D number in `validation/report.md` is identical.**
+
+- **Why the sphere failed.** Not a defect of the flux. The validation mesh had about two cells between the bow shock
+  and the nose (mesh sizes are in body diameters: "0.02" is 2 mm at the wall and about 4.5 mm at the shock), and the
+  stand-off measurement read 2 % too high on such cells. Both were found with tests on a shock at a known position.
+- **Shock-aligned prism layers.** Prism layers may now be thick enough to contain a bow shock (the mesher removes
+  the axis edge nodes that the last column of layers covers). Sphere: stand-off 0.2264 R on tetrahedra, 0.2154 R on
+  50 layers of 0.6 mm; false entropy behind the shock 0.75 % -> 0.02 %. Existing prism meshes are unchanged.
+- **The 2D "mesh-converged" stand-off 0.2139 R was a measurement error** of the same kind; measured properly it is
+  0.2151 R, the same as 3D.
+- **Sphere validation rows (user's decision):** pressure and entropy at the stagnation point against exact theory,
+  stand-off against Van Dyke & Gordon's inviscid solution (NASA TR R-1, 1959) and against the fine-grid 2D value.
+  Tolerances come from a recipe fixed beforehand: uncertainty of the reference + Grid Convergence Index of a
+  three-mesh study. Billig's correlation (a fit to experiments, about 5 % below inviscid theory at Mach 3) is
+  reported, not scored. **Result: PASS** (nose pressure 0.6 %, entropy 0.6 %, stand-off 1.1 % from Van Dyke &
+  Gordon and 0.15 % from 2D). The validation report: 35 of 36 cases pass (was 34); still failing: the 2D cylinder on
+  triangles against Billig.
+- **Removed:** the flux experiments of this stage (rotated hybrid, HLLE on every face).
+- **User guide:** blunt bodies in supersonic flow need prism layers that reach past the bow shock.
+- **Planned:** structured multi-block meshing (`docs/roadmap/structured_blocking.md`).
+
 ## Unreleased - 3D accuracy on tetrahedra (November 2026)
 
 Three of the four failing 3D validation cases now pass; nothing is released or announced (3D is not yet at the 2D

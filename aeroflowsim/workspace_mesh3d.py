@@ -459,7 +459,7 @@ def _plane_normal(xyz, tri_rows, surface) -> np.ndarray:
 def _remesh_plane(gmsh, xyz, rows, top_of, normal, next_tag, tag_of_row):
     """Triangles (node tags) of a flat boundary meshed again in its plane, its wall-edge nodes moved to the top of the
     layers. Returns (triangles (T, 3), {new node tag: xyz}, next free tag)."""
-    loops = _loops(boundary_edges(rows))
+    loops = [_drop_buried(loop, top_of, xyz) for loop in _loops(boundary_edges(rows))]
     loops = [[top_of.get(n, n) for n in loop] for loop in loops]
     origin = xyz[loops[0][0]]
     e1 = xyz[loops[0][1]] - origin
@@ -517,6 +517,39 @@ def _remesh_plane(gmsh, xyz, rows, top_of, normal, next_tag, tag_of_row):
         gmsh.model.remove()
         gmsh.model.setCurrent(current)
     return tris, new_nodes, next_tag
+
+
+def _drop_buried(loop, top_of, xyz) -> list:
+    """The loop without the edge nodes that thick layers bury. Where a wall ends on the plane's edge (for example the
+    nose of a sphere on the axis of a quarter domain) the last column of the layers runs ALONG that edge; the edge
+    nodes it covers (between the wall node and the top of its column) are no longer on the boundary of the plane.
+    A node is dropped only if it lies along the column (within a quarter of the column height of its line) and below
+    its top; the next one too if it would leave a segment shorter than half the edge spacing there. Thin layers bury no
+    node, so their meshes are unchanged."""
+    n = len(loop)
+    drop = set()
+    for i, w in enumerate(loop):
+        if w not in top_of:
+            continue
+        d = xyz[top_of[w]] - xyz[w]                    # the column [m]
+        height = float(np.linalg.norm(d))
+        if height <= 0.0:
+            continue
+        for step in (1, -1):
+            j = (i + step) % n
+            buried = False
+            while loop[j] not in top_of and len(drop) < n - 3:
+                rel = xyz[loop[j]] - xyz[w]
+                along = float(rel @ d) / height        # distance along the column [m]
+                across = float(np.linalg.norm(rel - along * d / height))
+                spacing = float(np.linalg.norm(xyz[loop[(j - step) % n]] - xyz[loop[j]]))   # to the node before it
+                limit = height + (0.5 * spacing if buried else 0.0)
+                if not (0.0 < along <= limit and across <= 0.25 * height):
+                    break
+                drop.add(loop[j])
+                buried = True
+                j = (j + step) % n
+    return [m for m in loop if m not in drop]
 
 
 def _loops(edges) -> list:
