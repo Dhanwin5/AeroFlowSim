@@ -8,7 +8,11 @@ current. Validity checks are in the Validity checks panel.
 
 2D results get the post-processing workspace instead (Post-processing and alpha release stage): panels on the left (Display, Surfaces, Reports,
 XY plot, Snapshots, Fields; gui/post_panels.py), one, two or four linked views of the flow (gui/flow_view.py) and
-the plots and key numbers below them. Every number comes from aeroflowsim/post/."""
+the plots and key numbers below them. Every number comes from aeroflowsim/post/.
+
+3D results use the SAME workspace (3D Results workspace stage): the same tabs, views, plots and cards. What a 3D
+picture consists of (boundaries, planes, iso-surfaces, clips) is decided in gui/results_logic.prepare_3d; clicks in
+a 3D view arrive as points on a surface (_picked3d)."""
 
 from pathlib import Path
 
@@ -183,7 +187,6 @@ class ResultsPage(QWidget):
         layout.addWidget(self.card)
         layout.addWidget(splitter, 1)
         layout.addWidget(self.post_area, 1)
-        self.panel3d = None                      # the 3D Results view (gui/results3d.py), made on first use
         self._layout = layout
         self.splitter = splitter
         self._shown = None
@@ -266,14 +269,47 @@ class ResultsPage(QWidget):
         v.seed_requested.connect(lambda x, y: self.display.add_seed(x, y))
         v.clicked.connect(self._view_clicked)
         v.cell_picked.connect(self.cell_picked)
+        v.picked3d.connect(self._picked3d)
 
-    def _point_surface(self, x, y):
+    def _point_surface(self, *point):
         from aeroflowsim.post.surfaces import Surface
-        return Surface.point((x, y), name="probe")
+        return Surface.point(point, name="probe")
 
     def _line_surface(self, x0, y0, x1, y1):
         from aeroflowsim.post.surfaces import Surface
         return Surface.line((x0, y0), (x1, y1), name="line")
+
+    def _picked3d(self, what, payload):
+        """A click or a right-click choice in a 3D view: payload is the point (x, y, z) [m] on the surface under
+        the cursor (for "line": start and end; for "plane": point and normal)."""
+        from aeroflowsim.post.surfaces import Surface
+        panel = self.surfaces_panel
+        if what == "click":
+            if self.awaiting == "point":
+                what = "point"
+            elif self.awaiting == "plane":
+                what, payload = "plane", (payload, panel.click_normal(self.grid.views[0]))
+            elif self.awaiting == "line_1":
+                self._line_start = payload
+                self.awaiting = "line_2"
+                self.window.log("Now click the end point of the line")
+                return
+            elif self.awaiting == "line_2":
+                what, payload = "line", (self._line_start, payload)
+            else:
+                what = "probe"
+        if what != "probe" and what != "seed":
+            self.awaiting = None
+        if what == "probe":
+            self.probe(*payload)
+        elif what == "point":
+            panel.add(self._point_surface(*payload))
+        elif what == "line":
+            panel.add(Surface.line(payload[0], payload[1], name="line"))
+        elif what == "plane":
+            panel.add(Surface.plane(payload[0], payload[1], name="plane"))
+        elif what == "seed":
+            self.display.add_seed(*payload)
 
     def _view_clicked(self, x, y):
         if self.awaiting == "point":
@@ -435,8 +471,9 @@ class ResultsPage(QWidget):
         sol = self.view_solution(k)
         if sol is None:
             mismatch = results_mesh_mismatch(self.window.results["result"], self.window.mesh)                 if self.window.results else None
-            view.clear(mismatch or "No 2D result")
+            view.clear(mismatch or "No result to show")
             return
+        three_d = sol.mesh.dim == 3
         scene = self.display.scenes[k]
         diff = getattr(sol, "_difference_of", None)
         if diff is not None:                     # a difference view: show A - B with a diverging map
@@ -462,19 +499,20 @@ class ResultsPage(QWidget):
             from aeroflowsim.post.snapshots import list_snapshots
             snaps = [self.snapshot_solution(s["name"]) for s in list_snapshots(self.window.project)]
             snaps = [s for s in snaps if s.mesh.n_cells == sol.mesh.n_cells]
+        own = self.surfaces(project_only=True)
         try:
-            data = prepare(sol, scene, self.window.units, snaps, {s.name: s for s in self.surfaces()})
+            data = prepare(sol, scene, self.window.units, snaps, {s.name: s for s in self.surfaces()}, own)
         except Exception as exc:                 # noqa: BLE001 - show the problem, never crash the page
             view.clear(f"Cannot draw this scene: {exc}")
             return
         overlays = []
-        for s in self.surfaces(project_only=True):
+        for s in ([] if three_d else own):       # 3D: the surfaces are part of the scene itself (prepare_3d)
             if s.visible and not s.problem(sol):
                 try:
                     overlays.append(evaluate_surface(sol, s))
                 except ValueError:
                     pass
-        view.hover = lambda x, y, sol=sol, scene=scene: hover_text(sol, scene, (x, y), self.window.units)
+        view.hover = lambda *point, sol=sol, scene=scene: hover_text(sol, scene, point, self.window.units)
         first = not getattr(view, "_drawn_once", False)
         view.draw(sol, scene, data, overlays, keep_camera=keep_camera and not first)
         view._drawn_once = True
@@ -482,17 +520,19 @@ class ResultsPage(QWidget):
     def save_view_picture(self, k, path, scale=2, transparent=False, paper=True):
         from aeroflowsim.post.surfaces import evaluate_surface
         sol = self.view_solution(k)
-        overlays = [evaluate_surface(sol, s) for s in self.surfaces(project_only=True) if s.visible and not s.problem(sol)]             if sol is not None else []
+        overlays = [evaluate_surface(sol, s) for s in self.surfaces(project_only=True) if s.visible and not s.problem(sol)]             if sol is not None and sol.mesh.dim != 3 else []
         self.grid.views[k].picture(path, scale, transparent, paper, overlays)
         self.window.log(f"Picture saved to {path}")
 
-    def probe(self, x, y):
+    def probe(self, *point):
+        """Show the fields at a point (x, y) - 3D: (x, y, z) - [m] in the Properties panel."""
         from aeroflowsim.gui.results_logic import probe_rows
         sol = self.solution()
         if sol is None:
             return
         unit, k = self.surfaces_panel.length()
-        self.window.show_properties(f"Probe at ({x * k:.4g}, {y * k:.4g}) {unit}", probe_rows(sol, (x, y), self.window.units))
+        where = ", ".join(f"{v * k:.4g}" for v in point)
+        self.window.show_properties(f"Probe at ({where}) {unit}", probe_rows(sol, point, self.window.units))
 
     def compare_with(self, name):
         """Two views side by side (current and snapshot) and a difference in a third: 4-view layout."""
@@ -593,7 +633,8 @@ class ResultsPage(QWidget):
                                                  "VTU with node data (*.vtu);;Tecplot ASCII (*.dat)")
         if not path:
             return
-        fields = tuple(dict.fromkeys(["rho", "u", "v", "p", "T", "M", "p0", "T0", "s", *sol.custom_fields]))
+        velocity = ["u", "v", "w"] if sol.mesh.dim == 3 else ["u", "v"]
+        fields = tuple(dict.fromkeys(["rho", *velocity, "p", "T", "M", "p0", "T0", "s", *sol.custom_fields]))
         if kind.startswith("VTU"):
             export.fields_vtu(sol, path, fields)
         elif kind.startswith("Tecplot"):
@@ -629,12 +670,7 @@ class ResultsPage(QWidget):
             self.post_area.setVisible(False)
             self.card.setVisible(False)
             return
-        if is_face_mesh(w.mesh) and w.mesh.dim == 3:
-            self._refresh_3d(status)
-            return
-        if self.panel3d is not None:
-            self.panel3d.setVisible(False)
-        two_d = is_face_mesh(w.mesh)
+        two_d = is_face_mesh(w.mesh)             # a 2D or 3D flow result: the post-processing workspace
         self.splitter.setVisible(not two_d)
         self.post_area.setVisible(two_d)
         self.card.setVisible(True)
@@ -653,38 +689,6 @@ class ResultsPage(QWidget):
             if two_d:
                 self._fill_post()
 
-    def _refresh_3d(self, status):
-        """3D results: the Results3DPanel instead of the 2D workspace."""
-        from aeroflowsim.gui.results3d import Results3DPanel
-        from aeroflowsim.post.solution import Solution
-        w = self.window
-        self.splitter.setVisible(False)
-        self.post_area.setVisible(False)
-        if self.panel3d is None:
-            self.panel3d = Results3DPanel(self)
-            self._layout.addWidget(self.panel3d, 1)
-        self.panel3d.setVisible(True)
-        self.card.setVisible(True)
-        self.card.set_outdated(status in ("outdated", "error"))
-        if status == "outdated":
-            self.banner.show_message("OUT OF DATE: these results were computed from older inputs (or an older "
-                                     "template). Run again to update them.", "warning")
-        else:
-            self.banner.hide_message()
-        if self._shown is w.results:
-            return
-        self._shown = w.results
-        payload = w.results
-        result = payload["result"]
-        mismatch = results_mesh_mismatch(result, w.mesh)
-        if mismatch is not None:
-            self.banner.show_message(mismatch, "warning")
-            return
-        tiles = key_result_tiles(result, w.units)
-        self.card.set_results(run_status_text(result, payload.get("run_s")), tiles)
-        sol = Solution.from_payload(w.mesh, payload, case=w.project.case, base=w.project.folder)
-        self.panel3d.set_solution(sol, key_number_rows(result, payload.get("reference"), payload.get("run_s"), w.units))
-
     def _fill(self):
         payload = self.window.results
         result = payload["result"]
@@ -701,6 +705,9 @@ class ResultsPage(QWidget):
         status = run_status_text(result, payload.get("run_s"))
         self.card.set_results(status if tiles else f"{status}. All numbers are in the Key numbers table.", tiles)
         two_d = is_face_mesh(self.window.mesh)
+        if two_d and self.window.mesh.dim == 3:  # 3D: everything is in the workspace; the simple view stays empty
+            self.bar1d.setVisible(False)
+            return
         self.field_stack.setCurrentWidget(self.flow_view if two_d else self.field_plot)
         self.flow_controls.setVisible(two_d)
         self.vtu_button.setVisible(two_d)
@@ -819,7 +826,11 @@ class ResultsPage(QWidget):
             return
         path = self._ask("Save the solution for ParaView", f"{self.window.project.name}_solution.vtu",
                          "VTK unstructured grid (*.vtu)")
-        if path:
+        if path and self.window.mesh.dim == 3 and self.solution() is not None:
+            from aeroflowsim.post.export import fields_vtu
+            fields_vtu(self.solution(), path)        # 3D: every field with the velocity vector (u, v, w)
+            self.window.log(f"Solution saved to {path}")
+        elif path:
             write_vtu(path, self.window.mesh, solution_cell_data(payload["result"]))
             self.window.log(f"Solution saved to {path}")
 

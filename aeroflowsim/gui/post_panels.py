@@ -2,8 +2,10 @@
 # Copyright (C) 2026 Dhanwin Mehta
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""The post-processing panels of the 2D Results step (Qt). Every number comes from aeroflowsim/post/; the panels only
-collect choices, show results and store the user's definitions in the project.
+"""The post-processing panels of the Results step (Qt), for 2D and 3D results alike (3D Results workspace stage: the
+same panels; a 3D result shows a third coordinate, the surface types plane / iso-surface / clip, the boundaries to
+draw and their opacity, and hides what is 2D-only such as the revolved view). Every number comes from
+aeroflowsim/post/; the panels only collect choices, show results and store the user's definitions in the project.
 
     DisplayPanel    the scene of each view: field, colouring, contour lines, range, overlays, vectors, streamlines,
                     mirror / revolve, layout of 1, 2 or 4 views (each: current result, a snapshot, or a difference),
@@ -31,7 +33,7 @@ from aeroflowsim.gui.results_logic import (BAR_POSITIONS, COLOURINGS, LAYOUTS, R
 from aeroflowsim.gui.widgets import ValueTable
 from aeroflowsim.post.definitions import FORCE_QUANTITIES, ReportDefinition, definitions_from
 from aeroflowsim.post.integrals import CONSERVED, SURFACE_OPERATIONS, VOLUME_OPERATIONS
-from aeroflowsim.post.surfaces import TYPE_LABELS, Surface, surfaces_from
+from aeroflowsim.post.surfaces import Surface, surfaces_from, type_labels
 from aeroflowsim.visualise import COLORMAPS
 
 SOURCE_CURRENT = "Current result"
@@ -66,6 +68,12 @@ class _Base(QWidget):
     @property
     def project(self):
         return self.page.window.project
+
+    @property
+    def three_d(self) -> bool:
+        """True when the result shown is 3D (the panels then offer the third coordinate)."""
+        sol = self.page.solution()
+        return sol is not None and sol.mesh.dim == 3
 
     def length(self):
         """(unit label, factor from metres) of the user's length unit."""
@@ -136,6 +144,15 @@ class DisplayPanel(_Base):
         self.bar_format = QLineEdit("%.4g")
         self.edges = QCheckBox("Mesh edges")
         self.boundaries = QCheckBox("Boundaries", checked=True)
+        self.patch_list = QListWidget()          # 3D: the boundaries coloured by the field (the walls by default)
+        self.patch_list.setMaximumHeight(110)
+        self.patch_list.setToolTip("The boundaries drawn and coloured by the field. Planes, iso-surfaces and clips are "
+                                   "made in the Surfaces tab.")
+        self.opacity = QDoubleSpinBox(minimum=0.05, maximum=1.0, value=1.0, singleStep=0.1)
+        self.opacity.setToolTip("1 = solid. Lower it to see a plane inside or behind the boundaries.")
+        self.stream_radius = QLineEdit("0")
+        self.stream_radius.setToolTip("Seeds from a point surface: this many points spread in a ball of this radius "
+                                      "round the point (0: the point alone).")
         self.vectors = QCheckBox("Vectors")
         self.vector_field = QComboBox()
         for key, (_, _, label, _) in VECTOR_FIELDS.items():
@@ -163,14 +180,20 @@ class DisplayPanel(_Base):
                 ("Number of lines", self.n_levels), ("Levels", self.levels), ("", self.labels),
                 ("Colour map", self.cmap), ("Range", self.range_mode), ("Minimum", self.vmin), ("Maximum", self.vmax),
                 ("", self.log), ("Colour bar", self.bar), ("Number format", self.bar_format), ("", self.edges),
-                ("", self.boundaries), ("", self.vectors), ("Vector", self.vector_field),
+                ("", self.boundaries), ("Boundaries shown", self.patch_list), ("Their opacity", self.opacity),
+                ("", self.vectors), ("Vector", self.vector_field),
                 ("Arrow size", self.vector_scale), ("Thin out (every n-th)", self.vector_skip), ("", self.vector_fixed),
                 ("Colour arrows by", self.vector_colour), ("", self.streams), ("Seeds from surface", self.stream_seeds),
-                ("Seeds along a line", self.stream_n), ("Colour by", self.stream_colour), ("", self.stream_arrows),
+                ("Seeds along a line", self.stream_n), ("Cloud radius at a point", self.stream_radius),
+                ("Colour by", self.stream_colour), ("", self.stream_arrows),
                 ("", clear_seeds), ("", self.mirror), ("", self.revolve), ("Sweep angle", self.revolve_angle)]
         for label, w in rows:
             form.addRow(label, w)
         form.addRow(self.problem)
+        self.form = form
+        self._three_d = False
+        for w in (self.patch_list, self.opacity, self.stream_radius):      # shown for 3D results (fill)
+            form.setRowVisible(w, False)
 
         # saved scenes
         self.saved = QComboBox()
@@ -227,16 +250,35 @@ class DisplayPanel(_Base):
             w.toggled.connect(self._edited)
         for w in (self.n_bands, self.n_levels, self.vector_skip, self.stream_n):
             w.valueChanged.connect(self._edited)
-        for w in (self.vector_scale, self.revolve_angle):
+        for w in (self.vector_scale, self.revolve_angle, self.opacity):
             w.valueChanged.connect(self._edited)
-        for w in (self.levels, self.vmin, self.vmax, self.bar_format):
+        for w in (self.levels, self.vmin, self.vmax, self.bar_format, self.stream_radius):
             w.editingFinished.connect(self._edited)
+        self.patch_list.itemChanged.connect(self._edited)
         self._update_views_list()
 
     # ---- state <-> widgets -------------------------------------------------------------------
 
     def fill(self):
         """New solution or project: refill the choices and show the first view's scene."""
+        sol = self.page.solution()
+        self._three_d = three_d = self.three_d
+        for w, on in ((self.patch_list, three_d), (self.opacity, three_d), (self.stream_radius, three_d),
+                      (self.revolve, not three_d), (self.revolve_angle, not three_d)):
+            self.form.setRowVisible(w, on)
+        self.mirror.setText("Mirror about the symmetry planes" if three_d else "Mirror about the axis / symmetry line")
+        self.boundaries.setText("Outline of the boundaries" if three_d else "Boundaries")
+        self.form.labelForField(self.stream_n).setText("Number of seeds" if three_d else "Seeds along a line")
+        self.form.labelForField(self.stream_radius).setText(f"Cloud radius at a point [{self.length()[0]}]")
+        self.patch_list.blockSignals(True)
+        self.patch_list.clear()
+        for patch in (sol.mesh.patches if three_d else []):
+            item = QListWidgetItem(f"{patch.name}  ({patch.type})")
+            item.setData(Qt.UserRole, patch.name)
+            item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
+            item.setCheckState(Qt.Unchecked)
+            self.patch_list.addItem(item)
+        self.patch_list.blockSignals(False)
         for combo in (self.field, self.vector_colour, self.stream_colour):
             self.fill_fields(combo)
         self.fill_sources()
@@ -261,8 +303,8 @@ class DisplayPanel(_Base):
         current = self.stream_seeds.currentData()
         self.stream_seeds.clear()
         self.stream_seeds.addItem("(clicked points only)", "")
-        for s in self.page.surfaces():
-            if s.type in ("line", "rake", "x_line", "y_line", "point"):
+        for s in self.page.surfaces():           # 3D: any surface seeds (points spread over a plane or an inlet)
+            if self.three_d or s.type in ("line", "rake", "x_line", "y_line", "point"):
                 self.stream_seeds.addItem(s.name, s.name)
         i = self.stream_seeds.findData(current)
         self.stream_seeds.setCurrentIndex(max(i, 0))
@@ -336,6 +378,14 @@ class DisplayPanel(_Base):
             self.mirror.setChecked(s.mirror)
             self.revolve.setChecked(s.revolve)
             self.revolve_angle.setValue(s.revolve_angle)
+            if self._three_d:
+                from aeroflowsim.gui.results_logic import shown_patches
+                shown = set(shown_patches(self.page.solution(), s))
+                for i in range(self.patch_list.count()):
+                    item = self.patch_list.item(i)
+                    item.setCheckState(Qt.Checked if item.data(Qt.UserRole) in shown else Qt.Unchecked)
+                self.opacity.setValue(s.opacity)
+                self.stream_radius.setText(f"{s.stream_radius * self.length()[1]:g}")
         finally:
             self._loading = False
         self._enable()
@@ -388,8 +438,15 @@ class DisplayPanel(_Base):
         s.stream_colour_by = self.stream_colour.currentData() or ""
         s.stream_arrows = self.stream_arrows.isChecked()
         s.mirror = self.mirror.isChecked()
-        s.revolve = self.revolve.isChecked() and self.revolve.isEnabled()
+        s.revolve = self.revolve.isChecked() and self.revolve.isEnabled() and not self._three_d
         s.revolve_angle = self.revolve_angle.value()
+        if self._three_d:
+            from aeroflowsim.gui.results_logic import default_patches
+            names = [self.patch_list.item(i).data(Qt.UserRole) for i in range(self.patch_list.count())
+                     if self.patch_list.item(i).checkState() == Qt.Checked]
+            s.patches = None if names == default_patches(self.page.solution()) else names   # None: "the walls"
+            s.opacity = self.opacity.value()
+            s.stream_radius = max(_number(self.stream_radius.text(), 0.0), 0.0) / self.length()[1]
         self._enable()
         self.page.draw_view(self.view_index, keep_camera=not self.sender() is self.revolve)
 
@@ -399,9 +456,9 @@ class DisplayPanel(_Base):
 
     # ---- seeds, scenes, pictures ---------------------------------------------------------------
 
-    def add_seed(self, x, y):
+    def add_seed(self, x, y, z=None):
         s = self.scenes[self.view_index]
-        s.stream_points.append([x, y])
+        s.stream_points.append([x, y] if z is None else [x, y, z])
         s.streamlines = True
         self._load(self.view_index)
         self.page.draw_view(self.view_index)
@@ -514,14 +571,23 @@ class SurfaceDialog(QDialog):
         self.setWindowTitle("Edit surface" if surface else "New surface")
         self.name = QLineEdit(surface.name if surface else "")
         self.type = QComboBox()
-        for key, label in TYPE_LABELS.items():
-            self.type.addItem(label, key)
         sol = panel.page.solution()
+        self.dim = 3 if sol is not None and sol.mesh.dim == 3 else 2
+        self.labels = type_labels(self.dim)
+        for key, label in self.labels.items():
+            self.type.addItem(label, key)
+        if self.dim == 3 and not surface:
+            self.type.setCurrentIndex(self.type.findData("plane"))       # the surface a 3D user makes first
         self.patches = QListWidget()
         self.patches.setSelectionMode(QAbstractItemView.MultiSelection)
         for p in (sol.mesh.patches if sol else []):
             self.patches.addItem(p.name)
-        self.x1, self.y1, self.x2, self.y2 = (QLineEdit() for _ in range(4))
+        self.x1, self.y1, self.x2, self.y2, self.z1, self.z2 = (QLineEdit() for _ in range(6))
+        self.normal_axis = QComboBox()
+        self.normal_axis.addItems(["x", "y", "z", "typed below"])
+        self.normal = QLineEdit("1, 0, 0")
+        self.normal.setToolTip("Three numbers; the length does not matter. Flow along the normal counts positive; a "
+                               "clip keeps the side the normal points to.")
         self.n = QSpinBox(minimum=1, maximum=1000, value=10)
         self.field = panel.field_combo()
         panel.fill_fields(self.field, keep=False)
@@ -532,8 +598,12 @@ class SurfaceDialog(QDialog):
         form.addRow("Boundaries", self.patches)
         form.addRow(f"Point 1 x [{unit}]", self.x1)
         form.addRow(f"Point 1 y [{unit}]", self.y1)
+        form.addRow(f"Point 1 z [{unit}]", self.z1)
         form.addRow(f"Point 2 x [{unit}]", self.x2)
         form.addRow(f"Point 2 y [{unit}]", self.y2)
+        form.addRow(f"Point 2 z [{unit}]", self.z2)
+        form.addRow("Normal along", self.normal_axis)
+        form.addRow("Normal (nx, ny, nz)", self.normal)
         form.addRow("Seed points", self.n)
         form.addRow("Field", self.field)
         self.value_label = QLabel("Value")
@@ -550,12 +620,18 @@ class SurfaceDialog(QDialog):
         lay.addLayout(form)
         lay.addWidget(buttons)
         self.type.currentIndexChanged.connect(self._shape)
+        self.normal_axis.currentIndexChanged.connect(self._shape)
         if surface:
             self.type.setCurrentIndex(self.type.findData(surface.type))
             for i in range(self.patches.count()):
                 self.patches.item(i).setSelected(self.patches.item(i).text() in surface.patches)
-            for box, v in zip((self.x1, self.y1, self.x2, self.y2), (*surface.start, *surface.end)):
-                box.setText(f"{v * self.k:.6g}")
+            for boxes, point in (((self.x1, self.y1, self.z1), surface.start), ((self.x2, self.y2, self.z2), surface.end)):
+                for box, v in zip(boxes, point):
+                    box.setText(f"{v * self.k:.6g}")
+            unit_normal = np.asarray(surface.normal, dtype=float) / max(np.linalg.norm(surface.normal), 1e-300)
+            axis = [i for i in range(3) if np.allclose(unit_normal, np.eye(3)[i])]
+            self.normal_axis.setCurrentIndex(axis[0] if axis else 3)
+            self.normal.setText(", ".join(f"{v:.6g}" for v in surface.normal))
             self.n.setValue(surface.n_points)
             i = self.field.findData(surface.field)
             if i >= 0:
@@ -565,10 +641,14 @@ class SurfaceDialog(QDialog):
 
     def _shape(self):
         t = self.type.currentData()
-        show = {"patches": t == "boundary", "p1": t in ("line", "rake", "point"), "p2": t in ("line", "rake"),
-                "n": t == "rake", "field": t == "iso", "value": t in ("iso", "x_line", "y_line")}
-        rows = {"patches": [self.patches], "p1": [self.x1, self.y1], "p2": [self.x2, self.y2], "n": [self.n],
-                "field": [self.field], "value": [self.value]}
+        flat = t in ("plane", "clip")
+        p1, p2 = t in ("line", "rake", "point") or flat, t in ("line", "rake")
+        show = {"patches": t == "boundary", "p1": p1, "p2": p2, "z1": p1 and self.dim == 3, "z2": p2 and self.dim == 3,
+                "normal": flat, "n": t == "rake", "field": t == "iso", "value": t in ("iso", "x_line", "y_line")}
+        rows = {"patches": [self.patches], "p1": [self.x1, self.y1], "p2": [self.x2, self.y2], "z1": [self.z1],
+                "z2": [self.z2], "normal": [self.normal_axis, self.normal], "n": [self.n], "field": [self.field],
+                "value": [self.value]}
+        self.normal.setEnabled(self.normal_axis.currentIndex() == 3)
         for key, widgets in rows.items():
             for w in widgets:
                 w.setVisible(show[key])
@@ -581,14 +661,17 @@ class SurfaceDialog(QDialog):
     def surface(self):
         t = self.type.currentData()
         k = self.k
-        pt = lambda a, b: (_number(a.text(), 0.0) / k, _number(b.text(), 0.0) / k)
+        pt = lambda *boxes: tuple(_number(b.text(), 0.0) / k for b in boxes[:self.dim])
         value = _number(self.value.text(), 0.0)
         if t in ("x_line", "y_line"):
             value /= k
-        return Surface(self.name.text().strip() or TYPE_LABELS[t], t,
-                       patches=[i.text() for i in self.patches.selectedItems()], start=pt(self.x1, self.y1),
-                       end=pt(self.x2, self.y2), n_points=self.n.value(), field=self.field.currentData() or "",
-                       value=value)
+        axis = self.normal_axis.currentIndex()
+        typed = [v for v in (_number(x) for x in self.normal.text().replace(";", ",").split(",")) if v is not None]
+        normal = tuple(np.eye(3)[axis]) if axis < 3 else tuple((typed + [0.0, 0.0, 0.0])[:3])
+        return Surface(self.name.text().strip() or self.labels[t].split(" (")[0], t,
+                       patches=[i.text() for i in self.patches.selectedItems()], start=pt(self.x1, self.y1, self.z1),
+                       end=pt(self.x2, self.y2, self.z2), n_points=self.n.value(),
+                       field=self.field.currentData() or "", value=value, normal=normal)
 
     def try_accept(self):
         s = self.surface()
@@ -625,6 +708,12 @@ class SurfacesPanel(_Base):
         click_line.clicked.connect(self.start_line)
         click_point = QPushButton("Point by one click")
         click_point.clicked.connect(self.start_point)
+        self.click_plane = QPushButton("Plane by one click")            # 3D results only (fill)
+        self.click_plane.setToolTip("Click a point on a drawn surface: the plane passes through it")
+        self.click_plane.clicked.connect(self.start_plane)
+        self.plane_normal = QComboBox()
+        self.plane_normal.addItems(["Normal along x", "Normal along y", "Normal along z", "Facing the view"])
+        self.plane_normal.setToolTip("The normal of a plane made by a click")
         self.hint = QLabel("Boundaries are always available as surfaces. Right-click in the view for more.")
         self.hint.setObjectName("note")
         self.hint.setWordWrap(True)
@@ -633,6 +722,8 @@ class SurfacesPanel(_Base):
             grid.addWidget(b, i // 2, i % 2)
         grid.addWidget(click_line, 2, 0)
         grid.addWidget(click_point, 2, 1)
+        grid.addWidget(self.click_plane, 3, 0)
+        grid.addWidget(self.plane_normal, 3, 1)
         lay = QVBoxLayout(self)
         lay.addWidget(self.list, 1)
         lay.addLayout(grid)
@@ -640,6 +731,13 @@ class SurfacesPanel(_Base):
         self.pending_point = False
 
     def fill(self):
+        three_d = self.three_d
+        self.click_plane.setVisible(three_d)
+        self.plane_normal.setVisible(three_d)
+        self.hint.setText("Ticked planes, iso-surfaces and clips are drawn and coloured by the field; lines and points "
+                          "are marked. Boundaries are always available as surfaces (tick the ones to draw in the "
+                          "Display tab). Click on a drawn surface to place a point; right-click for more." if three_d
+                          else "Boundaries are always available as surfaces. Right-click in the view for more.")
         self.list.blockSignals(True)
         self.list.clear()
         unit, k = self.length()
@@ -741,6 +839,19 @@ class SurfacesPanel(_Base):
         self.page.awaiting = "point"
         self.window.log("Click the point in the view")
 
+    def start_plane(self):
+        self.page.awaiting = "plane"
+        self.window.log("Click a point on a drawn surface: the plane will pass through it")
+
+    def click_normal(self, view) -> tuple:
+        """The normal of a plane made by a click: along x, y or z, or towards the viewer."""
+        i = self.plane_normal.currentIndex()
+        if i < 3:
+            return tuple(np.eye(3)[i])
+        cam = view.plotter.camera
+        d = np.asarray(cam.position, dtype=float) - np.asarray(cam.focal_point, dtype=float)
+        return tuple(d / max(np.linalg.norm(d), 1e-300))
+
 
 # ==================================================================================================== Reports
 
@@ -825,6 +936,7 @@ class ReportsPanel(_Base):
         self.v_region.addItems(["Whole domain", "Box", "Circle"])
         self.v_values = QLineEdit()
         self.v_values.setPlaceholderText("box: x1, y1, x2, y2   circle: x, y, radius")
+        self.v_values.setMinimumWidth(180)
         go = QPushButton("Compute")
         go.clicked.connect(self.compute_volume)
         self.v_result = QLabel()
@@ -852,10 +964,13 @@ class ReportsPanel(_Base):
         k = self.length()[1]
         values = [v / k for v in (_number(t) for t in self.v_values.text().split(",")) if v is not None]
         kind = self.v_region.currentIndex()
-        if kind == 1 and len(values) == 4:
-            return {"type": "box", "min": values[:2], "max": values[2:]}
-        if kind == 2 and len(values) == 3:
-            return {"type": "circle", "centre": values[:2], "radius": values[2]}
+        dim = 3 if self.three_d else 2
+        if kind == 1 and len(values) == 2 * dim:
+            return {"type": "box", "min": values[:dim], "max": values[dim:]}
+        if kind == 2 and len(values) == dim + 1:
+            return {"type": "circle", "centre": values[:dim], "radius": values[dim]}
+        if kind > 0 and dim == 3:
+            raise ValueError("type 6 numbers for a box (x1, y1, z1, x2, y2, z2) or 4 for a sphere (x, y, z, radius)")
         if kind > 0:
             raise ValueError("type 4 numbers for a box (x1, y1, x2, y2) or 3 for a circle (x, y, radius)")
         return {}
@@ -902,16 +1017,22 @@ class ReportsPanel(_Base):
 
         def f(v, unit):
             return self._shown(v, unit)
-        rows = [(n, t, f(m, "kg/s"), f(x, "N"), f(y, "N"), f(e, "W")) for n, t, m, x, y, e in fb["rows"]]
-        net = fb["net"]
-        rows.append(("Net (out - in)", "", f(net[0], "kg/s"), f(net[1], "N"), f(net[2], "N"), f(net[3], "W")))
+        columns = fb["columns"]                          # mass, two momenta (3D: three), energy
+        units = ["kg/s"] + ["N"] * (len(columns) - 4) + ["W"]
+        self.flux_table.setColumnCount(len(columns))
+        self.flux_table.setHorizontalHeaderLabels([c.split(" [")[0] for c in columns])
+
+        def shown(values):
+            return [f(v, unit) for v, unit in zip(values, units)]
+        rows = [(r[0], r[1], *shown(r[2:])) for r in fb["rows"]]
+        rows.append(("Net (out - in)", "", *shown(fb["net"])))
         if sol.mesh.cell_zones:                          # several cell zones: each zone's balance and the interfaces
             from aeroflowsim.post.integrals import zone_balance
             zb = zone_balance(sol)
-            for z, m, x, y, *rest in zb["zones"]:
-                rows.append((f"Zone {z} (net out)", "zone", f(m, "kg/s"), f(x, "N"), f(y, "N"), f(rest[-1], "W")))
-            for a, b, m, x, y, *rest in zb["interfaces"]:
-                rows.append((f"{a} -> {b}", "interface", f(m, "kg/s"), f(x, "N"), f(y, "N"), f(rest[-1], "W")))
+            for z, *values in zb["zones"]:
+                rows.append((f"Zone {z} (net out)", "zone", *shown(values)))
+            for a, b, *values in zb["interfaces"]:
+                rows.append((f"{a} -> {b}", "interface", *shown(values)))
         self.flux_table.set_rows(rows)
         note = (f"Imbalance: mass {100 * fb['relative']['mass']:.3g} % and energy {100 * fb['relative']['energy']:.3g} % "
                 "of the inflow. Outward positive; momentum fluxes include the pressure force.")
@@ -966,22 +1087,32 @@ class ReportsPanel(_Base):
         if sol is None:
             return None
         k = self.length()[1]
-        point = [v / k for v in (_number(t, 0.0) for t in self.f_point.text().split(","))][:2] + [0.0, 0.0]
+        dim = 3 if sol.mesh.dim == 3 else 2
+        point = ([v / k for v in (_number(t, 0.0) for t in self.f_point.text().split(","))] + [0.0, 0.0, 0.0])[:dim]
         a_ref = _number(self.f_aref.text(), sol.key_numbers.get("A_ref", (1.0,))[0])
         l_ref = _number(self.f_lref.text(), sol.key_numbers.get("L_ref", (1.0,))[0])
         angle = _number(self.f_angle.text(), None)
         try:
-            out = forces_and_moments(sol, walls, point[:2], A_ref=a_ref, L_ref=l_ref, angle_deg=angle)
+            out = forces_and_moments(sol, walls, point, A_ref=a_ref, L_ref=l_ref, angle_deg=angle)
         except ValueError as exc:
             self.f_table.set_rows([("Cannot compute", str(exc), "")])
             return None
         from aeroflowsim.gui.logic import readable
         rows = []
-        for key, label, unit in (("Fx", "Force x (body axes)", out["force_unit"]), ("Fy", "Force y", out["force_unit"]),
-                                 ("D", "Drag (wind axes)", out["force_unit"]), ("L", "Lift", out["force_unit"]),
-                                 ("M", "Moment (nose-up +)", out["moment_unit"]), ("Cd", "Cd", "-"), ("Cl", "Cl", "-"),
-                                 ("Cm", "Cm", "-")):
+        fu, mu = out["force_unit"], out["moment_unit"]
+        if dim == 3:                                     # a third force, the side force, and the moment vector
+            wanted = (("Fx", "Force x (body axes)", fu), ("Fy", "Force y", fu), ("Fz", "Force z", fu),
+                      ("D", "Drag (wind axes)", fu), ("L", "Lift", fu), ("Y", "Side force", fu),
+                      ("Mx", "Moment about x", mu), ("My", "Moment about y", mu), ("Mz", "Moment about z (pitch)", mu),
+                      ("Cd", "Cd", "-"), ("Cl", "Cl", "-"), ("Cy", "Cy (side force)", "-"), ("Cm", "Cm (pitch)", "-"))
+        else:
+            wanted = (("Fx", "Force x (body axes)", fu), ("Fy", "Force y", fu), ("D", "Drag (wind axes)", fu),
+                      ("L", "Lift", fu), ("M", "Moment (nose-up +)", mu), ("Cd", "Cd", "-"), ("Cl", "Cl", "-"),
+                      ("Cm", "Cm", "-"))
+        for key, label, unit in wanted:
             rows.append((label, *readable(float(out[key]), unit, digits=6, prefs=self.window.units)))
+        if dim == 3 and out.get("factor", 1.0) != 1.0:
+            rows.append(("Symmetry planes", f"forces x {out['factor']:g} (whole body)", ""))
         if out["x_cp"] is not None:
             rows.append(("Centre of pressure x", *readable(out["x_cp"], "m", digits=5, prefs=self.window.units)))
         rows.append(("Reference area, length", f"{a_ref:g} m², {l_ref:g} m", ""))
@@ -1039,7 +1170,8 @@ class ReportsPanel(_Base):
             QMessageBox.information(self, "Report definitions", "Choose the walls first.")
             return
         k = self.length()[1]
-        point = tuple([v / k for v in (_number(t, 0.0) for t in self.f_point.text().split(","))][:2])
+        dim = 3 if self.three_d else 2
+        point = tuple(([v / k for v in (_number(t, 0.0) for t in self.f_point.text().split(","))] + [0.0] * 3)[:dim])
         for q in ("Cd", "Cl", "Cm"):
             self._add(ReportDefinition(f"{q} ({', '.join(walls)})", "force", walls=walls, force=q,
                                        moment_point=point), quiet=True)
@@ -1117,14 +1249,28 @@ class ReportsPanel(_Base):
                 self.s_surface.addItem(s.name)
         for combo in (self.s_field, self.v_field):
             self.fill_fields(combo)
+        three_d = self.three_d
+        if sol is not None:                              # the conserved quantities of this result (3D: z-momentum)
+            from aeroflowsim.post.integrals import conserved
+            current = self.s_quantity.currentData()
+            self.s_quantity.clear()
+            for k in conserved(sol):
+                self.s_quantity.addItem(k.replace("_", " "), k)
+            self.s_quantity.setCurrentIndex(max(self.s_quantity.findData(current), 0))
+        self.v_region.setItemText(2, "Sphere" if three_d else "Circle")
+        self.v_values.setPlaceholderText("box: x1, y1, z1, x2, y2, z2   sphere: x, y, z, radius" if three_d
+                                         else "box: x1, y1, x2, y2   circle: x, y, radius")
         self.f_walls.clear()
         if sol is not None:
             for name, bc in sol.conditions.items():
-                if bc.type == "slip_wall":
+                if bc.type in ("slip_wall", "no_slip_wall"):
                     item = QListWidgetItem(name)
                     self.f_walls.addItem(item)
                     item.setSelected(True)
-        self.f_point_label.setText(f"Moment point x, y [{self.length()[0]}]")
+        if three_d and self.f_point.text().strip() == "0, 0":
+            self.f_point.setText("0, 0, 0")
+        self.f_angle.setEnabled(not three_d)             # 3D: the run's own angles of attack and sideslip
+        self.f_point_label.setText(f"Moment point x, y{', z' if three_d else ''} [{self.length()[0]}]")
         self._surface_enable()
         self.evaluate_definitions()
 
@@ -1171,6 +1317,10 @@ class XYPanel(_Base):
         self.overlay = QListWidget()
         self.overlay.setSelectionMode(QAbstractItemView.MultiSelection)
         self.overlay.setMaximumHeight(80)
+        self.cut = QComboBox()                           # 3D: a plane that cuts the chosen surfaces
+        self.cut.setToolTip("Plot along the curve where this plane cuts the chosen surfaces, e.g. Cp round a wing "
+                            "section: the wall cut by a plane at one span position. Planes are made in the Surfaces "
+                            "tab.")
         plot = QPushButton("Plot")
         plot.clicked.connect(self.plot)
         save = QPushButton("Save picture...")
@@ -1188,7 +1338,9 @@ class XYPanel(_Base):
         form.addRow("Saved plots", self.saved)
         form.addRow("y: fields", self.fields)
         form.addRow("on surfaces", self.surfaces)
+        form.addRow("cut by the plane", self.cut)
         form.addRow("x axis", self.x_axis)
+        self.form = form
         opts = QHBoxLayout()
         for w in (self.log_x, self.log_y, self.cells):
             opts.addWidget(w)
@@ -1219,11 +1371,20 @@ class XYPanel(_Base):
     def fill(self):
         from aeroflowsim.gui.results_logic import field_choices
         from aeroflowsim.post.snapshots import list_snapshots
-        from aeroflowsim.post.xy import X_CHOICES
+        from aeroflowsim.post.xy import X_CHOICES, x_choices
         sol = self.page.solution()
+        three_d = self.three_d
+        self.form.setRowVisible(self.cut, three_d)
+        current = self.cut.currentData()
+        self.cut.clear()
+        self.cut.addItem("(none: the surface's own points)", "")
+        for s in (self.page.surfaces(project_only=True) if three_d else []):
+            if s.type == "plane":
+                self.cut.addItem(s.name, s.name)
+        self.cut.setCurrentIndex(max(self.cut.findData(current), 0))
         self.fields.clear()
         self.x_axis.clear()
-        for key, label in X_CHOICES.items():
+        for key, label in (x_choices(sol) if sol is not None else X_CHOICES).items():
             self.x_axis.addItem(label, key)
         if sol is not None:
             for label, name in field_choices(sol):
@@ -1256,7 +1417,8 @@ class XYPanel(_Base):
         return XYPlot("XY plot", [i.data(Qt.UserRole) for i in self.fields.selectedItems()],
                       [i.text() for i in self.surfaces.selectedItems()], self.x_axis.currentData() or "x",
                       self.log_x.isChecked(), self.log_y.isChecked(), self.reference.text().strip(),
-                      self.reference_label.text().strip() or "Reference", "cell" if self.cells.isChecked() else "linear")
+                      self.reference_label.text().strip() or "Reference", "cell" if self.cells.isChecked() else "linear",
+                      self.cut.currentData() or "")
 
     def _labels(self, sol, plot):
         from aeroflowsim.post.xy import axis_label
@@ -1273,7 +1435,7 @@ class XYPanel(_Base):
         from aeroflowsim.post.fields import field_info
         from aeroflowsim.post.snapshots import list_snapshots
         from aeroflowsim.post.solution import Solution
-        from aeroflowsim.post.xy import X_CHOICES, Curve, curves, read_reference_csv, xy_figure
+        from aeroflowsim.post.xy import X_CHOICES_3D as X_CHOICES, Curve, curves, read_reference_csv, xy_figure
         sol = self.page.solution()
         plot = self.settings()
         if sol is None or not plot.fields or not plot.surfaces:
@@ -1372,6 +1534,7 @@ class XYPanel(_Base):
         self.log_x.setChecked(p.log_x)
         self.log_y.setChecked(p.log_y)
         self.cells.setChecked(p.mode == "cell")
+        self.cut.setCurrentIndex(max(self.cut.findData(p.cut_plane), 0))
         self.reference.setText(p.reference_csv)
         self.reference_label.setText(p.reference_label)
         self.plot()
@@ -1518,9 +1681,9 @@ class FieldsPanel(_Base):
         delete.clicked.connect(self.delete)
         self.formula.textChanged.connect(self.check)
         self.name.textChanged.connect(self.check)
-        help_text = QLabel("Fields: rho, u, v, p, T, M, p0, T0, s, speed, h, h0, Cp, vorticity, divergence, x, y and "
-                           "your own fields. Constants: pi, e, g0, gamma, R. Functions: sqrt, exp, log, log10, abs, sin, "
-                           "cos, tan, minimum, maximum, ... Values in SI units.")
+        help_text = QLabel()
+        self.help_text = help_text
+        self._help(False)
         help_text.setObjectName("note")
         help_text.setWordWrap(True)
         lay = QVBoxLayout(self)
@@ -1535,9 +1698,19 @@ class FieldsPanel(_Base):
         lay.addWidget(self.message)
         lay.addWidget(help_text)
 
+    def _help(self, three_d):
+        names = "rho, u, v, w, p" if three_d else "rho, u, v, p"
+        places = "x, y, z" if three_d else "x, y"
+        example = "sqrt(u**2 + v**2 + w**2)" if three_d else "sqrt(u**2 + v**2)"
+        self.help_text.setText(f"Fields: {names}, T, M, p0, T0, s, speed, h, h0, Cp, vorticity, divergence, {places} "
+                               "and your own fields. Constants: pi, e, g0, gamma, R. Functions: sqrt, exp, log, log10, "
+                               "abs, sin, cos, tan, minimum, maximum, ... Values in SI units.")
+        self.formula.setPlaceholderText(f"formula, e.g. p / 1e5   or   {example}")
+
     def fill(self):
         from aeroflowsim.post.fields import field_info
         sol = self.page.solution()
+        self._help(self.page.solution() is not None and self.page.solution().mesh.dim == 3)
         rows = []
         for name, spec in (self.project.custom_fields if self.project else {}).items():
             unit = ""

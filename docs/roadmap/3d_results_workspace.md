@@ -193,3 +193,23 @@ rotation: radius drift 9.5e-5 after 16 turns, equal to the RK4 prediction (omega
 5. Node values of the coordinate fields x, y (z) at boundary nodes were cell-centre values; now the face centres.
 
 Next: the scene logic (`gui/results_logic.py`) and the drawing (`gui/flow_view.py`).
+
+### 3. Scene logic, drawing, panels and page: IN PROGRESS (14 Nov 2026, session stopped at the usage limit)
+
+Written: `gui/results_logic.py` (Scene keys `patches`, `opacity`, `stream_radius`; range "Whole domain";
+`prepare_3d`, `Part`, `SceneData3D`, outline, mirror planes, arrows, streamlines), `gui/flow_view.py` (`_draw_3d`,
+standard views, zoom to body, `pick_point`, hover timer, 3D right-click menu, signal `picked3d`),
+`gui/post_panels.py` (3D rows in Display, 3D surface dialog, plane by one click, Reports with z-momentum / sphere
+region / 3D forces, XY plot "cut by the plane", Fields help), `gui/steps/results.py` (3D results go to the same
+workspace; `_refresh_3d` and `panel3d` removed; `_picked3d`). New test file `tests/gui/test_post3d_gui.py`.
+
+State of `tests/gui/test_post3d_gui.py` at the stop: 3 tests pass (same workspace and tabs, Display options,
+streamlines), the 4th (`test_surfaces_by_typing...`) FAILS at the real-click check: the pick returns a point on
+another drawn surface in front of the wall (clip / planes are drawn too). Probably the test's fault (pick with only
+the wall drawn), not checked. Tests 5-7 NOT RUN YET. The fast test suite and the other GUI tests were NOT re-run
+after the GUI changes; `tests/gui/test_results3d_gui.py` still refers to `page.panel3d` and must be rewritten.
+
+NOT done: Parts 6 (rest), 7 (animation: memory measurement on the M6 mesh, 3D GIF export; note the recorder
+already caps frames at 400 MB but counts 4 variables, not 5), 8 (screenshots, remaining tests), 9 (docs, gap
+register, CHANGELOG, audit section 2, next stage file). `gui/results3d.py` is unused by the page but NOT deleted
+(needs the user's yes). `validation/report.md` untouched; no solver file changed.
