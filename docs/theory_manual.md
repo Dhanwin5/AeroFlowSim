@@ -1714,6 +1714,161 @@ large meshes. For playback, everything that depends only on the mesh (geometry, 
 matrices, the cut surfaces) is shared between frames (`Solution.with_fields`): measured on the same wing, a frame
 took 3 to 4 s and 1.5 GB each before, 0.02 s after.
 
+## 13o. Structured multi-block meshes: blocking (structured blocking stage)
+
+Code: `aeroflowsim/blocking/` (no Qt, no VTK; CAD faces only through `geometry_model/kernel3d.CadGeometry`).
+Tests: `tests/test_blocking.py`. Study of the Mach 3 sphere on a blocked mesh: `tools/blocked_sphere_study.py`.
+
+### 13o.1 Blocks are a topology, separate from the geometry
+
+A blocking is a set of blocks (quadrilaterals in 2D, hexahedra in 3D) with corner VERTICES; an edge is known by its two
+vertices and a block face ("side") by its vertex set, so blocks that share vertices share edges and faces with no extra
+bookkeeping. The blocks are straight-sided boxes; the real shape enters only through ASSOCIATION (13o.3). This is the
+ICEM CFD Hexa idea: plan the blocks in "index space", then project them onto the CAD.
+
+Every edge carries n cells. Opposite edges of a block face must have the same n, and so must the edges joined to them
+through the neighbouring blocks: following "opposite edge of a face" through all blocks gives an EDGE CLASS
+(`Blocking.edge_class`), the set ICEM calls parallel edges. A cell count is set for a whole class at once, so the blocks
+always fit; a spacing law is copied to the class by default ("copy to parallel").
+
+Edits (each one operation of the blocking history, `blocking/operations.py`, replayed like the geometry history):
+split (a layer of new vertices across all blocks crossed by an edge class, at a fraction of each edge), delete, merge
+vertices (a hexahedral block that loses two parallel edges of one face becomes a wedge whose cells are prisms), and the
+O-GRID: the selected blocks are shrunk towards their inside by a share `offset` of their width and the gap is filled by
+one new block per outer face. Faces chosen as "through" are not wrapped, which gives the half O-grid (C-grid) and the
+quarter O-grid at symmetry planes. New vertices and blocks are named after the operation that makes them (`k3.v2`), so
+editing or inserting an earlier step renames nothing.
+
+### 13o.2 Transfinite interpolation (`mesher.tfi_2d`, `tfi_3d`)
+
+Once the boundary of a block is meshed, its inside is filled by transfinite interpolation (Gordon & Hall 1973). For a
+2D patch with boundary curves b(u) (bottom), t(u) (top), l(v) (left), r(v) (right):
+
+    X(u, v) = (1 - v) b(u) + v t(u) + (1 - u) l(v) + u r(v)
+              - [ (1 - u)(1 - v) X00 + u (1 - v) X10 + u v X11 + (1 - u) v X01 ]
+
+Blend each pair of opposite boundaries linearly, add the two, and subtract the bilinear blend of the corners, which was
+counted twice. The result matches all four boundaries exactly. In 3D (a "Boolean sum" of three projectors):
+
+    X = U + V + W - UV - UW - VW + UVW
+
+U blends the two i-faces, UV the four k-edges, UVW the eight corners. An affine block is reproduced exactly with any
+node clustering (tested to 1e-13).
+
+**Blending coordinates.** u and v are not the node numbers i / n_i: with clustered edges that would fold the cells.
+They are arc-length fractions (Soni 1985): with s1(i), s2(i) the fractions along the bottom and top edge and t1(j),
+t2(j) along the left and right edge, (u, v) is where the line from bottom node i to top node i crosses the line from
+left node j to right node j in the unit square:
+
+    u = (s1 + t1 (s2 - s1)) / (1 - (s2 - s1)(t2 - t1)),     v = (t1 + s1 (t2 - t1)) / (1 - (s2 - s1)(t2 - t1))
+
+A clustering on one edge is then carried smoothly across the block to the opposite edge. In 3D each coordinate is the
+arc fraction along that direction's four edges, blended by the node fractions of the other two directions.
+
+**Optional smoothing** (`mesher.winslow`, off by default): the inside is relaxed towards the solution of Winslow's
+equations (Winslow 1966; Thompson, Thames & Mastin 1974), g^ij X_(xi_i xi_j) = 0 with the cofactors of the metric tensor,
+by Jacobi sweeps with under-relaxation. It removes kinks but also relaxes wall clustering, so it is for badly shaped
+blocks only.
+
+### 13o.3 Association and projection (`association.py`)
+
+A block SIDE is tied to a surface; edges and vertices follow from their sides: an edge with one tied side is projected
+onto that surface, an edge where two tied sides meet lies on both surfaces (their intersection curve), a vertex on up to
+three. A point is put onto several surfaces by **alternating projections** (von Neumann): project onto each surface in
+turn until the point stops moving (relative change below 1e-15, at most 200 rounds). For smooth surfaces meeting at an
+angle this converges linearly to a point of the intersection; it needs only the closest-point function of each surface,
+so analytic surfaces (`shapes.py`) and OpenCASCADE faces work the same, and no intersection curve is ever built.
+
+Order of the mesher (`mesh_blocking`): vertices onto their targets; edge nodes placed by the edge's spacing law along the
+ARC LENGTH of the edge's real path (a curve with a parameter, or the straight edge projected onto its surfaces and
+traced with 8 points per cell), then projected; face insides by TFI from their four edges, then projected onto the
+face's surface; block insides by TFI from their six faces. Shared pieces are made once, so blocks fit node for node.
+
+**Automatic association** ties every outer side to the surface its CORNERS are nearest to (probe points inside the side
+break ties), if that distance is less than 0.75 x the side's diagonal. The corners decide because the user places them;
+the flat middle of a block face can be far from a curved surface (a first rule using probe points only tied a far-field
+box face to the body). A report lists every outer side that is tied to nothing and what will happen to it.
+
+Measured: boundary nodes on an analytic sphere lie 5e-16 m from it; on an OpenCASCADE sphere and on a cylinder read from a
+STEP file less than 1e-9 x the radius.
+
+### 13o.4 Spacing laws (`spacing.py`)
+
+Node positions t_0 = 0 < ... < t_n = 1 along an edge of length L, from the law's start end:
+
+* geometric with first cell h1: sizes h1 r^k, with r from h1 (r^n - 1) / (r - 1) = L (Brent's method on log r); or a
+  given ratio r; or both ends: sizes min(h1 r^k, h2 r^(n-1-k)) with one r.
+* bi-geometric (as in ICEM): sizes min(h1 r1^k, h2 r2^(n-1-k), c), the middle size c solved so the sizes add up to L.
+  With a split at a shock or a shear layer this clusters cells AT that place.
+* tanh, one end: t = 1 + tanh(d (xi - 1)) / tanh d with d from the first cell; two ends: the stretching function of
+  Vinokur (1983), whose end slopes meet the asked cells to O(1/n^2), corrected by fixed-point steps until both end cells
+  are exact.
+* table: given fractions (templates).
+
+The first (and last) cell is exact to 1e-13 for every law (tested). A tanh law changes the ratio smoothly and so keeps the
+largest neighbour ratio smaller than a geometric law with the same end cells.
+
+### 13o.5 Quality: determinant and warpage (`mesh_quality.py`)
+
+**Determinant (3 x 3 x 3).** A hexahedron is the image of the unit cube under its trilinear map X(xi) = sum_c N_c(xi) X_c.
+Its Jacobian J = det(dX/dxi) is evaluated at the 27 points with xi_i in {0, 1/2, 1} (9 points for a quadrilateral; for a
+prism 12 points: three corners and the centre of the triangle, at the bottom, middle and top), and the measure is
+min J / max J. 1 = a parallelepiped; 0 = part of the cell squeezed flat; negative = part of the cell turned inside out. A
+cell can have a positive VOLUME and still a negative determinant at a corner (tested: a hexahedron with one corner pushed
+through), which is why the determinant, not the volume, guards the solver: the check `Determinant` is an error at <= 0
+(the run does not start) and a warning below 0.2 (the usual acceptance level of ICEM users). Triangles and tetrahedra
+have a constant Jacobian: +1, or -1 if inverted.
+
+**Warpage** of a four-sided face: the angle between the normals of the two triangles of a split along one diagonal, the
+worse of the two diagonals; per cell the worst face. 0 = flat. Warning above 45 deg. (ICEM's "volume change" is the
+existing neighbour volume ratio, its "angle" the existing smallest angle.)
+
+### 13o.6 The 2D O-grid and C-grid as blocks
+
+`templates.o_grid_blocking` / `c_grid_blocking` make the grids of section 14 from blocks (O-grid: one block for a half
+domain, three for the full ring; C-grid: six blocks, the wake cut being an edge shared by the two wake blocks). Their
+blocks are filled "wall normal" (the grid lines of `structured_mesh.grid_lines`: leaving the wall at right angles with an
+exact first layer), and their wall and far-field edges carry the node fractions as tables on the real curves. The nodes
+agree with `structured_mesh.py` to 2e-14 m on six grids (the test limit is 1e-12). `external_2d` still uses
+`structured_mesh.py`.
+
+### 13o.7 Mach 3 sphere on a blocked O-grid (a study, not a validation case)
+
+Mesh: `templates.sphere_ogrid`, quarter domain, R = 0.05 m, far-field sphere 5 R, the ring split at 1.5 R: an inner shell
+with equal radial cells (the shock layer) and an outer shell growing geometrically from the same size. Every radial line
+is straight and every layer is a sphere, so the bow shock near the nose lies in shock-aligned cells. Three levels with
+ratio 1.5 in every direction: 41,472 / 139,968 / 472,392 hexahedra, smallest determinant 0.67 / 0.76 / 0.83, mesh volume
+error -0.19 % / -0.083 % / -0.037 % (second order: straight-edged cells under a sphere).
+
+**The ruler on a known shock.** A known shock (p_inf ahead, the normal-shock pressure behind, a sphere of radius R / 0.634
+like the real bow shock near the axis, Van Dyke & Gordon), averaged over each cell and read by `standoff_3d`, reads HIGH
+on these meshes:
+
+| level | exact 0.2130 R | 0.2139 R | 0.2154 R | 0.2175 R |
+|---|---|---|---|---|
+| coarse | +7.2 % | +7.9 % | +7.5 % | +8.3 % |
+| medium | +4.8 % | +4.8 % | +4.8 % | +5.0 % |
+| fine | +3.3 % | +3.1 % | +3.1 % | +3.4 % |
+
+Cause (looked at on the coarse level): the cells that touch the stagnation line are thin shells about 0.13 R wide; their
+centroids lie 0.05 R off the axis and downstream of the axis span they cover, and a node value on the axis can only
+average them, so it carries off-axis pressure and moves the crossing upstream by about one radial cell. A plane known
+shock instead of the curved one changes the bias by less than 1 %, so the calibration depends little on the assumed
+shock shape. The bias falls about as fast as the cell size (first order). On the prism-layer meshes of 13m the same ruler
+was unbiased because their surface cells were 2 mm (0.04 R). Consequence: on a blocked mesh the stand-off must be read
+CALIBRATED (13m), and a finer spacing round the nose is what makes the raw reading trustworthy.
+
+The flow runs on these meshes and their numbers are in the ledger of `docs/roadmap/structured_blocking.md`.
+
+References: Gordon, W. J. & Hall, C. A. (1973) Construction of curvilinear co-ordinate systems and applications to mesh
+generation, Int. J. Numer. Meth. Eng. 7, 461-477. Soni, B. K. (1985) Two- and three-dimensional grid generation for
+internal flow applications of computational fluid dynamics, AIAA 85-1526. Vinokur, M. (1983) On one-dimensional
+stretching functions for finite-difference calculations, J. Comput. Phys. 50, 215-234. Winslow, A. M. (1966) Numerical
+solution of the quasilinear Poisson equation in a nonuniform triangle mesh, J. Comput. Phys. 1, 149-172. Thompson, J. F.,
+Thames, F. C. & Mastin, C. W. (1974) J. Comput. Phys. 15, 299-319. Thompson, J. F., Soni, B. K. & Weatherill, N. P.
+(eds.) (1999) Handbook of Grid Generation, CRC Press. Knupp, P. M. (2000) Int. J. Numer. Meth. Eng. 48, 401-420
+(Jacobian-based quality measures).
+
 ## 14. New shapes, nozzle contours and intakes (Shapes, grids and mesh import stage, part 1)
 
 Code: `aeroflowsim/shapes/` (one `.toml` + `.py` per shape), `aeroflowsim/nozzle_contours.py`,

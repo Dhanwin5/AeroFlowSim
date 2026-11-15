@@ -1,5 +1,30 @@
 # Changelog
 
+## Unreleased - Structured blocking, Session A: the mesher without a GUI (November 2026)
+
+Nothing is released or announced. **No solver code changed; `validation/report.md` is untouched.** No template uses
+the new mesher yet; the GUI comes in Session B.
+
+- **Blocks** (`aeroflowsim/blocking/`): multi-block structured meshes of quadrilaterals (2D) and hexahedra (3D) in the
+  style of ICEM CFD Hexa: split, delete, merge vertices (wedge blocks give prisms), O-grid (full, or passing through
+  chosen faces: half and quarter O-grids), linked parallel edges, cell counts per edge class. Every edit is one step
+  of a history saved with the geometry (history.json format 3, written only when a blocking exists: older projects
+  are saved exactly as before) and replayed, with ids that stay the same when earlier steps change.
+- **Association:** block faces are tied to surfaces (analytic or CAD faces from the 3D workspace, including STEP);
+  edges and corners follow automatically; one call ties every outer face to the nearest surface and reports the
+  rest. Boundary nodes lie on the CAD to better than 1e-9 x the body size.
+- **Spacing laws:** uniform, geometric (one or both ends, or a ratio), bi-geometric, tanh (one or both ends), table;
+  first and last cell exact.
+- **Mesher:** transfinite interpolation with arc-length blending, optional elliptic (Winslow) smoothing; the result is
+  the usual face-based mesh, so the solver, export and Results work on it unchanged.
+- **Quality:** new measures determinant (3 x 3 x 3) and warpage for quadrilaterals, hexahedra and prisms; a folded cell
+  (determinant <= 0) now stops a run with a message saying where it is. Mesh checks of quad and hex meshes therefore
+  list one more line (Determinant).
+- **2D O-grid and C-grid as blocks:** the same nodes as before to 2e-14 m (the 2D templates still use the old code).
+- **Mach 3 sphere on a blocked O-grid** (a study, `tools/blocked_sphere_study.py`; not a validation case): the stand-off
+  ruler reads 3 to 8 % high on these meshes when tested on a known shock; the numbers are read calibrated (theory
+  manual 13o.7).
+
 ## Unreleased - 3D Results workspace (November 2026)
 
 Nothing is released or announced. **No solver code changed; `validation/report.md` is untouched.**
