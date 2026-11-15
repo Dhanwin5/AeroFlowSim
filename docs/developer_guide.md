@@ -281,11 +281,11 @@ project afterwards), `cases/external_3d/test_case.py`; validation `validation/ge
   `symmetry_planes`. Test meshes without Gmsh: `simple_meshes.box_mesh_3d` (hexahedra, prisms, Kuhn tetrahedra,
   hex-prism, pyramids), `extrude_2d` (one layer, the 2D-consistency check), `revolve_axisymmetric` (3D twin of a 2D
   axisymmetric mesh).
-- `post/view3d.py` (no Qt / VTK) makes every 3D picture as a triangle `Surface` (points, triangles, values): slices and
-  iso-surfaces by marching tetrahedra on the straddling cells only, wall surfaces, probes, streamlines.
-- `gui/results3d.py` (`Results3DPanel`) draws those surfaces with PyVista; `steps/results.py` shows it instead of the 2D
-  workspace when the mesh is 3D (`_refresh_3d`). The Run step needs no 3D code (residual names from
-  `info["equations"]`).
+- `post/view3d.py` (no Qt / VTK) makes the triangles of every 3D picture: slices and iso-surfaces by marching
+  tetrahedra on the straddling cells only, clips, the mesh edges on a cut.
+- 3D results are shown by the SAME Results workspace as 2D results (section "One Results workspace for 2D and 3D"
+  below; 3D Results workspace stage). The separate panel `gui/results3d.py` is no longer used by the page. The Run
+  step needs no 3D code (residual names from `info["equations"]`).
 - Autosave: `setup.solve` writes `results/autosave/run.npz` when `extras["autosave"]` is set (Project.run_extras does
   it for 3D meshes); `Project.continuation` prefers it when newer. Memory: `compute.run_memory_estimate`,
   `compute.free_memory_bytes`, check `checks.run_memory` (3D only).
@@ -363,11 +363,51 @@ All post-processing logic lives in `aeroflowsim/post/` and imports neither Qt no
 | `fields.py` | derived fields (`_DERIVED` table + `_compute`), custom formulas (ast whitelist, unit algebra), node values |
 | `sampling.py` | point location, linear reconstruction, line cutting (one piece per cell), interpolation onto another mesh |
 | `surfaces.py` | `Surface` (stored definition) -> `SurfaceData` (segments on the current mesh) |
+| `surfaces3d.py` | 3D: `Surface` -> `SurfaceData3D` (triangles), seed points, the cut of a surface by a plane |
+| `view3d.py` | 3D: marching tetrahedra, clipping, mesh edges of a cut (`EdgeSurface`) |
+| `streamlines.py` | 3D: streamlines by RK4 through the face-based mesh |
 | `integrals.py` | surface / volume operations, flux balance, forces and moments |
 | `definitions.py` | report definitions, `MonitorEvaluator` (during the run), `ReportFileWriter` (CSV) |
 | `xy.py`, `pictures.py` | matplotlib figures (paper style) |
 | `snapshots.py`, `compare.py`, `export.py`, `report.py` | snapshots, differences, files, HTML / PDF report |
 | `animation.py` | flow animation: `FrameRecorder` (used by the solver), `Animation`, `results/animation.npz`, `Playback` (play / step / loop logic), GIF / MP4 export |
+
+### One Results workspace for 2D and 3D (3D Results workspace stage)
+
+There is one page (`gui/steps/results.py`), one set of panels (`gui/post_panels.py`), one view class
+(`gui/flow_view.py`) and one `Scene` (`gui/results_logic.py`). The dimension is decided in four places only:
+
+| Layer | 2D | 3D | Where the switch is |
+|---|---|---|---|
+| surface on a mesh | `SurfaceData` (segments) | `surfaces3d.SurfaceData3D` (triangles with cell, normal, area) | `surfaces.evaluate_surface` (`sol.mesh.dim`) |
+| numbers | 2-point Gauss on segments, `cut_line`, `locate` | one-point rule on triangles, `cut_line_3d`, `locate_3d`, `streamlines.trace` | `integrals.surface_integral`, `sampling.locate / cut_line / values_at`, `xy.curves` |
+| what a picture is | `SceneData`: the whole mesh | `SceneData3D`: a list of `Part`s (boundaries + visible planes / iso-surfaces / clips), outline, markers, arrows, streamlines, mirror planes | `results_logic.prepare` -> `prepare_3d` |
+| drawing and mouse | `FlowView.draw` (flat camera, world x-y under the cursor) | `FlowView._draw_3d` (trackball, `pick_point` = the point on the surface under the cursor, signal `picked3d(what, payload)`) | `FlowView.three_d` |
+
+Rules that keep it one workspace:
+
+* A panel never has a 3D twin. It shows or hides rows (`QFormLayout.setRowVisible`) in its `fill()` from
+  `_Base.three_d`: Display (boundaries shown, opacity, cloud radius; no revolved view), Surfaces (3D types, third
+  coordinate, normal, "Plane by one click"), Reports (z-momentum, sphere region, 3D forces), XY plot (cut plane).
+* A 3D-only Scene key (`patches`, `opacity`, `stream_radius`) lives in the same dataclass and is ignored in 2D, so
+  saved scenes of both kinds use one format. `patches = None` means "the walls" and follows a re-mesh.
+* A surface is stored as GEOMETRY (`Surface.to_dict`), never as cells: it is evaluated again on every solution
+  (cache per `Solution`), so a new run and a new mesh need no extra code.
+* A point of a 3D surface is a blend of two mesh nodes (`view3d.EdgeSurface`), so recolouring by another field or
+  another animation frame costs one array operation. `Solution.with_fields` (frames, differences) shares everything
+  that depends only on the mesh; never build per-frame geometry.
+* A click in a 3D view is a point ON a drawn surface (`FlowView.pick_point`, `vtkCellPicker` over `part_actors`); the
+  page turns it into a probe, point, line, plane or seed in `ResultsPage._picked3d`. Hover uses the same pick, after
+  the mouse has rested 150 ms (a pick per mouse move would slow rotating a large model).
+* 3D animations are saved from the live view (`AnimationPanel.view_images`); `post.animation.export_animation`
+  (command line, no VTK) draws the plane through the middle of the walls.
+
+Adding a 3D surface type: a constructor and `to_dict` keys in `surfaces.Surface`, a branch in
+`surfaces3d.evaluate_surface_3d` returning a `SurfaceData3D`, a label in `TYPE_LABELS_3D`, the rows in
+`SurfaceDialog._shape`. Reports, XY plots, seeds and the view then work without further code.
+
+Tests: `tests/test_post3d.py` (numbers on box meshes of every cell type), `tests/gui/test_post3d_gui.py` (one test
+per row of the audit's section 2, plus reopen / run again / re-mesh).
 
 GUI side: `gui/results_logic.py` (Scene and the arrays to draw, no Qt), `gui/flow_view.py` (VTK drawing, linked
 views), `gui/post_panels.py` (the six panels), `gui/steps/results.py` (the page that owns the Solution).

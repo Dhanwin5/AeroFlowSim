@@ -93,6 +93,8 @@ on changed), grey not started, red failed. A running job shows its progress and 
 
 ## Post-processing: the Results step for 2D flows
 
+(3D results use the same workspace; what differs is in *The Results step in 3D* further down.)
+
 On the left are seven panels (tabs on the left edge); on the right one, two or four views of the flow (their cameras
 are linked: pan or zoom one and the others follow), and under them the plots and the key numbers.
 
@@ -280,20 +282,102 @@ second-order runs oscillate near strong shocks; see the theory manual, section 1
 - **Internal flows** hide the free-stream inputs (Mach, p, T, angles): a nozzle uses the inlet and outlet conditions
   of the boundary table instead.
 
-**The Results step in 3D** shows the walls coloured by a field, and on the right: *Display* = Walls, Slice plane (normal
-x, y or z, moved with the slider), Iso-surface (type the level; empty = the middle of the range) or Streamlines (12
-seeds across the inflow); *Show walls*; right-click a point to probe the cell there. *Save .vtu* (ParaView: every field,
-velocity vector, node values) and *Save CSV* (x, y, z and the fields per cell). The automatic report shows slices of
-Mach number and pressure. Command line: `run`, `report` and `export` work for 3D projects as for 2D.
+### The Results step in 3D
 
-Tabs beside the 3D view (full 3D release stage):
+A 3D result opens in **the same Results workspace as a 2D one** (section *Post-processing: the Results step for 2D
+flows* above): the same tabs on the left (Display, Surfaces, Reports, XY plot, Snapshots, Fields, Animation), one, two
+or four linked views, the plots and key numbers under the view and the result card on top. Everything said there
+holds; this section lists only what is different because the flow has a third dimension.
 
-- **Patches**: which boundaries are drawn (the walls by default; tick the symmetry planes or the far field to see them).
-- **XY plot**: a field along the cut of the ticked patches by a plane, e.g. *Cp* along a wing section: choose the plane
-  normal (x, y or z), its position [m] and the axis to plot against; *Save CSV*.
-- **Reports**: the project's report definitions (force, surface, volume) evaluated on the 3D result (a Cd report gives
-  exactly the solver's Cd), and the flux balance, per zone and per interface when the mesh has zones.
-- **Snapshots**: save the current result under a name and compare its key numbers with the current one.
+**What you see.** In 2D the whole mesh is coloured. In 3D the cells are inside the volume, so a picture is made of
+*surfaces* coloured by the field: the **boundaries** you tick (the walls at first) and every **plane**,
+**iso-surface** and **clip** you make in the Surfaces tab. A new result shows the walls, coloured by Mach number,
+seen from an isometric direction and zoomed on the body (the far field of an external flow is many body lengths
+away: *Fit* shows everything, *Zoom to body* comes back).
+
+**Mouse.** Drag = rotate, Shift + drag or middle button = pan, wheel = zoom. Right-click: *Look along* +x, -x, +y,
+-y, +z, -z, *Isometric view*, *Zoom to fit*, *Zoom to body*, *Save picture*. With two or four views, all turn
+together (one camera).
+
+**Display tab, the 3D rows**
+
+| Setting | What it does |
+|---|---|
+| Boundaries shown | tick the boundaries to draw and colour (walls by default; tick a symmetry plane, the inlet, ...) |
+| Their opacity | 1 = solid; lower it to see a plane or an iso-surface inside or behind the boundaries |
+| Outline of the boundaries | the rims of all boundaries as lines in their type colours, so you see the domain |
+| Mesh edges | on a boundary: its faces; on a plane or iso-surface: the outlines of the cells it cuts |
+| Range: Automatic | the range of the field over what is drawn (as ParaView); *Whole domain* takes every cell |
+| Mirror about the symmetry planes | a half or quarter domain is shown whole (reflected about each flat symmetry plane) |
+| Vectors | arrows on the drawn surfaces, evenly thinned, at the cells behind the surfaces |
+| Streamlines | see below |
+
+Colour map, bands, contour lines with labels, log scale, number format, colour-bar position, saved scenes (with the
+camera), the picture export (1 to 8 x resolution, transparent, paper style) and the histogram work as in 2D. The
+revolved view is not offered: the result is 3D already.
+
+**Surfaces tab.** *New...* offers the 3D types; lengths in your length unit:
+
+| Type | You give | Used for |
+|---|---|---|
+| Plane | a point and a normal (along x, y, z, or three typed numbers) | a cut through the flow; mass flow and averages through it; the cut of an XY plot |
+| Iso-surface | a field and a value (SI) | e.g. the sonic surface M = 1, a shock as a pressure level |
+| Clip | a point and a normal | cuts the domain open: the boundaries on the normal's side stay, the cut is closed by a lid |
+| Line, Rake | two points (x, y, z) | XY plots through the volume (exact per cell), streamline seeds |
+| Point | one point | a pinned probe, a streamline seed |
+| Boundary | one or more boundaries | always available without making them |
+
+By clicking: *Point by one click*, *Line by two clicks* and *Plane by one click* (choose the normal next to the
+button: along x, y, z or facing the view), then click **on a drawn surface**: the point under the cursor on that
+surface is taken. Right-click on a surface offers the same (*Pin a probe here*, *Start a line surface here*, *Plane
+through this point*, *Seed a streamline here*). Ticked planes, iso-surfaces and clips are drawn; lines and points are
+marked in magenta. Surfaces are stored in the project as geometry, not as cells: after a new run they show the new
+result, after a new mesh they are made again on the new mesh. A plane typed exactly on mesh nodes (z = 0 of a
+symmetric mesh) is complete.
+
+**Streamlines.** Tick *Streamlines* and choose where they start (*Seeds from surface*): a **line** or **rake**
+(*Number of seeds* points along it), a **plane**, iso-surface, clip or boundary (that many points spread evenly by
+area, e.g. over the inlet), or a **point** - alone, or as a **cloud**: type a *Cloud radius* and the seeds fill a
+ball round the point. A right-click > *Seed a streamline here* adds single seeds. Each line is followed upstream and
+downstream until it leaves through a boundary. Colour them by any field; *Arrow marks* show the direction.
+
+**Reports tab.** Surface integrals work on planes, iso-surfaces, clips and boundaries (area, averages, mass flow,
+fluxes; there is a third momentum, *z momentum*); on a boundary, mass flow and fluxes are the solver's own numbers.
+A line in 3D has a length and averages but no mass flow (use a plane). Volume regions are a box (x1, y1, z1, x2, y2,
+z2) or a sphere (x, y, z, radius). The flux balance lists mass, the three momenta and energy per boundary (and per
+zone and interface when the mesh has zones). Forces give Fx, Fy, Fz, drag, lift, side force and the three moments
+for the whole body (the symmetry factor is shown); a Cd report equals the solver's Cd.
+
+**XY plot tab.** Choose fields and surfaces as in 2D. *Cut by the plane*: choose one of your planes and the plot
+follows the curve where that plane cuts the chosen surfaces - **Cp round a wing section** is the wall cut by a
+plane at one span position, drawn in the order of the section (x axis: x, y, z or the distance s along the cut).
+Without a cut plane, a line plots exactly per cell and a surface with an area plots the values at its points as
+dots.
+
+**Fields tab.** Formulas may use `w` (velocity z) and `z`: `sqrt(u**2 + v**2 + w**2)`, `z * 1000`.
+
+**Hover and probe.** Rest the mouse on a drawn surface: the value of the shown field at that point appears. A click
+on a surface shows every field at that point in the Properties panel.
+
+**Animation tab.** 3D runs record frames as 2D runs do, and the playback works the same (fixed or per-frame range,
+speed, loop; the iteration is written in the view). A frame holds the **whole** flow field (20 MB per million
+cells), so any surface - also one you make after the run - can be played back; to keep the recording under 400 MB,
+a large mesh keeps fewer frames (one million cells: 20 instead of up to 100). The tab says how many. *Save GIF /
+MP4* saves the active view as you see it (surfaces, camera, settings), in the paper style. The command line
+(`export --animation`) has no 3D view: it saves the field on the plane through the middle of the walls.
+
+**Export.** *Save .vtu* (ParaView: every field, the velocity vector, node values) and *Export...* (CSV with x, y, z
+and u, v, w per cell or node, VTU, Tecplot). The automatic report shows slices of Mach number and pressure.
+
+**What happens when you ...**
+
+| You | Then |
+|---|---|
+| reopen the project | surfaces, scenes, report definitions, XY plots and custom fields are there; the result is shown as before |
+| stop a run | the Results step shows the stopped state; Run carries on, and the frames continue |
+| run again | the same surfaces and scenes show the new result; the frames are those of the new run |
+| change an input | the result is marked OUT OF DATE (amber banner); it is still shown, never as current |
+| re-mesh | the old result is not painted on the new mesh (a message says so); after the new run every surface is made again on the new mesh. A scene that names a boundary the new mesh no longer has says so in the Display tab |
 
 ### Several fluid zones
 

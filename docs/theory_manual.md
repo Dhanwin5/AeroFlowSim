@@ -1586,6 +1586,134 @@ Billig, `validation/euler3d_sphere/validate.py: billig`); with plain tetrahedra 
 References: Van Dyke & Gordon (1959) NASA TR R-1; Gnoffo (2009) AIAA 2009-599; Billig (1967); Celik et al. (2008);
 ASME V&V 20-2009; Roache (1998).
 
+## 13n. Post-processing in 3D: surfaces, integrals, lines and streamlines (3D Results workspace stage)
+
+No solver numerics changed in this stage. This section gives the equations behind the 3D Results workspace; every
+one is in `aeroflowsim/post/` (no Qt, no VTK) and is tested on a field with a known answer (`tests/test_post3d.py`).
+
+### 13n.1 A surface is a list of triangles, each in one cell
+
+A 2D surface is a list of straight segments; a 3D surface is a list of triangles (`surfaces3d.SurfaceData3D`):
+
+| Surface | How its triangles are made | Code |
+|---|---|---|
+| boundary | the faces of the named boundaries; a quadrilateral face = two triangles | `surfaces3d._boundary_data` |
+| plane | marching tetrahedra on the signed distance s = (x - x0) . n | `view3d.march` |
+| iso-surface | marching tetrahedra on s = f - f0 (f at the nodes) | `view3d.march` |
+| clip | the boundary triangles cut at s = 0, keeping s > 0, plus the plane as a lid | `view3d.clip_triangles` |
+
+**Marching tetrahedra.** Every cell is split into tetrahedra (hexahedron 6, prism 3, pyramid 2). Inside a
+tetrahedron s is linear, so on an edge between nodes a and b with s_a s_b < 0 the surface crosses at
+
+    t = s_a / (s_a - s_b),      x = x_a + t (x_b - x_a),      phi = phi_a + t (phi_b - phi_a).
+
+A point of a surface is therefore a fixed blend of two mesh nodes (`view3d.EdgeSurface`: node_a, node_b, t): the
+surface is cut once and any field is put on it by the same blend of that field's node values. Only the cells whose
+node values straddle zero are split, so the work follows the size of the surface, not of the volume.
+
+**A plane through mesh nodes.** If s is exactly zero at a node, the node is neither inside nor outside and the
+plane would get holes (a plane typed at z = 0 of a symmetric mesh gave no surface at all). Such nodes are counted as
+just inside (s = +1e-300); the cells on the other side then contribute their face in the plane, once. If no cell is
+on that side (the plane is the domain's own boundary), they are counted as just outside (`view3d.off_the_nodes`).
+
+**The cell of a triangle** is kept (`EdgeSurface.source`). From it follow, without further numerics: colouring by
+cell values, vectors on a surface, the integrals below, and the **mesh edges on a plane**: an edge between two
+triangles is drawn when they belong to different cells (`view3d.cell_edges`), which gives the outlines of the cut
+cells and leaves out the diagonals of the triangles a cell's cut is made of.
+
+**Normals.** Boundary: out of the domain. Plane: the given normal (flow along it counts positive). Iso-surface:
+along +grad f of the triangle's cell. The corner order of each triangle is turned to match.
+
+### 13n.2 Integrals on a triangle surface (`integrals._surface_integral_3d`)
+
+The value on triangle k is its cell's linear reconstruction at the triangle's centre x_k,
+
+    phi_k = phi_c + grad(phi)_c . (x_k - x_c),
+
+and an integral is the one-point rule  int phi dA ~ sum_k phi_k A_k,  exact for a linear field on flat triangles (the
+3D counterpart of the two-point Gauss rule on a 2D segment). With V the velocity and n the unit normal:
+
+    area              A = sum A_k
+    area-weighted     sum phi_k A_k / A
+    mass flow         sum rho_k (V_k . n_k) A_k
+    mass-weighted     sum phi_k rho_k |V_k . n_k| A_k / sum rho_k |V_k . n_k| A_k
+    momentum flux i   sum (rho u_i (V . n) + p n_i)_k A_k        (i = x, y, z)
+    energy flux       sum (rho (V . n) h0)_k A_k
+
+On a boundary the value is the boundary condition's face state, and mass flow and fluxes are the solver's own
+boundary fluxes (stored with the run), so a report equals the solver's number to round-off. The triangle areas of a
+quadrilateral boundary face are scaled to add up to the solver's face area. Checked: a plane across uniform flow
+gives rho u A to 12 digits on every cell type, also tilted and through mesh nodes.
+
+**Flux balance in 3D** has five rows of the flux vector: mass, three momenta, energy (the energy is the last one;
+before this stage the 3D table showed the z-momentum under "Energy").
+
+### 13n.3 The cell that contains a point; a line cut cell by cell (`sampling.py`)
+
+A cell is a convex polyhedron; x is inside when it lies behind every face plane,
+
+    (x - x_f) . n_out <= 0    for all faces f of the cell,
+
+with the outward normals and face centres the finite-volume geometry already holds (`FVGeometry.slot_normal`,
+`slot_offset`). `locate_3d` tests the cells with the nearest centres (k-d tree), then **walks**: from a cell, step
+through the face the point lies farthest beyond, into the neighbour, until the test passes (`walk`); leaving
+through a boundary face means "outside". This also finds the cell in thin prism layers, where the nearest centre is
+often a neighbour's.
+
+**Line.** x(t) = p0 + t d, 0 <= t <= 1. The boundary faces it crosses (ray-triangle test of Moeller & Trumbore 1997)
+split it into stretches inside and outside the fluid; a line through a body leaves at one wall and re-enters at
+another. Each stretch inside is walked from its middle: in a cell the line leaves through the nearest face plane
+ahead,
+
+    t_exit = min over faces with n . d > 0 of  ((x_f - p0) . n) / (n . d),
+
+into the cell behind that face (`_ray_walk`). The result is one piece per cell, as in 2D: values along the line are
+each cell's own linear reconstruction, the jump between cells is shown, and an integral uses two Gauss points per
+piece. The cost is one step per cell crossed, whatever the mesh size.
+
+### 13n.4 Streamlines on the face-based mesh (`streamlines.py`)
+
+dx/ds = V(x), with V(x) = V_c + grad(V)_c . (x - x_c) in the cell c that contains x (least-squares gradients). A
+velocity that is linear in space (uniform flow, solid-body rotation V = omega x r) is reproduced exactly; the only
+error is the integration, classical fourth-order Runge-Kutta with the step
+
+    dt = 0.5 h_c / |V|        (half a cell per step, h_c = cell volume^(1/3)).
+
+After every sub-step the point is followed into its new cell with the walk of 13n.3. A line ends where it leaves
+through a boundary face (the last step is halved eight times, so the line ends on the boundary to 1/256 of a step),
+where the speed is zero, or after 2,000 steps; it is traced upstream and downstream of its seed. All lines advance
+together (one array operation per sub-step).
+
+Verification (rule 13, a known field first):
+
+| Field | Expected | Measured |
+|---|---|---|
+| uniform flow, 5 cell types, warped | straight lines ending on the walls | off the line by 4e-16; ends within 1 % of the box size of a wall |
+| solid-body rotation, omega dt = 0.17 | radius changes by (omega dt)^6 / 144 = 1.5e-7 per step | 9.5e-5 after 600 steps (16 turns): 1.6e-7 per step |
+
+Seeds (`surfaces3d.seed_points`): n points along a line; n triangle centres at equal steps of the running area of a
+plane, iso-surface or boundary (evenly spread, no random numbers, so a picture is reproducible); or a ball round a
+point filled by a Fibonacci spiral on shells of equal volume (r_i = R (i / n)^(1/3)).
+
+### 13n.5 A surface cut by a plane (`surfaces3d.cut_by_plane`, `xy._chains`)
+
+For "Cp round a wing section" the wall (triangles) is cut by a plane. A triangle with corners on both sides is
+crossed on exactly two of its edges; the two crossing points (linear along the edge, exact for the linear values on
+a triangle) are joined by a segment. Points on a shared edge get one number, so the segments form connected curves;
+they are put in order by walking from neighbour to neighbour, and the plot follows the section itself (upper and
+lower surface are not mixed, as they would be by sorting along x).
+
+### 13n.6 Frames of a 3D run (`animation.py`)
+
+A frame is the primitive state (rho, u, v, w, p) of every cell as 32-bit numbers: 20 bytes per cell (measured: 4.77
+MB for 238,629 cells; 59 frames 282 MB in memory, 238 MB on disk). The recorder keeps at most 400 MB, so the number
+of frames is min(100, 400 MB / (20 bytes x cells)): 100 up to 200,000 cells, 20 for a million. Whole-field frames
+were kept (instead of recording on surfaces only, as Fluent's solution animation does) because a surface made after
+the run can then be played back too, and every derived field stays available; the price is fewer frames on very
+large meshes. For playback, everything that depends only on the mesh (geometry, boundary-value operator, node
+matrices, the cut surfaces) is shared between frames (`Solution.with_fields`): measured on the same wing, a frame
+took 3 to 4 s and 1.5 GB each before, 0.02 s after.
+
 ## 14. New shapes, nozzle contours and intakes (Shapes, grids and mesh import stage, part 1)
 
 Code: `aeroflowsim/shapes/` (one `.toml` + `.py` per shape), `aeroflowsim/nozzle_contours.py`,
@@ -1873,3 +2001,5 @@ SDK, version pinned in the `ai` extra).
 - Thürrner, G. & Wüthrich, C. A. (1998). Computing vertex normals from polygonal facets. Journal of Graphics Tools 3(1), 43-46 (angle-weighted node normals of the prism layers, section 13f).
 - ANSYS Fluent Meshing User's Guide, mesh quality: equivolume skewness of tetrahedra (section 13g).
 - Geuzaine, C. & Remacle, J.-F. (2009). Gmsh: a 3-D finite element mesh generator with built-in pre- and post-processing facilities. Int. J. Numer. Meth. Engng 79, 1309-1331 (surface and Delaunay volume meshes, sections 13e-13f).
+- Moeller, T., Trumbore, B. (1997). Fast, minimum storage ray / triangle intersection. Journal of Graphics Tools 2(1), 21-28. (section 13n.3: where a line crosses a boundary face)
+- Doi, A., Koide, A. (1991). An efficient method of triangulating equi-valued surfaces by using tetrahedral cells. IEICE Transactions E74(1), 214-224. (section 13n.1: marching tetrahedra)

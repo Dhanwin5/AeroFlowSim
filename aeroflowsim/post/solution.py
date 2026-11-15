@@ -24,6 +24,7 @@ import numpy as np
 
 PRIMITIVES = ("rho", "u", "v", "p")
 PRIMITIVES_3D = ("rho", "u", "v", "w", "p")      # 3D meshes
+SHARED_CACHE = ("_node_operator", "_tree", "_gradient_operator", "_polygons", "_outlines")   # see Solution.with_fields
 
 
 @dataclass
@@ -91,8 +92,20 @@ class Solution:
     def with_fields(self, fields, name=None):
         """A copy with other cell fields on the same mesh (e.g. a snapshot)."""
         series = {k: v for k, v in self.series.items() if k not in ("boundary_flux", "limiter_frozen")}
-        return Solution(self.mesh, fields, self.gas, self.conditions, self.params, self.info, self.key_numbers,
-                        series, self.custom_fields, name or self.name, self.units, self.labels)
+        out = Solution(self.mesh, fields, self.gas, self.conditions, self.params, self.info, self.key_numbers,
+                       series, self.custom_fields, name or self.name, self.units, self.labels)
+        # Everything that depends only on the MESH and the boundary conditions is shared, not built again: the
+        # geometry, the solver object behind the boundary values, the node-value matrices, the search tree and the
+        # surfaces that are pure geometry. Measured on a 239,000-cell wing (3D Results workspace stage): a frame of
+        # an animation took 3 to 4 s and 1.5 GB more memory each without this; with it only the colours are new.
+        out.__dict__["geom"] = self.geom
+        out.__dict__["_solver"] = self._solver
+        for key in SHARED_CACHE:
+            if key in self._cache:
+                out._cache[key] = self._cache[key]
+        out._cache["surfaces"] = {k: v for k, v in self._cache.get("surfaces", {}).items()
+                                  if getattr(v.surface, "type", "") != "iso"}      # an iso-surface follows its field
+        return out
 
     # ---- shared numbers ---------------------------------------------------------------------------
 

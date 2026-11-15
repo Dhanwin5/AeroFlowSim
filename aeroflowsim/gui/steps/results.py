@@ -512,6 +512,9 @@ class ResultsPage(QWidget):
                     overlays.append(evaluate_surface(sol, s))
                 except ValueError:
                     pass
+        if three_d and self.showing_frame() and sol.name.startswith("frame "):
+            from aeroflowsim.post.animation import frame_label
+            data.title += "     " + frame_label(self.animation(), self.animation_panel.bar.index)
         view.hover = lambda *point, sol=sol, scene=scene: hover_text(sol, scene, point, self.window.units)
         first = not getattr(view, "_drawn_once", False)
         view.draw(sol, scene, data, overlays, keep_camera=keep_camera and not first)

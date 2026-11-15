@@ -69,11 +69,13 @@ class Animation:
 class FrameRecorder:
     """Collects frames during a run (see the module text). Used by EulerSolver.solve()."""
 
-    def __init__(self, every=0, n_cells=1, previous=None, steady=True, mesh_signature=None):
+    def __init__(self, every=0, n_cells=1, previous=None, steady=True, mesh_signature=None, n_vars=4):
         self.auto = int(every) <= 0
         self.every = 1 if self.auto else int(every)
         self.cap = MAX_AUTO_FRAMES if self.auto else MAX_FRAMES
-        self.cap = max(4, min(self.cap, int(MAX_BYTES / (16.0 * max(n_cells, 1)))))
+        # one frame = n_vars float32 numbers per cell (4 in 2D, 5 in 3D): 20 MB for a million 3D cells
+        self.frame_bytes = 4.0 * n_vars * max(n_cells, 1)
+        self.cap = max(4, min(self.cap, int(MAX_BYTES / self.frame_bytes)))
         self.steady, self.signature = steady, mesh_signature
         self.its, self.times, self.frames = [], [], []
         if previous is not None and previous.n:           # a continued run appends to the earlier frames
@@ -135,7 +137,17 @@ def recorder_for(settings, mesh, previous=None, steady=True):
     signature = mesh_signature(mesh)
     if previous is not None and previous.mesh_signature not in (None, signature):
         previous = None
-    return FrameRecorder(int(s.get("every") or 0), mesh.n_cells, previous, steady, signature)
+    return FrameRecorder(int(s.get("every") or 0), mesh.n_cells, previous, steady, signature,
+                         n_vars=5 if mesh.dim == 3 else 4)
+
+
+def frame_budget(n_cells, n_vars=4) -> dict:
+    """What the recorder keeps of a run on a mesh of this size: {"frame_bytes", "max_frames", "max_bytes"} in the
+    automatic mode. Large 3D meshes keep fewer frames so the recording never exceeds MAX_BYTES (the Animation tab
+    says so)."""
+    frame = 4.0 * n_vars * max(int(n_cells), 1)
+    frames = max(4, min(MAX_AUTO_FRAMES, int(MAX_BYTES / frame)))
+    return {"frame_bytes": frame, "max_frames": frames, "max_bytes": frames * frame}
 
 
 # ---- files --------------------------------------------------------------------------------------------
@@ -331,6 +343,29 @@ def _frames_2d(sol, animation, name, cmap, mirror, range_mode, unit_convert, siz
             progress(i + 1, animation.n)
 
 
+def _frames_3d(sol, animation, name, cmap, range_mode, unit_convert, size, progress):
+    """Yield one RGB image per frame of a 3D animation: the field on the plane through the middle of the walls
+    (pictures.slice_picture, matplotlib only: the command line and scripts need no VTK). The GUI saves what its 3D
+    view shows instead (any surfaces, any camera)."""
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+
+    from aeroflowsim.post.fields import field_info, field_values
+    from aeroflowsim.post.pictures import slice_picture
+    vmin = vmax = None
+    if range_mode == RANGE_ALL:
+        unit = field_info(sol, name).unit
+        convert = (lambda s: unit_convert(field_values(s, name), unit)[0]) if unit_convert is not None else None
+        vmin, vmax = field_range(sol, animation, name, convert)
+    for i in range(animation.n):
+        fig = slice_picture(frame_solution(sol, animation, i), name, cmap=cmap, unit_convert=unit_convert, size=size,
+                            vmin=vmin, vmax=vmax, title=frame_label(animation, i))
+        canvas = FigureCanvasAgg(fig)
+        canvas.draw()
+        yield np.asarray(canvas.buffer_rgba())[:, :, :3].copy()
+        if progress is not None:
+            progress(i + 1, animation.n)
+
+
 def _frames_1d(animation, name, label, unit, range_mode, size, progress):
     """Yield one RGB image per frame of a 1D animation: the field against x."""
     from matplotlib.backends.backend_agg import FigureCanvasAgg
@@ -406,6 +441,8 @@ def export_animation(path, animation, sol=None, name="M", cmap="turbo", mirror=F
         if name not in animation.fields:
             raise ValueError(f"No field '{name}' in the frames; choose one of {', '.join(animation.fields)}.")
         images = _frames_1d(animation, name, label or name, unit, range_mode, size, progress)
+    elif sol.mesh.dim == 3:
+        images = _frames_3d(sol, animation, name, cmap, range_mode, unit_convert, size, progress)
     else:
         images = _frames_2d(sol, animation, name, cmap, mirror, range_mode, unit_convert, size, progress)
     return write_frames(images, path, fps, loop)
@@ -413,5 +450,6 @@ def export_animation(path, animation, sol=None, name="M", cmap="turbo", mirror=F
 
 __all__ = ["Animation", "FrameRecorder", "Playback", "recorder_for", "save_animation", "load_animation",
            "clear_animation", "from_snapshots", "project_animation", "frame_label", "frame_solution", "field_range",
-           "export_animation", "write_frames", "mp4_available", "ANIMATION_FILE", "RANGE_ALL", "RANGE_FRAME",
+           "export_animation", "write_frames", "mp4_available", "frame_budget", "ANIMATION_FILE", "RANGE_ALL",
+           "RANGE_FRAME",
            "DEFAULT_SETTINGS"]

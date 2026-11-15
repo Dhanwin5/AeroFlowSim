@@ -1,5 +1,37 @@
 # Changelog
 
+## Unreleased - 3D Results workspace (November 2026)
+
+Nothing is released or announced. **No solver code changed; `validation/report.md` is untouched.**
+
+- **One Results workspace for 2D and 3D.** A 3D result now opens in the same workspace as a 2D one: the seven tabs
+  on the left (Display, Surfaces, Reports, XY plot, Snapshots, Fields, Animation), one, two or four linked views,
+  saved scenes, the plots and key numbers under the view, the result card. The separate, smaller 3D panel is no
+  longer used.
+- **Surfaces in 3D:** named planes, iso-surfaces, clips, lines, rakes and points, made by typing or by clicking on a
+  drawn surface, stored in the project as geometry (they survive a new run and a new mesh) and reused by Reports and
+  XY plots. A plane typed exactly through mesh nodes (z = 0 of a symmetric mesh) is now complete; before, it was
+  empty.
+- **Display in 3D:** boundaries to show and their opacity, colour map, automatic / typed / whole-domain range, bands,
+  contour lines with labels, log scale, number format, colour-bar position, mesh edges (on a plane: the outlines of
+  the cut cells), outline of the domain, vectors on surfaces, mirror about the symmetry planes, standard views.
+- **Streamlines in 3D:** a new tracer through the face-based mesh (4th-order Runge-Kutta, cell by cell, no VTK),
+  seeded from a line, a plane or boundary, a point or a cloud of points. Checked on uniform flow (straight to
+  round-off) and on a solid-body rotation (the radius drift equals the Runge-Kutta prediction).
+- **Reports and XY plots in 3D:** area, averages, mass flow and fluxes on planes and iso-surfaces (exact for uniform
+  flow); box and sphere regions; forces with side force and three moments; a wall cut by a plane gives the section
+  in the order of the curve (Cp round a wing section).
+- **Fields, hover, histogram:** custom formulas with `w` and `z`; the value under the cursor on a surface; histogram.
+- **Animation of 3D runs:** playback in the 3D view, GIF / MP4 of the view as shown. A frame is the whole field (20
+  bytes per cell); the recording stays under 400 MB, so a mesh of a million cells keeps 20 frames instead of up to
+  100 (the tab says so). Playing a frame on a 239,000-cell wing took 3 to 4 s and now takes 0.02 s.
+- **Fixed:** the 3D flux balance showed the z-momentum under "Energy"; the shock indicator (`mach_normal`) ignored
+  the z velocity; 3D results recomputed their boundary fluxes instead of using the solver's stored ones; the
+  recorder counted four variables per cell in 3D instead of five; node values of the coordinate fields at boundary
+  nodes.
+- **Planned next:** 3D geometry sketching and 3D mesh import
+  (`docs/roadmap/3d_geometry_sketching_and_mesh_import.md`).
+
 ## Unreleased - The Mach 3 sphere: cause found (November 2026)
 
 Nothing is released or announced. **No solver code changed; every 2D number in `validation/report.md` is identical.**

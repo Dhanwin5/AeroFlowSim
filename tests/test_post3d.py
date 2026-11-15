@@ -116,6 +116,15 @@ def test_a_plane_exactly_through_mesh_nodes_is_whole(kind):
         assert surface_integral(sol, plane, "mass_flow")[0] == pytest.approx(RHO * VEL[0], rel=1e-12)
 
 
+def test_a_plane_through_nodes_that_are_only_nearly_on_it_is_whole():
+    sol = solution("tetrahedra", n=4)                        # a mesher stores z = 0 as 1e-17 or -1e-15
+    on_wall = sol.mesh.nodes[:, 2] == 0.0
+    sol.mesh.nodes[on_wall, 2] = np.random.default_rng(3).uniform(-2e-15, 2e-15, on_wall.sum())
+    for z in (0.0, 0.5 + 3e-16):
+        plane = evaluate_surface(sol, Surface.plane((0.3, 0.3, z), (0, 0, 1), f"z = {z}"))
+        assert plane.areas.sum() == pytest.approx(1.0, rel=1e-9), z
+
+
 def test_every_triangle_of_a_plane_lies_in_its_cell_and_the_points_are_shared():
     sol = solution("tetrahedra", warp=0.03)
     d = evaluate_surface(sol, Surface.plane((0.41, 0.5, 0.5), (1, 0.2, 0.1)))
@@ -358,3 +367,25 @@ def test_streamlines_of_a_solid_body_rotation_are_circles(kind):
         step = 0.5 * sol.geom.cell_size.max() / radius[0]
         assert np.abs(radius / radius[0] - 1.0).max() < 400 * step ** 6 / 144.0 * 1.5
         assert np.abs(line.points[:, 2] - seed[2]).max() < 1e-12
+
+
+# ---- animation frames of a 3D run ----------------------------------------------------------------------------
+
+def test_the_frame_recorder_counts_five_variables_in_3d_and_stays_inside_its_memory_limit():
+    from aeroflowsim.post.animation import MAX_BYTES, FrameRecorder, frame_budget, frame_solution, recorder_for
+    big = FrameRecorder(n_cells=1_000_000, n_vars=5)
+    assert big.frame_bytes == 20e6 and big.cap == 20 and big.cap * big.frame_bytes <= MAX_BYTES
+    assert FrameRecorder(n_cells=1_000_000).cap == 25         # 2D: four variables
+    assert frame_budget(46_000, 5)["max_frames"] == 100 and frame_budget(1_000_000, 5)["max_frames"] == 20
+    sol = solution("tetrahedra", n=3)
+    rec = recorder_for({"record": True, "every": 0}, sol.mesh)
+    assert rec.frame_bytes == 4.0 * 5 * sol.mesh.n_cells
+    W = sol.W
+    for it in range(1, 301):                                  # a long run: thinned to at most 100 frames
+        if rec.due(it):
+            rec.add(it, 0.0, W * (1.0 + 1e-3 * it))
+    anim = rec.animation(301, 0.0, W)
+    assert 50 <= anim.n <= 101 and set(anim.fields) == {"rho", "u", "v", "w", "p"}
+    frame = frame_solution(sol, anim, 1)
+    assert frame.mesh is sol.mesh and frame.W.shape == (5, sol.mesh.n_cells)
+    assert field_values(frame, "speed") == pytest.approx(np.linalg.norm(VEL) * (1.0 + 1e-3 * anim.iterations[1]), rel=1e-6)

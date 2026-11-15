@@ -31,18 +31,25 @@ sphere).
 2D: one workspace with left-hand tabs Display / Surfaces / Reports / XY plot / Snapshots / Fields / Animation, 1-2-4
 linked views, plots under the view, key-result cards. 3D: a separate, smaller panel (`gui/results3d.py`).
 
-| 2D feature | 3D |
-|---|---|
-| Left-hand tab layout, same look as 2D | missing (5 tabs on the right: View, Patches, XY plot, Reports, Snapshots) |
-| Display: colour map, automatic / fixed range, bands, contour lines with labels, log scale, number format, colour-bar position, mesh edges, boundaries, vectors | missing (field, slice or iso, one "show walls" box) |
-| Streamlines | missing |
-| Surfaces: named planes, lines, points made by clicking; reused by reports and plots | missing (one slice at a time, not named or saved) |
-| Fields: custom formulas | missing |
-| Animation: play back the run, GIF / MP4 | missing (no player; whether 3D runs record frames, and their memory cost, is unchecked) |
-| 1 / 2 / 4 linked views, saved scenes | missing |
-| Plots under the view (wall pressure vs theory, residuals, monitors) | missing (key-numbers table only) |
-| Hover values, histogram | missing (right-click probe only) |
-| Reports, flux / zone balance, forces, snapshots, XY wall cut, key-result cards, export VTU / CSV | present |
+**Update 15 November 2026 (3D Results workspace stage):** every row is covered. A 3D result opens in the same
+workspace as a 2D one; the separate panel is no longer used. "Logic test" = `tests/test_post3d.py` (no window, fields
+with known answers); "GUI test" = `tests/gui/test_post3d_gui.py` (a quarter sphere at Mach 3 in a real window).
+
+| 2D feature | 3D on 10 Nov | 3D now | How verified |
+|---|---|---|---|
+| Left-hand tab layout, same look as 2D | missing (5 tabs on the right) | [x] the same page, the same seven tabs on the left | GUI test `test_a_3d_result_opens_in_the_same_workspace_as_2d`; screenshots light and dark |
+| Display: colour map, automatic / fixed range, bands, contour lines with labels, log scale, number format, colour-bar position, mesh edges, boundaries, vectors | missing | [x] all of them, plus boundaries shown, opacity, whole-domain range, symmetry mirror, standard views | GUI test `test_display_options_in_3d`; logic tests of mesh edges on a cut, mirror planes |
+| Streamlines | missing | [x] from a point, a rake, a plane or boundary (spread by area), a point cloud; coloured by a field | logic tests: uniform flow straight to 4e-16, rotation drift = the RK4 prediction; GUI test `test_streamlines_in_3d_...` |
+| Surfaces: named planes, lines, points made by clicking; reused by reports and plots | missing | [x] plane, iso-surface, clip, line, rake, point; by typing and by clicking; rename, hide, delete; stored in the project | logic tests (exact areas, mass flow, plane through nodes); GUI test `test_surfaces_by_typing_and_clicking_feed_reports_and_xy_plots` |
+| Fields: custom formulas | missing | [x] the same parser, with `w` and `z` | logic test `test_fields_of_a_3d_result`; GUI test `test_custom_fields_hover_histogram_and_probe_in_3d` |
+| Animation: play back the run, GIF / MP4 | missing; memory unchecked | [x] playback, fixed range, GIF / MP4 of the live view; memory measured (20 bytes per cell and frame, at most 400 MB) | logic test of the recorder; GUI test `test_animation_of_a_3d_run_plays_back_and_saves`; measurement on a 239,000-cell wing (ledger 5) |
+| 1 / 2 / 4 linked views, saved scenes | missing | [x] one shared camera; scenes with the camera, restored after reopening | GUI tests `test_linked_views_saved_scenes_snapshots_and_pictures_in_3d`, `test_reopen_run_again_and_remesh_...` |
+| Plots under the view (wall pressure vs theory, residuals, monitors) | missing (key numbers only) | [x] the 2D plot area: wall Cp, convergence history with monitors, XY plots, key numbers, result card | GUI test `test_a_3d_result_opens_in_the_same_workspace_as_2d` |
+| Hover values, histogram | missing (right-click probe only) | [x] value under the cursor on a surface, histogram, probe by click | GUI test `test_custom_fields_hover_histogram_and_probe_in_3d` |
+| Reports, flux / zone balance, forces, snapshots, XY wall cut, key-result cards, export VTU / CSV | present | [x] kept, now in the shared panels (flux balance corrected: it showed z-momentum as energy) | GUI tests; logic test `test_flux_balance_in_3d_has_three_momenta_and_energy_last` |
+
+Not at the level of the best commercial tools yet (gap register): opening a large 3D result builds a solver object
+(3 s and 1.6 GB for 239,000 cells); a very large mesh keeps fewer animation frames.
 
 ## 3. Geometry step
 

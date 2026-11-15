@@ -87,7 +87,8 @@ def mesh_picture(mesh, size=(7.0, 3.2)):
     return fig
 
 
-def slice_picture(sol, name, axis=2, cmap="turbo", unit_convert=None, size=(7.0, 3.6)):
+def slice_picture(sol, name, axis=2, cmap="turbo", unit_convert=None, size=(7.0, 3.6), vmin=None, vmax=None,
+                  title=None):
     """3D results: the field on a plane through the middle of the walls (axis 2: the x-y plane at the walls' middle z,
     or just inside a symmetry plane), drawn flat with matplotlib (report and command line; no VTK)."""
     from matplotlib.figure import Figure
@@ -116,11 +117,11 @@ def slice_picture(sol, name, axis=2, cmap="turbo", unit_convert=None, size=(7.0,
     ax = fig.add_subplot()
     if s.n_triangles:
         art = ax.tripcolor(Triangulation(s.points[:, a], s.points[:, b], s.triangles), s.values, cmap=cmap,
-                           shading="gouraud")
+                           shading="gouraud", vmin=vmin, vmax=vmax)
         fig.colorbar(art, ax=ax, label=f"{info.label} [{unit or '-'}]")
     names = "xyz"
     ax.set_xlabel(f"{names[a]} [m]")
     ax.set_ylabel(f"{names[b]} [m]")
     ax.set_aspect("equal")
-    ax.set_title(f"{info.label}: slice {names[axis]} = {level:.4g} m")
+    ax.set_title(f"{info.label}: slice {names[axis]} = {level:.4g} m" + (f"   {title}" if title else ""))
     return fig

@@ -263,7 +263,9 @@ def off_the_nodes(mesh, s_node) -> np.ndarray:
     nor outside would leave holes, or no surface at all. Counting such nodes as just inside gives the cells on the
     outer side their face in the plane: the whole plane, once. If the plane is the domain's own boundary on that
     side (no cells there), the nodes are counted as just outside instead."""
-    zero = s_node == 0.0
+    # "exactly" includes round-off: the nodes of a symmetry plane z = 0 are stored as z = 1e-17 or -1e-15, and a
+    # plane through them would otherwise come out as a few slivers (found on the quarter sphere, 15 Nov 2026)
+    zero = np.abs(s_node) <= 1e-9 * float(np.abs(s_node).max() if len(s_node) else 0.0)
     if not zero.any():
         return s_node
     tiny = 1e-300

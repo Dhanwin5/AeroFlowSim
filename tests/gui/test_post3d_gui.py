@@ -219,6 +219,13 @@ def test_surfaces_by_typing_and_clicking_feed_reports_and_xy_plots(window, monke
     panel, view = page.surfaces_panel, page.grid.views[0]
     needs_rendering(view)
     from aeroflowsim.gui.post_panels import SurfaceDialog
+    # a real click in the view lands on the surface under the cursor (only the wall is drawn so far)
+    on_wall = (-R * np.cos(0.6), R * np.sin(0.6) * np.cos(0.5), R * np.sin(0.6) * np.sin(0.5))
+    view.look_along((1, 0.3, 0.2), (0, 0, 1))                 # from upstream, towards the nose
+    view.zoom_to_body()
+    x, y = view.display_point3d(on_wall)[:2]
+    hit = view.pick_point(x, y)
+    assert hit is not None and np.linalg.norm(np.subtract(hit, on_wall)) < 0.2 * R
     # by typing: the dialog offers the 3D types, a third coordinate and a normal
     dialog = SurfaceDialog(panel, panel)
     assert [dialog.type.itemData(i) for i in range(dialog.type.count())] == [
@@ -269,11 +276,6 @@ def test_surfaces_by_typing_and_clicking_feed_reports_and_xy_plots(window, monke
     assert window.project.dirty
     markers = [m[0] for m in view.data.markers]
     assert markers == ["points", "line"]
-    # a real click in the view lands on the surface under the cursor
-    view.zoom_to_body()
-    x, y = view.display_point3d(on_wall)[:2]
-    hit = view.pick_point(x, y)
-    assert hit is not None and np.linalg.norm(np.subtract(hit, on_wall)) < 0.2 * R
     # hide, rename (the report definition follows), delete
     r = page.reports
     r.fill()
@@ -516,3 +518,42 @@ def test_reopen_run_again_and_remesh_keep_the_surfaces_working(qtbot, window, mo
     assert [p.kind for p in parts] == ["boundary", "plane", "iso"]
     assert np.allclose(parts[1].points[:, 0], -0.08)
     assert page.reports.evaluate_definitions()["mdot"][0] == pytest.approx(before, rel=0.05)
+
+
+# ---- Animation ------------------------------------------------------------------------------------------------
+
+def test_animation_of_a_3d_run_plays_back_and_saves(window, tmp_path):
+    page = _page(window)
+    view = page.grid.views[0]
+    needs_rendering(view)
+    anim = page.animation()
+    assert anim is not None and anim.n >= 10 and set(anim.fields) == {"rho", "u", "v", "w", "p"}
+    panel = page.animation_panel
+    page.post_tabs.setCurrentWidget(panel)
+    note = panel.note.text()
+    assert f"{anim.n} frames recorded" in note and "MB" in note and "frames are kept" in note
+    assert "every surface" in panel.note.toolTip()
+    bar = panel.bar
+    bar.seek(0)                                               # the start of the run: uniform Mach 3 everywhere
+    assert page.showing_frame() and "Iteration 0" in view.data.title
+    assert view.data.parts[0].cell == pytest.approx(3.0, rel=1e-5)
+    fixed = (view.data.vmin, view.data.vmax)
+    bar.seek(anim.n // 2)
+    assert (view.data.vmin, view.data.vmax) == fixed          # one colour range over all frames
+    assert view.data.parts[0].cell.min() < 2.0                # the flow has slowed down at the wall
+    _add(page, Surface.plane((0.0, 0.0, 0.0), (0, 0, 1), "made after the run"))
+    bar.seek(2)
+    assert [p.kind for p in view.data.parts] == ["boundary", "plane"]    # a surface made later plays back too
+    assert len(view.data.parts[1].triangles) > 100           # the whole symmetry plane (its nodes are z = 1e-17)
+    bar.seek(anim.n - 1)
+    assert not page.showing_frame() and "Iteration" not in view.data.title   # the last frame is the final result
+    images = panel.view_images()
+    assert len(images) == anim.n and images[0].ndim == 3 and images[0].shape[2] == 3
+    assert np.abs(images[0].astype(int) - images[anim.n // 2].astype(int)).max() > 30    # the picture changes
+    assert bar.index == anim.n - 1
+    from aeroflowsim.post.animation import export_animation, write_frames
+    gif = write_frames(images[::4], tmp_path / "view.gif", fps=5)
+    assert gif.stat().st_size > 5000
+    # without a window (command line, scripts): the plane through the middle of the walls
+    path = export_animation(tmp_path / "slice.gif", anim, page.solution(), "M", size=(4.0, 2.4))
+    assert path.stat().st_size > 5000

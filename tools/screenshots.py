@@ -7,6 +7,8 @@
     python tools/screenshots.py                          the N2 nozzle example (made and run if needed)
     python tools/screenshots.py --project "path/My.afsproj" --scale 1.5 --theme dark
     python tools/screenshots.py --template external_2d   a NACA 0012 C-domain-free quick external case
+    python tools/screenshots.py --template external_3d   a quarter sphere at Mach 3: the 3D Results workspace, with a
+                                                         plane, the sonic surface, streamlines and mesh edges
 
 Pictures go to docs/screenshots/<project>/<page>_<theme>_<scale>.png (or --out). The window is grabbed from the
 screen, so the VTK views (OpenGL) appear as they are drawn. Used to look at every page after a GUI change
@@ -23,7 +25,8 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 PAGES = ["geometry", "mesh", "setup", "run", "results"]
-RESULT_TABS = ["Display", "Surfaces", "Reports", "XY plot", "Snapshots", "Fields"]
+RESULT_TABS = ["Display", "Surfaces", "Reports", "XY plot", "Snapshots", "Fields", "Animation"]
+FOLDERS = {"nozzle_axi": "N2 nozzle.afsproj", "external_2d": "NACA 0012.afsproj", "external_3d": "Sphere 3D.afsproj"}
 
 
 def make_example(template, folder):
@@ -33,6 +36,10 @@ def make_example(template, folder):
         project = Project.open(folder)
     elif template == "nozzle_axi":
         project = Project.create("nozzle_axi", folder, {"mesh_preset": "Coarse"})
+    elif template == "external_3d":
+        project = Project.create("external_3d", folder, {"surface_size": 0.06, "farfield_size": 1.0, "upstream": 2.0,
+                                                         "downstream": 3.0, "lateral": 2.5, "half_domain": True,
+                                                         "quarter_domain": True, "mach": 3.0, "max_iter": 600})
     else:
         project = Project.create("external_2d", folder, {"shape": "NACA 4-digit airfoil", "mach": 0.8, "alpha": 1.25,
                                                          "surface_size": 0.01, "farfield_size": 2.0,
@@ -43,18 +50,37 @@ def make_example(template, folder):
     return project.folder
 
 
+def setup_3d(w):
+    """A 3D picture worth looking at: the symmetry plane z = 0 and the sonic surface next to the wall, mesh edges,
+    streamlines from a rake upstream, the quarter domain mirrored to a half body."""
+    from aeroflowsim.post.surfaces import Surface
+    w.go_to("results")
+    page = w.pages["results"]
+    if page.solution() is None or page.solution().mesh.dim != 3:
+        return
+    if not page.surfaces(project_only=True):
+        for s in (Surface.plane((0.0, 0.0, 0.0), (0, 0, 1), "z = 0"), Surface.iso("M", 1.0, "sonic surface"),
+                  Surface.rake((-0.12, 0.005, 0.02), (-0.12, 0.09, 0.02), 9, "rake")):
+            page.surfaces_panel.add(s)
+    d = page.display
+    d.edges.setChecked(True)
+    d.stream_seeds.setCurrentIndex(d.stream_seeds.findData("rake"))
+    d.streams.setChecked(True)
+    page.grid.views[0].look_along((0.45, -0.35, -0.82), (0, 1, 0))
+    page.grid.views[0].zoom_to_body()
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--project", default=None)
-    parser.add_argument("--template", default="nozzle_axi", choices=("nozzle_axi", "external_2d"))
+    parser.add_argument("--template", default="nozzle_axi", choices=tuple(FOLDERS))
     parser.add_argument("--scale", type=float, default=1.0, help="display scaling (1.0, 1.25, 1.5)")
     parser.add_argument("--theme", default="both", choices=("light", "dark", "both"))
     parser.add_argument("--out", default=None)
     parser.add_argument("--setup", default=None, help="python file with a function setup(window) run before grabbing")
     args = parser.parse_args(argv)
     os.environ["QT_SCALE_FACTOR"] = f"{args.scale:g}"
-    folder = Path(args.project) if args.project else ROOT / "docs" / "screenshots" / "_projects" / (
-        "N2 nozzle.afsproj" if args.template == "nozzle_axi" else "NACA 0012.afsproj")
+    folder = Path(args.project) if args.project else ROOT / "docs" / "screenshots" / "_projects" / FOLDERS[args.template]
     folder = make_example(args.template, folder) if not args.project else folder
 
     from PySide6.QtCore import QSettings
@@ -75,6 +101,8 @@ def main(argv=None):
         namespace = {}
         exec(Path(args.setup).read_text(encoding="utf-8"), namespace)      # developer tool: a local script
         namespace["setup"](w)
+    elif w.mesh is not None and getattr(w.mesh, "dim", 2) == 3:
+        setup_3d(w)
 
     def settle(ms=1500):
         from PySide6.QtCore import QEventLoop, QTimer

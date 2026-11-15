@@ -211,6 +211,15 @@ class AnimationPanel(QWidget):
         else:
             self.note.setText(f"{anim.n} frames recorded. Press Play to watch how the flow developed; the last frame is "
                               "the final result.")
+        mesh = self.page.window.mesh
+        if getattr(mesh, "dim", 0) == 3 and hasattr(mesh, "n_cells"):
+            from aeroflowsim.post.animation import frame_budget
+            b = frame_budget(mesh.n_cells, 5)
+            self.note.setText(self.note.text() + f" Each frame is the whole flow field ({b['frame_bytes'] / 1e6:.3g} MB "
+                              f"here): at most {b['max_frames']} frames are kept.")
+            self.note.setToolTip("A frame holds the whole flow field (20 bytes per cell), so every surface, also one "
+                                 "made after the run, can be played back. The recording never exceeds "
+                                 f"{b['max_bytes'] / 1e6:.0f} MB, so a very large mesh keeps fewer frames.")
 
     def _settings_changed(self, *_):
         if self._filling:
@@ -243,6 +252,11 @@ class AnimationPanel(QWidget):
         prefs = self.page.window.units
         QApplication.setOverrideCursor(Qt.WaitCursor)
         try:
+            if sol.mesh.dim == 3:            # 3D: the active view as it is shown (its surfaces, camera, settings)
+                from aeroflowsim.post.animation import write_frames
+                write_frames(self.view_images(), path, self.bar.playback.fps, self.bar.loop.isChecked())
+                self.page.window.log(f"Animation saved to {path}")
+                return
             export_animation(path, anim, sol, scene.field, cmap=scene.cmap, mirror=scene.mirror,
                              range_mode=self.bar.range_mode.currentText(), fps=self.bar.playback.fps,
                              loop=self.bar.loop.isChecked(),
@@ -253,3 +267,21 @@ class AnimationPanel(QWidget):
         finally:
             QApplication.restoreOverrideCursor()
         self.page.window.log(f"Animation saved to {path}")
+
+    def view_images(self):
+        """One picture (RGB array) of the active view per recorded frame, in the paper style: what a 3D animation is
+        saved from. The playback is left on the frame it was on."""
+        page = self.page
+        view = page.grid.views[page.display.view_index]
+        was_active, start = self.active, self.bar.index
+        self.active = True
+        images = []
+        try:
+            for i in range(self.bar.animation.n):
+                self.bar.seek(i)
+                images.append(view.image(paper=True))
+        finally:
+            self.bar.seek(start)
+            self.active = was_active
+            page.draw_all(keep_camera=True)
+        return images

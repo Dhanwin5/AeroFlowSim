@@ -213,3 +213,83 @@ NOT done: Parts 6 (rest), 7 (animation: memory measurement on the M6 mesh, 3D GI
 already caps frames at 400 MB but counts 4 variables, not 5), 8 (screenshots, remaining tests), 9 (docs, gap
 register, CHANGELOG, audit section 2, next stage file). `gui/results3d.py` is unused by the page but NOT deleted
 (needs the user's yes). `validation/report.md` untouched; no solver file changed.
+
+### 4. Scene logic, drawing, panels and page: done (15 Nov 2026; Parts 2 to 6)
+
+The entry 3 above was the state at an interruption; this entry closes it.
+
+* The failing GUI test was the test's fault: it clicked on the wall while a clip and two planes were drawn in front
+  of it, and a click lands on the surface nearest the camera. The click check now runs while only the wall is drawn.
+* `tests/gui/test_results3d_gui.py` (run from the GUI, continue, reopen, export) rewritten for the shared workspace.
+* Mirror: a quarter domain keeps both symmetry planes in ONE boundary; the faces are grouped by direction.
+
+Walk-through of the user's next actions (GUI test `test_reopen_run_again_and_remesh_keep_the_surfaces_working`):
+save and reopen (surfaces, scene, report definition there; result current), run again to more iterations (same
+surfaces on the new result), re-mesh (result out of date, not painted on the new mesh), run on the new mesh (plane
+made again at x = -0.08 m, report within 5 %). Stop / continue of a 3D run: `test_results3d_gui.py`.
+
+### 5. Animation (Part 7)
+
+Measured (read-only) on the largest 3D result on this machine, the user's swept wing: 238,629 cells, 59 frames.
+The 1M-cell ONERA M6 result the plan names is not stored here (validation keeps numbers, not fields) and was not
+re-run; this is in the gap register.
+
+| What | Measured |
+|---|---|
+| one frame | 4.77 MB (20 bytes per cell: 5 variables x 4 bytes) |
+| 59 frames | 282 MB in memory, 238 MB on disk, 1.3 s to load |
+| first scene (builds the solver object for boundary values) | 4.0 s, +1.6 GB |
+| another field / a plane (9,607 triangles) / + mesh edges | 0.00 / 0.11 / 0.01 s |
+| iso-surface M = 1 / 20 streamlines / hover value | 0.66 / 0.83 / 0.00 s |
+| one animation frame BEFORE the fix | 3.1 to 4.4 s and +1.5 GB each |
+| one animation frame AFTER | 0.02 s |
+
+**Decision (differs from the plan's suggestion, for the user to overrule):** the plan said "if too large, record on
+the user's surfaces only (as Fluent)". The recorder already had a 400 MB limit; it counted 4 variables instead of 5
+in 3D (fixed). I kept whole-field frames inside that limit: 100 frames up to 200,000 cells, 20 at a million.
+Reason: a surface made AFTER the run can be played back, and every derived field stays available; surface-only
+recording could not do either. The Animation tab says how many frames are kept. Gap register: surface-only
+recording as an option if wanted.
+
+**Found and fixed:** every frame built its own geometry, solver object and node matrices (`Solution.with_fields`);
+now everything that depends only on the mesh is shared. 3D export: the GUI saves the live view
+(`AnimationPanel.view_images`); the command line draws the plane through the middle of the walls
+(`animation._frames_3d`).
+
+### 6. Tests, screenshots (Part 8)
+
+* Fast tests without the GUI: 1,325 passed (run before the animation changes; run again at the end, see entry 7).
+* GUI tests (`tests/gui`) + post tests: 206 passed, 1 error. The error was in the SET-UP of
+  `test_euler_gui.py::test_results_view_draws_the_field_in_both_themes` (`'QOffscreenSurface' object has no attribute
+  'setSectionResizeMode'` in `widgets.py`, a file this stage did not touch); the file passes when run again alone (6
+  passed, 1 skipped). Not reproduced, cause not found: a Qt object mix-up in a long test session is my guess, not a
+  finding. The clipboard test (`test_connector_page`) passed in this run.
+* New: `tests/test_post3d.py` (52 tests), `tests/gui/test_post3d_gui.py` (8 tests: one per row of audit section 2 and
+  the user's next actions).
+* Screenshots: `python tools/screenshots.py --template external_3d` (new: a quarter sphere at Mach 3 with the
+  symmetry plane, the sonic surface, a rake of streamlines, mesh edges), light and dark, 24 pictures in
+  `docs/screenshots/Sphere_3D/` (git-ignored). Looked at: the workspace is the 2D one in both themes.
+* **Found by looking at the screenshot:** the plane z = 0 was missing. The mesher stores the nodes of the symmetry
+  plane as z = 1e-17 or -1e-15, not exactly 0, so the fix of entry 2 (exact zeros) did not apply and the plane was 4
+  slivers. Nodes within 1e-9 of the largest distance now count as on the plane; tested with perturbed nodes
+  (`test_a_plane_through_nodes_that_are_only_nearly_on_it_is_whole`) and in the GUI test (more than 100 triangles).
+* Seen, not fixed (gap register): the bottom colour bar lies over a plane that fills the view (choose "Right").
+
+### 7. Docs and close-out (Part 9)
+
+Written: user guide ("The Results step in 3D", with the table of what happens on reopen / stop / run again / change
+an input / re-mesh), developer guide ("One Results workspace for 2D and 3D"), theory manual section 13n (surfaces,
+integrals, point location and line walk, streamlines with their verification table, the cut of a surface, frames),
+gap register (1 row closed, 9 new), CHANGELOG, audit section 2 (every row ticked with its test), roadmap README, the
+next stage file `3d_geometry_sketching_and_mesh_import.md`.
+
+`validation/report.md`: not touched, not re-run (no solver file changed: `git diff --stat 8801edf -- aeroflowsim/euler`
+is empty).
+
+**Open for the user:** (1) delete `aeroflowsim/gui/results3d.py` and `fields.field_choices_3d` (unused now)? (2)
+whole-field animation frames with fewer frames on huge meshes, or surface-only recording as Fluent?
+
+Final run after the last code changes (15 Nov 2026): fast tests without the GUI **1,327 passed**; the Results GUI
+tests (`test_post3d_gui`, `test_results3d_gui`, `test_post_gui`, `test_animation_gui`) 20 passed. The whole
+`tests/gui` folder was last run in full before the round-off fix of the plane and the shorter animation note (206
+passed, 1 set-up error, see entry 6). **Stage done**, with the two open questions above.

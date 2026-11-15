@@ -651,6 +651,17 @@ class FlowView(MeshView):
             self.plotter.render()
 
 
+    def image(self, paper=True):
+        """The view as an RGB array (H, W, 3): a frame of a saved animation. paper: light colours whatever the theme."""
+        redraw = paper and self.dark and self.sol is not None
+        if redraw:
+            self.draw(self.sol, self.scene, self.data, keep_camera=True, paper=True)
+        img = np.asarray(self.plotter.screenshot(None, return_img=True))[:, :, :3].copy()
+        if redraw:
+            self.draw(self.sol, self.scene, self.data, keep_camera=True)
+        return img
+
+
 class ViewGrid(QWidget):
     """1, 2 or 4 FlowViews with linked cameras (one shared vtkCamera)."""
 
