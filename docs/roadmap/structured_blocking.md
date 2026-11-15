@@ -195,4 +195,8 @@ this stage opens unchanged.
 
 ## Ledger (progress log)
 
-(empty: created by the session that starts this stage)
+### Session A (started 15 Nov 2026): the mesher without a GUI, parts 1-5
+
+* **0. Housekeeping.** CLAUDE.md layout: `post/surfaces3d.py`, `post/streamlines.py` and the new `aeroflowsim/blocking/`
+  package added. `post/fields.field_choices_3d` left in place (the user has not been asked yet).
+

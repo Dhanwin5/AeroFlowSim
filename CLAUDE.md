@@ -154,6 +154,11 @@ aeroflowsim/               the Python package
                            (derived + safe custom formulas, node values), sampling.py, surfaces.py, integrals.py
                            (integrals, flux balance, forces), definitions.py (report definitions, run monitors),
                            xy.py, pictures.py, compare.py, snapshots.py, export.py (CSV/VTU/Tecplot), report.py (HTML/PDF)
+                           3D: surfaces3d.py (planes, iso-surfaces, clips as triangle lists), streamlines.py, view3d.py, animation.py
+    blocking/              structured multi-block meshing (no Qt, no OCC): model.py (vertices, blocks, split / delete / merge /
+                           O-grid, stable ids), spacing.py (edge laws), association.py (faces tied to surfaces, projection),
+                           shapes.py (analytic surfaces and curves), mesher.py (transfinite interpolation -> Mesh),
+                           operations.py (history of blocking edits), templates.py (ready block layouts)
     mms.py                 Method of Manufactured Solutions (order of accuracy of the 2D solver)
     gci.py                 Grid Convergence Index (Roache / Celik et al.)
     diagnostics.py         Help > Copy diagnostic info, log file
