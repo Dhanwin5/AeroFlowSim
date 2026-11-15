@@ -14,6 +14,52 @@ a half-built part.
 
 ---
 
+## Before you start (written 15 Nov 2026, read this first)
+
+**State of the repository.** `validation/report.md` (full set, 14 Nov): 35 of 36 cases pass; the only FAIL is
+`euler2d_cylinder_triangles` (Billig row; a reference question, not this stage). Stages done since this file was
+written: 3D shock stability (sphere PASS on shock-aligned prism layers, `8801edf`) and the 3D Results workspace
+(`3b86615`, `e0ac2fd`): a 3D result opens in the shared Results workspace; planes, iso-surfaces, clips, streamlines and
+point location already work on hexahedra (cells split into tetrahedra by marching tetrahedra), so blocked meshes are
+viewable from day one. `3d_geometry_sketching_and_mesh_import.md` is the other open stage; it does not depend on this
+one and this one does not depend on it (the user chooses the order).
+
+**Run it in two sessions** (it is the largest stage so far; each session ends after complete parts, with the ledger):
+* **Session A - the mesher without a GUI:** parts 1-5 (model, association, spacing, mesher, quality) plus their
+  theory-manual sections. Done when: the sphere, cylinder, cone, NACA-section and STEP tests of parts 2-4 pass, the 2D
+  C/O-grid regression is identical to 1e-12, and a blocked sphere O-grid made from a script runs in the 3D solver
+  (stand-off read with the calibrated ruler; not yet registered).
+* **Session B - the GUI and the proof:** parts 6-9 (GUI, mixed meshes, validation, docs). Starts by reading Session A's
+  ledger.
+
+**What already exists for quads and hexahedra (reuse, do not rebuild):**
+* 2D: structured C/O-grids of quads (`structured_mesh.py`, exact first layer, wake cut), the structured nozzle mesh
+  (`nozzle_mesh.py`), Gmsh quad-dominant meshes (cell type "Quad-dominant (recombined)"). Part 1 turns the C/O-grids into
+  templates of the blocking model with identical nodes; `nozzle_mesh.py` may stay as it is (say so in the ledger).
+* 3D: the solver runs hexahedra (ramp validation) and mixed cells; `simple_meshes.box_mesh_3d` makes hexahedral boxes
+  (use as the exact unit-cube test); mesh import reads hexahedra from Gmsh / SU2; export writes them (CGNS unstructured
+  sections today: part 9's "CGNS structured multi-block" is NEW work).
+* Quality: `mesh_quality.py` (aspect ratio, non-orthogonality, volume ratio, size) on every cell type; part 5 adds the
+  determinant / angle / warpage measures next to them.
+
+**Gap-register items this stage should close or re-check (with the rows' current text):**
+* Smart rule "blunt body at supersonic Mach -> shock-aligned cells" (open, P1): the blunt-body template with the bow
+  shock inside the O-grid is the blocking answer; keep the prism-layer suggestion for tetrahedral users too.
+* Prism layers: 50 layers / one growth rate / no clustering at the shock (P2); layers cannot end at a three-boundary
+  corner (P3); layers fail at sharp tips and slivers at a cone tip (P2): blocked cone and forebody templates avoid all
+  three; say in the gap register which ones are closed for blocked meshes only.
+* Sphere: nose entropy rises with refinement on prism meshes (1.0016 -> 1.0059, not understood) and 153 positivity
+  fallbacks per iteration (location never looked at): measure both on the blocked O-grid (known-field tests first).
+* Least-squares gradients diverged on the thick prism mesh: check least squares and Green-Gauss on the blocked meshes.
+
+**Small housekeeping to do first (one commit):** add `post/surfaces3d.py` and `post/streamlines.py` (3D Results stage)
+and the new `aeroflowsim/blocking/` package to the layout in `CLAUDE.md`; `post/fields.field_choices_3d` is dead code
+(ask the user before deleting it).
+
+**Practical:** one heavy job at a time; another program (PostEngine, ~12 GB) has held memory before - check free memory
+before a large run. The 3D workspace works in mm. Run_case ignores unknown input names: check names against
+`schema.toml`.
+
 ## How to work (read first, follow throughout)
 
 You are building AeroFlowSim (project folder `C:\Projects\CFD software`, GitHub `Dhanwin5/AeroFlowSim`). I am a beginner
