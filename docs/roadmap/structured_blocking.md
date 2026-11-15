@@ -199,4 +199,52 @@ this stage opens unchanged.
 
 * **0. Housekeeping.** CLAUDE.md layout: `post/surfaces3d.py`, `post/streamlines.py` and the new `aeroflowsim/blocking/`
   package added. `post/fields.field_choices_3d` left in place (the user has not been asked yet).
+* **1-5. The mesher without a GUI** (commit 613215f, 15 Nov 2026; `tests/test_blocking.py`, 37 tests pass).
+  * **Model** (`blocking/model.py`): vertices, blocks (VTK corner order), edges and sides derived from vertex ids;
+    split, delete, merge (wedge / triangle blocks), O-grid with `through` faces (full / half / quarter), edge classes
+    (linked parallel edges: one cell count per class, laws copied to the class by default). Ids: `<operation>.v<n>`,
+    `<operation>.b<n>`; tested: changing or inserting an earlier step renames nothing.
+  * **History** (`blocking/operations.py`): plain-dict operations replayed to a Blocking; stored in
+    `geometry/history.json` under `"blocking"` with `"format": 3` ONLY when a blocking exists (old files identical).
+    DECISION: the blocking operations are NOT in `operations3d.py` as the stage file said, because they never touch
+    OpenCASCADE; they live in `blocking/operations.py` and the document holds them as `GeometryDocument.blocking`.
+  * **Association** (`blocking/association.py`, `shapes.py`): SIDES are tied to surfaces; edges and vertices follow
+    from their sides (one surface: projected; two or three: alternating projections onto the intersection). So no
+    edge-by-edge work. Automatic association picks the surface nearest to the side's CORNERS (the first rule, nearest
+    to probe points in the face, tied a far-field box face to the body). CAD faces: `kernel3d.CadGeometry` +
+    `document.open_cad` (same three methods as `shapes.Geometry`). Measured: boundary nodes on a sphere 5e-16 m,
+    on an OCC sphere and an imported STEP cylinder < 1e-9 x size.
+  * **Spacing** (`blocking/spacing.py`): uniform, geometric (h1 / ratio / h1 + h2), bi-geometric (ICEM), tanh
+    (one-sided; two-sided Vinokur corrected to exact ends), table. First and last cell exact to 1e-13.
+  * **Mesher** (`blocking/mesher.py`): vertices -> edges (law on the ARC LENGTH of the projected path) -> faces
+    (TFI + projection) -> blocks (TFI, Soni arc-length blending); shared pieces made once, so blocks fit node for
+    node; prisms / triangles next to merged edges; Winslow smoothing as an option (off by default). Unit cube: nodes
+    identical to `box_mesh_3d`, volume exact.
+  * **2D regression**: `templates.o_grid_blocking` / `c_grid_blocking` (1 or 3 blocks; 6 or 2 blocks, the wake cut is
+    a shared edge) give the nodes of `structured_mesh.py` to 2e-14 m on six cases (limit 1e-12). For this the layout
+    part of `o_grid` / `c_grid` moved into `_o_layout` / `_c_layout` (a pure extraction: SHA-256 of nodes and
+    connectivity of six meshes identical before and after). `external_2d` STILL USES `structured_mesh.py`; switching
+    it to the block path would change validated numbers at the 1e-14 level, so it is the user's decision.
+    `nozzle_mesh.py` stays as it is.
+  * **Quality** (`mesh_quality.py`, `checks.py`): determinant 3 x 3 x 3 (hexahedra, quads, prisms) and warpage, both
+    offered as 3D colourings (Mesh step histogram / worst cell pick them up from `colorings()`: not looked at in the
+    GUI yet); checks `Determinant` (ERROR if <= 0: stops the run) and `Warpage`. Known-answer tests: a hexahedron
+    folded at one corner has a positive volume and a negative determinant; a trapezium gives short / long side.
+  * **Deviation from the stage file**: "cylinder volume to 1e-10 of the CAD volume as the mesh is refined" cannot be
+    met by any mesh with straight edges (the error is the polygon-vs-circle difference, O(h^2)). Tested instead: the
+    mesh volume equals the inscribed prism's exact volume to 1e-10, and tends to the CAD volume at second order
+    (error ratio 4 per halving).
+  * **NOT DONE in Session A (next, in this order)**:
+    1. Read the result of the full fast test run started after the commit (`pytest -q --ignore=tests/gui`); then the
+       GUI tests (`tests/gui`): the new colourings and the new `Determinant` check may change lists a GUI test expects.
+    2. Blocked sphere O-grid in the 3D solver (`templates.sphere_ogrid`, quarter domain; build the problem as
+       `validation/euler3d_sphere/validate.py` does but with the blocked Mesh; stand-off with `standoff_3d` AFTER the
+       known-shock test of that ruler on this mesh, theory manual 13m; three meshes; least squares AND Green-Gauss;
+       nose entropy; where the positivity fallbacks are). Not registered as validation. Check free memory first.
+    3. Theory manual section (TFI, Soni blending, projection, spacing laws, determinant / warpage; references Gordon
+       & Hall 1973, Soni 1985, Vinokur 1983, Winslow 1966, Thompson-Soni-Weatherill handbook), gap register, CHANGELOG.
+    4. Not built yet inside parts 1-5: "only the affected blocks recomputed" after a spacing change (the mesher
+       always rebuilds everything; fast enough so far: 2,300 cells in 0.02 s), CGNS structured multi-block export,
+       mesher run through `tasks.py` (Stop / Cancel), the smart-rule suggestions for spacings, more 3D templates
+       (cone, wing C-grid, nozzle butterfly). All belong to Session B with the GUI.
 
