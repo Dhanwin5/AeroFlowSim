@@ -481,6 +481,31 @@ class Kernel3D:
             gmsh.model.mesh.clear()
 
 
+class CadGeometry:
+    """The CAD faces of a replayed 3D geometry as something block faces can be tied to (structured blocking stage).
+
+    The same three methods as aeroflowsim.blocking.shapes.Geometry: surfaces(), project(id, points), curve(id).
+    Ids are the stable face ids of this kernel. It only works while the kernel's Gmsh session is open
+    (document.open_cad keeps it open)."""
+
+    def __init__(self, kernel, names=None):
+        self.model = kernel.gmsh.model
+        self.tags = {(kernel.face_meta.get(t) or FaceMeta(f"surface{t}", ())).id: t for t in kernel.face_tags()}
+        self.names = {face: (names or {}).get(face, (face, "wall")) for face in self.tags}
+
+    def surfaces(self) -> dict:
+        return dict(self.names)
+
+    def project(self, face_id, points) -> np.ndarray:
+        """The closest points on the face's surface for points (n, 3) [m] (OpenCASCADE closest-point search)."""
+        tag = self.tags[face_id]
+        points = np.atleast_2d(np.asarray(points, dtype=float))
+        return np.array([self.model.getClosestPoint(2, tag, [float(x) for x in p])[0] for p in points]).reshape(-1, 3)
+
+    def curve(self, face_id):
+        return None                     # CAD faces have no single parameter; edges are projected onto them
+
+
 def _unique_ids(meta) -> dict:
     """Make face ids unique (two faces with the same lineage get "~2", "~3" ...)."""
     seen = {}

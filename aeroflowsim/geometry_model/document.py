@@ -22,27 +22,38 @@ A 3D geometry (solids, see operations3d.py and kernel3d.py) is the same kind of 
     {"format": 2, "dimension": 3, "axisymmetric": false, "next_number": 3, "operations": [...]}
 A 2D document is still saved exactly as before (format 1, no dimension key), so the files and the
 fingerprints of old projects do not change; both formats load.
+
+A geometry with a BLOCKING (structured multi-block mesh, aeroflowsim/blocking/) also stores the history of blocking
+edits, with "format": 3:
+    {"format": 3, ..., "operations": [...], "blocking": {"dim": 3, "next_number": 5, "operations": [...]}}
+The key and the higher format number appear only when a blocking exists, so every geometry without one is saved
+exactly as before. The blocking is part of the document, so one undo step of the GUI covers both.
 """
 
+import contextlib
 import json
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from aeroflowsim.blocking.operations import BlockingHistory
 from aeroflowsim.geometry_model.built import BuiltGeometry
 from aeroflowsim.geometry_model.kernel import Kernel, gmsh_session
-from aeroflowsim.geometry_model.kernel3d import Kernel3D
+from aeroflowsim.geometry_model.kernel3d import CadGeometry, Kernel3D
 from aeroflowsim.geometry_model.operations import (
     TEMPLATE_TYPES, Operation, TemplateEnclosure, TemplateShape, operation_from_dict)
 from aeroflowsim.geometry_model.operations3d import TEMPLATE_TYPES_3D, TemplateBody, TemplateEnclosure3D
 
 FORMAT = 1                  # format of a 2D document (unchanged since the workspace existed)
 FORMAT_3D = 2               # first format with 3D documents ("dimension": 3)
+FORMAT_BLOCKING = 3         # first format with a blocking history ("blocking": {...})
 HISTORY_FILE = "history.json"
 
 
 class GeometryDocument:
-    def __init__(self, operations=(), axisymmetric=False, next_number=None, dimension=2):
+    def __init__(self, operations=(), axisymmetric=False, next_number=None, dimension=2, blocking=None):
         self.operations = list(operations)
+        # the history of blocking edits (empty = no blocking: the geometry is meshed without blocks)
+        self.blocking = blocking if blocking is not None else BlockingHistory(dim=dimension, axisymmetric=axisymmetric)
         self.axisymmetric = bool(axisymmetric)       # for documents without a template shape
         self.dimension = int(dimension)              # 2 (faces in the x-y plane) or 3 (solids)
         if self.dimension not in (2, 3):
@@ -104,17 +115,23 @@ class GeometryDocument:
 
     def to_dict(self) -> dict:
         if self.dimension == 3:
-            return {"format": FORMAT_3D, "dimension": 3, "axisymmetric": False, "next_number": self.next_number,
+            data = {"format": FORMAT_3D, "dimension": 3, "axisymmetric": False, "next_number": self.next_number,
                     "operations": [op.to_dict() for op in self.operations]}
-        return {"format": FORMAT, "axisymmetric": self.axisymmetric, "next_number": self.next_number,
-                "operations": [op.to_dict() for op in self.operations]}
+        else:
+            data = {"format": FORMAT, "axisymmetric": self.axisymmetric, "next_number": self.next_number,
+                    "operations": [op.to_dict() for op in self.operations]}
+        if self.blocking:
+            data["format"] = FORMAT_BLOCKING
+            data["blocking"] = self.blocking.to_dict()
+        return data
 
     @classmethod
     def from_dict(cls, data) -> "GeometryDocument":
-        if int(data.get("format", 0)) > FORMAT_3D:
+        if int(data.get("format", 0)) > FORMAT_BLOCKING:
             raise ValueError("This geometry was saved by a newer AeroFlowSim; please update AeroFlowSim.")
         ops = [operation_from_dict(d) for d in data.get("operations", [])]
-        return cls(ops, data.get("axisymmetric", False), data.get("next_number"), data.get("dimension", 2))
+        blocking = BlockingHistory.from_dict(data["blocking"]) if data.get("blocking") else None
+        return cls(ops, data.get("axisymmetric", False), data.get("next_number"), data.get("dimension", 2), blocking)
 
     def to_json(self) -> str:
         return json.dumps(self.to_dict(), indent=1)
@@ -198,6 +215,21 @@ def run_operations(kernel, document, context):
             kernel.message(f"{op.title} ({op.id}) failed: {text}", "error")
             kernel.failed_operation = op.id
             break
+
+
+@contextlib.contextmanager
+def open_cad(document, context=None):
+    """The CAD faces of a 3D document as a geometry block faces can be tied to (kernel3d.CadGeometry), for as long
+    as the `with` block lasts (the CAD kernel stays open meanwhile). Boundary names come from the document."""
+    if document.dimension != 3:
+        raise ValueError("only a 3D geometry has CAD faces to tie blocks to")
+    context = context or ReplayContext()
+    with gmsh_session() as gmsh:
+        kernel = Kernel3D(gmsh)
+        run_operations(kernel, document, context)
+        built = kernel.extract(False)
+        names = {face: (boundary.name, boundary.type) for face, boundary in built.names.items()}
+        yield CadGeometry(kernel, names)
 
 
 def replay(document, context=None, triangulate=True) -> BuiltGeometry:

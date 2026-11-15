@@ -28,12 +28,24 @@ Tetrahedra (3D) have two more, the measures 3D meshers report for them:
     skewness            equivolume skewness for tetrahedra, equiangle skewness for every other cell (so in 2D it
                         is the equiangle skewness).
 
+Quadrilaterals, hexahedra and prisms (the cells of structured / blocked meshes) have the measures ICEM CFD reports:
+    determinant         "determinant 3 x 3 x 3": the Jacobian determinant of the cell's own shape map (bilinear /
+                        trilinear, from the unit square / cube to the cell) at 27 points of a hexahedron (corners,
+                        edge middles, face centres, centre; 9 points for a quad, 12 for a prism), and then
+                        smallest / largest. 1 = a parallelepiped (the map stretches all parts of the cell equally),
+                        0 = some part of the cell is squeezed flat, NEGATIVE = part of the cell is turned inside out.
+                        A cell can have a positive volume and still a negative determinant at one corner, which is
+                        why this is the measure that guards the solver (checks.mesh_determinant: error if <= 0).
+    warpage             how far a four-sided face is from flat: the angle [deg] between the normals of the two
+                        triangles it splits into (the worse of its two diagonals); per cell the worst face. 0 = flat.
+The existing volume_ratio is ICEM's "volume change" and min_angle its "angle".
+
 The validity checks (aeroflowsim/checks.py) and the GUI's Mesh tab use these numbers.
 """
 
 import numpy as np
 
-from aeroflowsim.mesh import TETRA
+from aeroflowsim.mesh import HEXAHEDRON, QUAD, TETRA, TRIANGLE, WEDGE
 
 
 def _per_cell_max(mesh, face_values, interior_only=False):
@@ -196,6 +208,96 @@ def skewness(mesh) -> np.ndarray:
     return skew
 
 
+def _corner_signs(dim):
+    """Parameters (0 / 1) of the corners of a quad / hexahedron in VTK order."""
+    quad = ((0, 0), (1, 0), (1, 1), (0, 1))
+    return quad if dim == 2 else tuple(c + (0,) for c in quad) + tuple(c + (1,) for c in quad)
+
+
+def _map_determinants(points, dim) -> np.ndarray:
+    """Jacobian determinants (n, 3^dim) of the bilinear / trilinear map of quads (n, 4, 3) / hexahedra (n, 8, 3) at
+    the points with parameters 0, 1/2, 1 in every direction."""
+    corners = _corner_signs(dim)
+    samples = np.array(np.meshgrid(*[(0.0, 0.5, 1.0)] * dim, indexing="ij")).reshape(dim, -1).T
+    out = np.empty((len(points), len(samples)))
+    for k, xi in enumerate(samples):
+        columns = []
+        for d in range(dim):                               # dX/dxi_d = sum over corners of dN/dxi_d x corner point
+            weights = []
+            for c in corners:
+                w = 1.0 if c[d] else -1.0
+                for e in range(dim):
+                    if e != d:
+                        w *= xi[e] if c[e] else 1.0 - xi[e]
+                weights.append(w)
+            columns.append(np.einsum("c,ncj->nj", np.array(weights), points))
+        if dim == 2:
+            out[:, k] = np.cross(columns[0], columns[1])[:, 2]
+        else:
+            out[:, k] = np.einsum("nj,nj->n", np.cross(columns[0], columns[1]), columns[2])
+    return out
+
+
+def _wedge_determinants(points) -> np.ndarray:
+    """Jacobian determinants (n, 12) of prisms (n, 6, 3; VTK order) at the corners and the centre line of the
+    triangle, each at the bottom, the middle and the top; positive for a valid prism."""
+    out = []
+    up = points[:, 3:] - points[:, :3]
+    for r, s_ in ((0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0 / 3.0, 1.0 / 3.0)):
+        for z in (0.0, 0.5, 1.0):
+            layer = (1.0 - z) * points[:, :3] + z * points[:, 3:]
+            d_r, d_s = layer[:, 1] - layer[:, 0], layer[:, 2] - layer[:, 0]
+            d_z = (1.0 - r - s_) * up[:, 0] + r * up[:, 1] + s_ * up[:, 2]
+            out.append(-np.einsum("nj,nj->n", np.cross(d_r, d_s), d_z))    # VTK prisms are left-handed in (r, s, z)
+    return np.column_stack(out)
+
+
+def determinant(mesh) -> np.ndarray:
+    """(C,) smallest / largest Jacobian determinant of every cell [-] ("determinant 3 x 3 x 3", see the module
+    docstring): 1 = perfect, <= 0 = folded. Triangles and tetrahedra (a constant Jacobian): +1, or -1 if inverted.
+    Pyramids: NaN."""
+    out = np.full(mesh.n_cells, np.nan)
+    for code, n_nodes in ((QUAD, 4), (HEXAHEDRON, 8), (WEDGE, 6)):
+        ids = np.flatnonzero(mesh.cell_types == code)
+        if not len(ids):
+            continue
+        points = mesh.nodes[mesh.cell_nodes[ids, :n_nodes]]
+        det = _wedge_determinants(points) if code == WEDGE else _map_determinants(points, 2 if code == QUAD else 3)
+        largest = det.max(axis=1)
+        out[ids] = np.where(largest > 0.0, det.min(axis=1) / np.where(largest > 0.0, largest, 1.0), -1.0)
+    simple = (mesh.cell_types == TRIANGLE) | (mesh.cell_types == TETRA)
+    out[simple] = np.where(mesh.cell_volumes[simple] > 0.0, 1.0, -1.0)
+    return out
+
+
+def face_warpage(mesh) -> np.ndarray:
+    """(F,) warpage of every face [deg]: 0 for edges and triangles; for a four-sided face the angle between the
+    normals of its two triangles, for the worse of the two ways to split it."""
+    out = np.zeros(mesh.n_faces)
+    quads = np.flatnonzero(mesh.face_nodes[:, 3] >= 0)
+    if mesh.dim == 3 and len(quads):
+        p = mesh.nodes[mesh.face_nodes[quads]]
+        worst = np.zeros(len(quads))
+        for a, b, c, d in ((0, 1, 2, 3), (1, 2, 3, 0)):         # split along the diagonal a - c
+            n1 = np.cross(p[:, b] - p[:, a], p[:, c] - p[:, a])
+            n2 = np.cross(p[:, c] - p[:, a], p[:, d] - p[:, a])
+            cosine = np.einsum("ij,ij->i", n1, n2) / np.maximum(np.linalg.norm(n1, axis=1) *
+                                                                np.linalg.norm(n2, axis=1), 1e-300)
+            worst = np.maximum(worst, np.degrees(np.arccos(np.clip(cosine, -1.0, 1.0))))
+        out[quads] = worst
+    return out
+
+
+def warpage(mesh) -> np.ndarray:
+    """(C,) largest warpage of the faces of every cell [deg] (0 in 2D and for cells with triangle faces only)."""
+    return np.maximum(_per_cell_max(mesh, face_warpage(mesh)), 0.0)
+
+
+def has_block_cells(mesh) -> bool:
+    """True if the mesh has quadrilaterals, hexahedra or prisms (the cells the determinant is meant for)."""
+    return bool(np.any(np.isin(mesh.cell_types, (QUAD, HEXAHEDRON, WEDGE))))
+
+
 def quality_summary(mesh) -> dict:
     """The key quality numbers of the whole mesh {name: value}."""
     out = {
@@ -209,6 +311,9 @@ def quality_summary(mesh) -> dict:
     }
     if np.any(mesh.cell_types == TETRA):
         out["min_dihedral_angle"] = float(np.nanmin(min_dihedral_angle(mesh)))   # [deg]
+    if mesh.dim == 3 and has_block_cells(mesh):                                  # blocked / prism-layer 3D meshes
+        out["min_determinant"] = float(np.nanmin(determinant(mesh)))            # [-]
+        out["max_warpage"] = float(warpage(mesh).max())                          # [deg]
     return out
 
 
@@ -225,6 +330,8 @@ QUALITY_COLORINGS = {
 QUALITY_COLORINGS_3D = {
     "Skewness (equivolume for tetrahedra)": (skewness, "-"),
     "Smallest dihedral angle": (min_dihedral_angle, "deg"),
+    "Determinant (3 x 3 x 3)": (determinant, "-"),
+    "Warpage": (warpage, "deg"),
 }
 
 

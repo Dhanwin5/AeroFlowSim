@@ -449,6 +449,43 @@ def mesh_dihedral_angle(case, params, mesh, result):
                        smallest, "deg")
 
 
+MIN_DETERMINANT_WARNING = 0.2    # warn below this determinant (3 x 3 x 3); ICEM's usual acceptance level [-]
+MAX_WARPAGE_WARNING = 45.0       # warn above this face warpage [deg]
+
+
+def mesh_determinant(case, params, mesh, result):
+    """Determinant (3 x 3 x 3) of quadrilaterals, hexahedra and prisms: a cell folded at a corner stops the run."""
+    if _face_mesh(mesh) is None or not mesh_quality.has_block_cells(mesh):
+        return None
+    values = mesh_quality.determinant(mesh)
+    smallest = float(np.nanmin(values))
+    bad = int(np.count_nonzero(values <= 0.0))
+    if bad:
+        where = mesh.cell_centres[int(np.nanargmin(values))]
+        return CheckResult("Determinant", "error",
+                           f"{bad} cell(s) are folded (determinant {smallest:.3g}, must be above 0): part of the cell "
+                           f"is turned inside out. Worst cell near x = {where[0]:.4g}, y = {where[1]:.4g}, "
+                           f"z = {where[2]:.4g} m. The solver will not run on this mesh: move the block vertex next "
+                           "to it, or use more cells there.", smallest, "-")
+    if smallest < MIN_DETERMINANT_WARNING:
+        return CheckResult("Determinant", "warning",
+                           f"The smallest determinant is {smallest:.3g} (below {MIN_DETERMINANT_WARNING:g}): strongly "
+                           "distorted cells give inaccurate fluxes there.", smallest, "-")
+    return CheckResult("Determinant", "info", f"The smallest determinant (3 x 3 x 3) is {smallest:.3g}.", smallest, "-")
+
+
+def mesh_warpage(case, params, mesh, result):
+    """Warpage of the four-sided faces of a 3D mesh (hexahedra, prisms)."""
+    if _face_mesh(mesh) is None or mesh.dim != 3 or not mesh_quality.has_block_cells(mesh):
+        return None
+    worst = float(mesh_quality.warpage(mesh).max())                           # [deg]
+    if worst > MAX_WARPAGE_WARNING:
+        return CheckResult("Warpage", "warning",
+                           f"A four-sided face is warped by {worst:.3g} deg (more than {MAX_WARPAGE_WARNING:g} deg): its "
+                           "corners are far from one plane, which makes the face flux inaccurate.", worst, "deg")
+    return CheckResult("Warpage", "info", f"The largest face warpage is {worst:.3g} deg.", worst, "deg")
+
+
 def mesh_first_layer(case, params, mesh, result):
     """3D prism layers: the height of the first cell on the walls (volume / wall face area) against the requested one."""
     if _face_mesh(mesh) is None or mesh.dim != 3 or not mesh.info.get("first_layer_height"):
@@ -499,7 +536,7 @@ def run_memory(case, params, mesh, result):
 
 MESH_CHECKS = [mesh_cell_volumes, mesh_aspect_ratio, mesh_non_orthogonality, mesh_volume_ratio,
                mesh_min_angle, mesh_skewness, mesh_dihedral_angle, mesh_inflation, mesh_first_layer, mesh_smallest_cell,
-               run_memory]
+               run_memory, mesh_determinant, mesh_warpage]
 
 
 # ---- 2D/3D flow solver checks (results with Result.info, aeroflowsim/euler/) -----------------------

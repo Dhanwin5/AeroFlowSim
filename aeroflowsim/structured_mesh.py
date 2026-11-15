@@ -217,6 +217,29 @@ def o_grid(profile, settings: StructuredSettings) -> Mesh:
     half = settings.half or profile.axisymmetric
     if grid_kind(profile, half) != "O":
         raise ValueError(f"{profile.name or 'This shape'} needs a C-grid, not an O-grid.")
+    P_ext, Q_ext, normals, n_i, periodic = _o_layout(profile, settings, half)
+    n_j = settings.n_normal
+    _check_size(n_i * n_j)
+    X, ratio = grid_lines(P_ext, Q_ext, n_j, settings.first_height, normals)           # (j, i, 2)
+    _check_growth(ratio, settings)
+    n_pts = n_i + 1
+    ids = np.arange(n_pts * (n_j + 1)).reshape(n_j + 1, n_pts)
+    if periodic:
+        ids[:, -1] = ids[:, 0]                                                        # close the ring: last column is the first
+    cells = _quads(n_i, n_j)
+    ring = ids
+    patches = {"wall": ("wall", _edge(ring[0, :-1], ring[0, 1:])), "farfield": ("farfield", _edge(ring[-1, :-1], ring[-1, 1:]))}
+    if half:
+        kind = "axis" if profile.axisymmetric else "symmetry"
+        patches[kind] = (kind, np.vstack([_edge(ring[:-1, 0], ring[1:, 0]), _edge(ring[:-1, -1], ring[1:, -1])]))
+    info = _info("O", profile, settings, ratio, n_i * n_j, half)
+    return _finish(X, ring.ravel(), cells, patches, bool(profile.axisymmetric), info)
+
+
+def _o_layout(profile, settings, half):
+    """The wall points, far-field points and wall normals of the O-grid's grid lines, the number of cells round the
+    body and whether the ring is closed. Shared by o_grid and the blocking template (blocking/templates.py), so both
+    make the same grid."""
     x0, y0, x1, y1 = profile.bbox
     centre = np.array([0.5 * (x0 + x1), 0.0])
     if half:
@@ -246,22 +269,7 @@ def o_grid(profile, settings: StructuredSettings) -> Mesh:
         P_ext, Q_ext, normals = P, Q, _normals(P, False)
     if half:
         normals[0], normals[-1] = [-1.0, 0.0], [1.0, 0.0]
-    n_j = settings.n_normal
-    _check_size(n_i * n_j)
-    X, ratio = grid_lines(P_ext, Q_ext, n_j, settings.first_height, normals)           # (j, i, 2)
-    _check_growth(ratio, settings)
-    n_pts = n_i + 1
-    ids = np.arange(n_pts * (n_j + 1)).reshape(n_j + 1, n_pts)
-    if periodic:
-        ids[:, -1] = ids[:, 0]                                                        # close the ring: last column is the first
-    cells = _quads(n_i, n_j)
-    ring = ids
-    patches = {"wall": ("wall", _edge(ring[0, :-1], ring[0, 1:])), "farfield": ("farfield", _edge(ring[-1, :-1], ring[-1, 1:]))}
-    if half:
-        kind = "axis" if profile.axisymmetric else "symmetry"
-        patches[kind] = (kind, np.vstack([_edge(ring[:-1, 0], ring[1:, 0]), _edge(ring[:-1, -1], ring[1:, -1])]))
-    info = _info("O", profile, settings, ratio, n_i * n_j, half)
-    return _finish(X, ring.ravel(), cells, patches, bool(profile.axisymmetric), info)
+    return P_ext, Q_ext, normals, n_i, periodic
 
 
 # ---- C-grid ----------------------------------------------------------------------------------------------------
@@ -271,6 +279,44 @@ def c_grid(profile, settings: StructuredSettings) -> Mesh:
     settings.check()
     if grid_kind(profile, False) != "C":
         raise ValueError(f"{profile.name or 'This shape'} needs an O-grid, not a C-grid.")
+    lay = _c_layout(profile, settings)
+    inner, outer, normals, n_s, n_w, r_w = (lay[k] for k in ("inner", "outer", "normals", "n_s", "n_w", "r_w"))
+    n_j = settings.n_normal
+    n_i = len(inner) - 1
+    _check_size(n_i * n_j)
+    X, ratio = grid_lines(inner, outer, n_j, settings.first_height, normals)           # (j, i, 2)
+    _check_growth(ratio, settings)
+    if settings.half:
+        X[:, 0, 1] = 0.0                                                    # the line in front of the nose lies on y = 0
+        X[0, n_s:, 1] = 0.0                                                 # ... and the wake line behind the trailing edge
+    n_pts = n_i + 1
+    ids = np.arange(n_pts * (n_j + 1)).reshape(n_j + 1, n_pts)
+    cells = _quads(n_i, n_j)
+    patches = {}
+    if settings.half:
+        wall_i = np.arange(0, n_s + 1)                                      # LE ... TE
+        wake_i = np.arange(n_s, n_i + 1)
+        patches["wall"] = ("wall", _edge(ids[0, wall_i[:-1]], ids[0, wall_i[1:]]))
+        patches["symmetry"] = ("symmetry", np.vstack([_edge(ids[0, wake_i[:-1]], ids[0, wake_i[1:]]),
+                                                      _edge(ids[:-1, 0], ids[1:, 0])]))
+        patches["farfield"] = ("farfield", np.vstack([_edge(ids[-1, :-1], ids[-1, 1:]), _edge(ids[:-1, -1], ids[1:, -1])]))
+    else:
+        # the wake cut: lower wake i = a (0 ... n_w) and upper wake i = n_i - n_w + k (k = n_w - a) are the same points
+        for a in range(n_w + 1):
+            ids[0, n_i - a] = ids[0, a]                                     # the points of the cut are shared (lower copy kept)
+        wall_i = np.arange(n_w, n_w + 2 * n_s + 1)                          # TE (lower) ... LE ... TE (upper)
+        patches["wall"] = ("wall", _edge(ids[0, wall_i[:-1]], ids[0, wall_i[1:]]))
+        patches["farfield"] = ("farfield", np.vstack([_edge(ids[-1, :-1], ids[-1, 1:]), _edge(ids[:-1, 0], ids[1:, 0]),
+                                                       _edge(ids[:-1, -1], ids[1:, -1])]))
+    info = _info("C", profile, settings, ratio, n_i * n_j, settings.half)
+    info["wake_growth"] = float(r_w[0])
+    info["n_wake"] = int(n_w)
+    return _finish(X, ids.ravel(), cells, patches, False, info)
+
+
+def _c_layout(profile, settings) -> dict:
+    """The wall line, far-field line and wall normals of the C-grid's grid lines, and what they were made from.
+    Shared by c_grid and the blocking template (blocking/templates.py), so both make the same grid."""
     pts = profile.points
     le, te = int(np.argmin(pts[:, 0])), int(np.argmax(pts[:, 0]))
     # counter-clockwise: TE -> upper surface -> LE -> lower surface -> TE
@@ -281,8 +327,8 @@ def c_grid(profile, settings: StructuredSettings) -> Mesh:
     if settings.half and not profile.is_symmetric():
         raise ValueError("A half domain needs a body that is symmetric about y = 0.")
     n_s = settings.n_body // 2
-    U, _ = _resample(upper, n_s, True)                                      # LE -> TE
-    Lw, _ = _resample(lower, n_s, True)                                     # LE -> TE
+    U, u_upper = _resample(upper, n_s, True)                                      # LE -> TE
+    Lw, u_lower = _resample(lower, n_s, True)                                     # LE -> TE
     te_pt = U[-1].copy()
     R = settings.far_distance
     if R <= 2.0 * profile.reference_length:
@@ -317,42 +363,14 @@ def c_grid(profile, settings: StructuredSettings) -> Mesh:
         sl = slice(first, first + n_s + 1)
         blended = (1.0 - b)[:, None] * normals[sl] + b[:, None] * np.array(wake_normal)
         normals[sl] = blended / np.linalg.norm(blended, axis=1, keepdims=True)
-    n_j = settings.n_normal
     if settings.half:
         keep = slice(i_le, None)                                           # only the upper half: LE ... outflow
         inner, outer, normals = inner[keep], outer[keep], normals[keep]
         normals[0] = [-1.0, 0.0]
         inner[0, 1] = 0.0
-    n_i = len(inner) - 1
-    _check_size(n_i * n_j)
-    X, ratio = grid_lines(inner, outer, n_j, settings.first_height, normals)           # (j, i, 2)
-    _check_growth(ratio, settings)
-    if settings.half:
-        X[:, 0, 1] = 0.0                                                    # the line in front of the nose lies on y = 0
-        X[0, n_s:, 1] = 0.0                                                 # ... and the wake line behind the trailing edge
-    n_pts = n_i + 1
-    ids = np.arange(n_pts * (n_j + 1)).reshape(n_j + 1, n_pts)
-    cells = _quads(n_i, n_j)
-    patches = {}
-    if settings.half:
-        wall_i = np.arange(0, n_s + 1)                                      # LE ... TE
-        wake_i = np.arange(n_s, n_i + 1)
-        patches["wall"] = ("wall", _edge(ids[0, wall_i[:-1]], ids[0, wall_i[1:]]))
-        patches["symmetry"] = ("symmetry", np.vstack([_edge(ids[0, wake_i[:-1]], ids[0, wake_i[1:]]),
-                                                      _edge(ids[:-1, 0], ids[1:, 0])]))
-        patches["farfield"] = ("farfield", np.vstack([_edge(ids[-1, :-1], ids[-1, 1:]), _edge(ids[:-1, -1], ids[1:, -1])]))
-    else:
-        # the wake cut: lower wake i = a (0 ... n_w) and upper wake i = n_i - n_w + k (k = n_w - a) are the same points
-        for a in range(n_w + 1):
-            ids[0, n_i - a] = ids[0, a]                                     # the points of the cut are shared (lower copy kept)
-        wall_i = np.arange(n_w, n_w + 2 * n_s + 1)                          # TE (lower) ... LE ... TE (upper)
-        patches["wall"] = ("wall", _edge(ids[0, wall_i[:-1]], ids[0, wall_i[1:]]))
-        patches["farfield"] = ("farfield", np.vstack([_edge(ids[-1, :-1], ids[-1, 1:]), _edge(ids[:-1, 0], ids[1:, 0]),
-                                                       _edge(ids[:-1, -1], ids[1:, -1])]))
-    info = _info("C", profile, settings, ratio, n_i * n_j, settings.half)
-    info["wake_growth"] = float(r_w[0])
-    info["n_wake"] = int(n_w)
-    return _finish(X, ids.ravel(), cells, patches, False, info)
+    return {"inner": inner, "outer": outer, "normals": normals, "n_s": n_s, "n_w": n_w, "r_w": r_w, "s_w": s_w[0],
+            "u_upper": u_upper, "u_lower": u_lower, "upper": upper, "lower": lower, "te": te_pt, "R": R,
+            "fan_lower": _fan(Lw), "fan_upper": _fan(U)}
 
 
 def _walk(points, start, stop):
