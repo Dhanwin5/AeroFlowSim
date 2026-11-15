@@ -293,3 +293,8 @@ Final run after the last code changes (15 Nov 2026): fast tests without the GUI 
 tests (`test_post3d_gui`, `test_results3d_gui`, `test_post_gui`, `test_animation_gui`) 20 passed. The whole
 `tests/gui` folder was last run in full before the round-off fix of the plane and the shorter animation note (206
 passed, 1 set-up error, see entry 6). **Stage done**, with the two open questions above.
+
+### 8. Old panel deleted (15 Nov 2026)
+
+The user said yes: `aeroflowsim/gui/results3d.py` deleted. `post.fields.field_choices_3d` (used only by it) left in
+place and listed in the gap register. Open question 2 (animation frames) still stands.

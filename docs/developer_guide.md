@@ -284,7 +284,7 @@ project afterwards), `cases/external_3d/test_case.py`; validation `validation/ge
 - `post/view3d.py` (no Qt / VTK) makes the triangles of every 3D picture: slices and iso-surfaces by marching
   tetrahedra on the straddling cells only, clips, the mesh edges on a cut.
 - 3D results are shown by the SAME Results workspace as 2D results (section "One Results workspace for 2D and 3D"
-  below; 3D Results workspace stage). The separate panel `gui/results3d.py` is no longer used by the page. The Run
+  below; 3D Results workspace stage). The separate panel `gui/results3d.py` was deleted (15 Nov 2026). The Run
   step needs no 3D code (residual names from `info["equations"]`).
 - Autosave: `setup.solve` writes `results/autosave/run.npz` when `extras["autosave"]` is set (Project.run_extras does
   it for 3D meshes); `Project.continuation` prefers it when newer. Memory: `compute.run_memory_estimate`,
