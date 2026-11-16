@@ -68,10 +68,10 @@ INPUTS = {"body_shape": "Sphere", "diameter": 2.0 * R, "half_domain": True, "qua
           "max_iter": 20000}
 
 
-def blocked_mesh(level):
-    """The blocked O-grid of one level (see the module docstring)."""
+def blocked_mesh(level, domain="quarter"):
+    """The blocked O-grid of one level (see the module docstring); domain "half" for the half-domain experiment."""
     n, n1, n2 = LEVELS[level]
-    b, g = sphere_ogrid(radius=R, far_radius=FAR, domain="quarter", n_around=n, n_radial=n1 + n2)
+    b, g = sphere_ogrid(radius=R, far_radius=FAR, domain=domain, n_around=n, n_radial=n1 + n2)
     # a radial edge: from an inner (sphere) vertex to its outer copy
     radial = next((a, c) for a, c in b.edges() if
                   abs(np.linalg.norm(b.vertices[a]) - R) < 1e-12 and abs(np.linalg.norm(b.vertices[c]) - FAR) < 1e-12
@@ -81,6 +81,14 @@ def blocked_mesh(level):
     mid = made["vertices"][tuple(sorted((a, c)))]
     for v in made["vertices"].values():                 # the split vertices onto the sphere of radius SPLIT
         b.move_vertex(v, b.vertices[v] / np.linalg.norm(b.vertices[v]) * SPLIT)
+    # ... and the interior faces between them too: without this they stay flat and sag inside the sphere of radius
+    # SPLIT by up to 0.3 R in the middle of each block face (an uneven shell; in the half domain inverted cells)
+    from aeroflowsim.blocking import shapes
+    g.add("shell", shapes.Sphere((0.0, 0.0, 0.0), SPLIT), is_surface=False)
+    split_vertices = set(made["vertices"].values())
+    for key in b.sides():
+        if set(key) <= split_vertices:
+            b.side_assoc[key] = {"surface": "shell", "patch": "", "type": "wall"}
     b.set_count(a, mid, n1)
     b.set_count(mid, c, n2)
     b.set_law(mid, c, {"kind": "geometric", "h1": (SPLIT - R) / n1})
@@ -213,7 +221,11 @@ def run(level, grad, extra=None, tag=""):
     print(f"free memory {free:.1f} GB", flush=True)
     if free < 6.0:
         raise SystemExit("less than 6 GB free: close other programs first")
-    mesh = blocked_mesh(level)
+    extra = dict(extra or {})
+    domain = extra.pop("domain", "quarter")
+    mesh = blocked_mesh(level, domain)
+    if domain == "half":
+        extra["quarter_domain"] = False
     recorder = FallbackRecorder()
     t0 = time.time()
     last = [0.0]
