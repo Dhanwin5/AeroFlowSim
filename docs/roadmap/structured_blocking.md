@@ -264,5 +264,27 @@ this stage opens unchanged.
     the forebody (it must be constant in steady Euler). Low pitot pressure WITH low entropy = gas too dense and cold:
     total enthalpy is not conserved. The worst cells lie along the diagonal y = z (where two ring blocks meet at an
     angle: skewed cells) at the shock (r ~ 1.2 R) and next to the wall.
-  * E3 (first order) and E4 (least-squares gradients): running.
+  * E3 (first order, coarse): converged in 1,082 iterations, nose p 0.938, entropy 1.058, stand-off 0.253 R: the low
+    pressure is not caused by the second-order reconstruction alone.
+  * E4 (least squares, coarse): 20,000 iterations, nose p 0.951, entropy 0.973, stand-off 0.230 R; 66 positivity
+    fallbacks per iteration, 95 % of them BEHIND the sphere (x > 0, r = 1.0-1.1 R: the expansion round the shoulder),
+    none at the shock (Green-Gauss: none at all). First located answer to the open "153 fallbacks" question.
+  * E5 (medium, Green-Gauss): nose p 0.967 but entropy 0.941 UNCHANGED with refinement, total temperature off by up
+    to 64 %, 296 fallbacks per iteration: not a resolution error. Along the stagnation line the free stream is exact
+    and T0 drops 5.5 % at the shock. Boundary fluxes checked: symmetry and wall carry no mass or energy (1e-10),
+    the domain balances: conservative.
+  * CAUSE (found while setting up E6, a half domain, whose mesh had inverted cells): the study script split the ring
+    at 1.5 R and moved the new VERTICES onto that sphere, but the interior FACES between them were tied to nothing
+    and stayed flat, sagging up to 0.3 R inside the shell in the middle of each block face (the nose lies in the
+    middle of one): an uneven, dented inner shell. Fix: the interior shell faces tied to the sphere of radius 1.5 R
+    (association works for interior faces). The mesher was right; the set-up was wrong.
+  * E7 (quarter, coarse, corrected mesh): CONVERGED in 1,900 iterations (the whole flow, wake included; the prism
+    meshes never converged in the wake), nose p 0.982, entropy 1.012, stand-off 0.2186 R (calibrated), T0 error
+    mean 0.16 %, max 3.2 %, no fallbacks. E6 (half domain, coarse): converged in 2,480, 0.989 / 1.0055 / 0.2153 R:
+    the corner of two symmetry planes on the stagnation line is NOT a problem.
+  * The runs on the dented mesh are kept as `*_dented_shell.json`. The three-mesh study (GG and LSQ) restarted on the
+    corrected meshes.
+  * FOR SESSION B: splitting an O-grid ring leaves flat interior faces unless they are tied to a surface. The GUI must
+    offer "tie the new faces to a sphere / cylinder / offset of the body" when a ring is split, and show sagging
+    faces (largest distance of a face's middle from its tied or implied surface) before meshing.
 
