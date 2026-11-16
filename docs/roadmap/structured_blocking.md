@@ -247,4 +247,22 @@ this stage opens unchanged.
        always rebuilds everything; fast enough so far: 2,300 cells in 0.02 s), CGNS structured multi-block export,
        mesher run through `tasks.py` (Stop / Cancel), the smart-rule suggestions for spacings, more 3D templates
        (cone, wing C-grid, nozzle butterfly). All belong to Session B with the GUI.
+* **6. Tests after parts 1-5** (16 Nov 2026): fast suite 1,362 passed, 2 failed, both only the number of mesh checks
+  in `cases/nozzle_axi/test_case.py` (the new `Determinant` check adds one info line on quad meshes): counts raised
+  6 -> 7 and 7 -> 8, no numbers moved (a09bba4). GUI tests: 105 passed, 1 skipped.
+* **7. Blocked sphere: the ruler on a known shock** (`tools/blocked_sphere_study.py ruler`; theory manual 13o.7): the
+  stand-off ruler `standoff_3d` reads +7.9 / +4.8 / +3.1 % high on the coarse / medium / fine blocked meshes (41k /
+  140k / 472k hexahedra), first order in the cell size. Cause: the cells on the stagnation line are thin shells
+  ~0.13 R wide whose centroids lie off the axis, so node values on the axis carry off-axis pressure. A flat known shock
+  instead of the curved one (radius R / 0.634) changes the bias by < 1 %: the calibrated reading is robust.
+* **8. Blocked sphere, first run: NOT consistent** (coarse, Green-Gauss, 20,000 iterations, 403 s): residual stuck at
+  ~2e-2, nose p / pitot 0.955, nose entropy / exact 0.943, calibrated stand-off 0.2272 R, no positivity fallbacks
+  (prism coarse mesh of the shock-stability stage: 0.989 / 1.0016 / 0.2175 R). Diagnosis, one experiment at a time:
+  * E1 (continue 1,000 iterations, change per cell): forebody steady (mean change of p 1e-4, Cd steady to 5 digits);
+    the unsteady cells are at the shoulder and in the wake (x ~ +0.77 R), as on the prism meshes.
+  * E2: cells close to round-off (sum of face area vectors 5e-15), but the TOTAL TEMPERATURE varies by -8 / +12 % in
+    the forebody (it must be constant in steady Euler). Low pitot pressure WITH low entropy = gas too dense and cold:
+    total enthalpy is not conserved. The worst cells lie along the diagonal y = z (where two ring blocks meet at an
+    angle: skewed cells) at the shock (r ~ 1.2 R) and next to the wall.
+  * E3 (first order) and E4 (least-squares gradients): running.
 

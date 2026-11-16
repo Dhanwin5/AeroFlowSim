@@ -31,7 +31,9 @@ standoff_3d. Read minus exact = the ruler's bias on that mesh. The calibrated st
 the bias at that position (the bias is found by bisection: the exact Delta whose reading equals the run's reading).
 
 Usage:  python tools/blocked_sphere_study.py ruler            the known-shock test on the three meshes (fast)
-        python tools/blocked_sphere_study.py run LEVEL GRAD   one run (LEVEL coarse / medium / fine; GRAD gg / lsq)
+        python tools/blocked_sphere_study.py run LEVEL GRAD [INPUTS_JSON TAG]
+                                                              one run (LEVEL coarse / medium / fine; GRAD gg / lsq;
+                                                              optional extra template inputs and a file-name tag)
         python tools/blocked_sphere_study.py table            the table of all finished runs
 Results are written to validation/results/blocked_sphere/ (JSON, one file per run).
 """
@@ -205,7 +207,8 @@ def _free_memory_gb():
     return int(text.split("MemAvailable:")[1].split()[0]) / 2**20
 
 
-def run(level, grad):
+def run(level, grad, extra=None, tag=""):
+    """One run; extra = more template inputs (one change at a time), tag = suffix of the result file."""
     free = _free_memory_gb()
     print(f"free memory {free:.1f} GB", flush=True)
     if free < 6.0:
@@ -219,11 +222,11 @@ def run(level, grad):
         if time.time() - last[0] > 60.0:
             last[0] = time.time()
             print(f"  it {it:6d}  residual {res:.3e}", flush=True)
-    out = aeroflowsim.run_case("cases/external_3d", {**INPUTS, "gradient": GRADIENTS[grad]}, mesh=mesh,
+    out = aeroflowsim.run_case("cases/external_3d", {**INPUTS, "gradient": GRADIENTS[grad], **(extra or {})}, mesh=mesh,
                                progress=progress)
     r = out.result
     p_inf = out.params["p_inf"]
-    row = {"level": level, "gradient": GRADIENTS[grad], "cells": mesh.n_cells, "status": r.info["status"],
+    row = {"level": level, "gradient": GRADIENTS[grad], "extra": extra or {}, "cells": mesh.n_cells, "status": r.info["status"],
            "iterations": r.iterations, "converged": bool(r.converged), "time": time.time() - t0,
            "positivity_total": r.info["positivity_events"], "positivity_last": r.info.get("positivity_last")}
     if r.info["status"] != "diverged":
@@ -234,6 +237,11 @@ def run(level, grad):
         p_fit, s_fit = V.nose_values(mesh, r.fields["p"].values, rho, p_inf, rho_inf, gamma)
         pitot, s_exact = V.exact_nose(MACH, gamma)
         reading = V.standoff_3d(out, MACH)
+        T0 = r.fields["T0"].values
+        T0_inf = float(T0[np.argmin(mesh.cell_centres[:, 0])])
+        fore = mesh.cell_centres[:, 0] < -0.3 * R                  # total temperature must be constant (steady Euler)
+        row["T0_error_forebody_max"] = float(np.abs(T0[fore] / T0_inf - 1.0).max())
+        row["T0_error_forebody_mean"] = float(np.abs(T0[fore] / T0_inf - 1.0).mean())
         row.update({"standoff_read": reading, "standoff_calibrated": calibrate(out, reading, p_inf),
                     "p_nose": p_fit / pitot, "s_nose": s_fit / s_exact, "Cd": r.key_numbers["Cd"][0]})
         faces, rate = recorder.faces()
@@ -250,7 +258,7 @@ def run(level, grad):
                 "worst": [[float(v) for v in fc[k] / R] + [float(rate[k])] for k in np.argsort(-rate)[:5]]}
     print(json.dumps(row, indent=1), flush=True)
     OUT.mkdir(parents=True, exist_ok=True)
-    (OUT / f"{level}_{grad}.json").write_text(json.dumps(row, indent=1))
+    (OUT / f"{level}_{grad}{tag}.json").write_text(json.dumps(row, indent=1))
 
 
 def table():
@@ -276,7 +284,8 @@ if __name__ == "__main__":
     if command == "ruler":
         ruler(sys.argv[2:] or LEVELS)
     elif command == "run":
-        run(sys.argv[2], sys.argv[3])
+        run(sys.argv[2], sys.argv[3], json.loads(sys.argv[4]) if len(sys.argv) > 4 else None,
+            sys.argv[5] if len(sys.argv) > 5 else "")
     elif command == "table":
         table()
     else:
