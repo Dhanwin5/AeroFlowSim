@@ -14,7 +14,35 @@ a half-built part.
 
 ---
 
-## Before you start (written 15 Nov 2026, read this first)
+## Before you start Session B (written 16 Nov 2026, read this first)
+
+**Session A is done** (parts 1-5, commits 613215f ... bc39d6e; ledger entries 0-9 below). `aeroflowsim/blocking/`
+(model, spacing, shapes, association, mesher, operations, templates), determinant / warpage checks,
+`tests/test_blocking.py` (37 tests), theory manual 13o, `tools/blocked_sphere_study.py`. Fast tests pass; GUI tests pass.
+
+**Session B = parts 6-9: GUI, mixed meshes, validation, docs.** Which model for what:
+* **Opus:** part 8 validation (the blocked sphere does not converge on medium / fine meshes: 200-470 positivity
+  fallbacks per iteration behind the shoulder, x 0.66-0.95 R; find out why with one change at a time before registering
+  anything); part 7 mixed meshes (prisms / pyramids where blocks meet unstructured zones); new 3D templates (cone, wing
+  C-grid, nozzle butterfly).
+* **Sonnet:** part 6 GUI building once the design below is fixed, part 9 docs and tutorials.
+
+**What Session A left for Session B (from the ledger):**
+1. **Tie split faces.** Splitting an O-grid ring leaves the new interior faces flat; they sagged 0.3 R on the sphere and
+   made every first flow result wrong (ledger 8). The GUI must offer "tie the new faces to a sphere / cylinder / offset
+   of the body" on split and show sagging faces (largest distance of a face's middle from its surface) before meshing.
+   Consider a check in `mesh_blocking` that warns about them for script users too.
+2. Show associations in colour and let the user change them (automatic association can pick the wrong surface when two
+   are about equally near).
+3. Mesher in the helper process (`tasks.py`, Stop / Cancel); only the affected blocks re-meshed after an edit (today
+   everything is rebuilt: 472k cells in about a minute).
+4. CGNS structured multi-block export; smart-rule spacing suggestions (first cell from y+, cells at the shock).
+5. Whether `external_2d` switches to the blocking templates (identical nodes to 2e-14 m): ask the user.
+6. `post/fields.field_choices_3d` is dead code: ask the user before deleting it.
+7. Blocked sphere numbers to beat (13o.7): stand-off 0.2164 R on 472k cells, extrapolated 0.213-0.214 R; nose p 0.991
+   of pitot; nose entropy 1.007 and falling with refinement. The stand-off ruler reads within 1.1 % on these meshes.
+
+## Before Session A (written 15 Nov 2026; kept for the record)
 
 **State of the repository.** `validation/report.md` (full set, 14 Nov): 35 of 36 cases pass; the only FAIL is
 `euler2d_cylinder_triangles` (Billig row; a reference question, not this stage). Stages done since this file was
