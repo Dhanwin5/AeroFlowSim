@@ -37,8 +37,8 @@ a half-built part.
 3. Mesher in the helper process (`tasks.py`, Stop / Cancel); only the affected blocks re-meshed after an edit (today
    everything is rebuilt: 472k cells in about a minute).
 4. CGNS structured multi-block export; smart-rule spacing suggestions (first cell from y+, cells at the shock).
-5. Whether `external_2d` switches to the blocking templates (identical nodes to 2e-14 m): ask the user.
-6. `post/fields.field_choices_3d` is dead code: ask the user before deleting it.
+5. Done 16 Nov 2026 (user's yes): `external_2d` makes its structured grids through `templates.structured_mesh_from_blocks`
+   (same nodes to 1.7e-14 m on 24 grids, numbered differently); `field_choices_3d` deleted.
 7. Blocked sphere numbers to beat (13o.7): stand-off 0.2164 R on 472k cells, extrapolated 0.213-0.214 R; nose p 0.991
    of pitot; nose entropy 1.007 and falling with refinement. The stand-off ruler reads within 1.1 % on these meshes.
 
@@ -334,3 +334,8 @@ this stage opens unchanged.
   * FOR SESSION B (part 8): before registering a blocked sphere, make the wake converge (look at the cells behind the
     shoulder, the limiter, the fallback) and check the forebody is steady; target a reference with the 13m recipe.
 
+* **10. external_2d switched to the blocking path; field_choices_3d deleted** (16 Nov 2026, user's yes): same nodes to
+  1.7e-14 m on 24 grids (4 shapes x 3 presets x full/half), only the node numbering differs; 150 tests pass.
+  NOT YET DONE: rerun `validation/run_all.py viscous_cylinder_re40 euler3d_sphere` (both build structured external_2d
+  grids; numbers may move at round-off) and report any change to the user (rule 4). The first rerun was stopped
+  when the user shut down; `validation/report.md` is unchanged.

@@ -20,8 +20,8 @@ from aeroflowsim.gases import gas_model
 from aeroflowsim.gmsh_mesh import Domain, GmshSettings, estimate_external_cells, external_mesh
 from aeroflowsim.nozzle_mesh import Inflation
 from aeroflowsim.shapes import make_profile
-from aeroflowsim.structured_mesh import (PRESETS, StructuredSettings, estimate_structured_cells, grid_kind,
-                                         structured_mesh)
+from aeroflowsim.blocking.templates import structured_mesh_from_blocks
+from aeroflowsim.structured_mesh import PRESETS, StructuredSettings, estimate_structured_cells, grid_kind
 
 CASE_DIR = Path(__file__).resolve().parent
 
@@ -85,7 +85,9 @@ def build_mesh(params):
     Patches: wall, farfield, and symmetry or axis for a half domain (the same names for both mesh types)."""
     profile = geometry(params)
     if structured(params):
-        return structured_mesh(profile, structured_settings(params, profile))
+        # made through the blocking model (aeroflowsim/blocking/): the same nodes as structured_mesh.structured_mesh
+        # to round-off (tests/test_blocking.py), and the same blocks the blocking GUI will show and edit
+        return structured_mesh_from_blocks(profile, structured_settings(params, profile))
     return external_mesh(profile, domain(params, profile), settings(params, profile))
 
 

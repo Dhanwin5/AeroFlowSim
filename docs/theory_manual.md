@@ -1829,8 +1829,8 @@ existing neighbour volume ratio, its "angle" the existing smallest angle.)
 domain, three for the full ring; C-grid: six blocks, the wake cut being an edge shared by the two wake blocks). Their
 blocks are filled "wall normal" (the grid lines of `structured_mesh.grid_lines`: leaving the wall at right angles with an
 exact first layer), and their wall and far-field edges carry the node fractions as tables on the real curves. The nodes
-agree with `structured_mesh.py` to 2e-14 m on six grids (the test limit is 1e-12). `external_2d` still uses
-`structured_mesh.py`.
+agree with `structured_mesh.py` to 2e-14 m on six grids (the test limit is 1e-12). Since 16 Nov 2026 `external_2d`
+makes its structured grids this way (the user's choice); `structured_mesh.py` keeps the layout and grid-line code.
 
 ### 13o.7 Mach 3 sphere on a blocked O-grid (a study, not a validation case)
 

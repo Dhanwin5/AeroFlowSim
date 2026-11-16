@@ -182,16 +182,6 @@ def available_fields(sol) -> list:
     return [field_info(sol, n) for n in names]
 
 
-def field_choices_3d(sol) -> list:
-    """[(name, "label [unit]")] for the 3D Results view: the stored fields and the derived ones that hold in 3D."""
-    skip = {"aspect_ratio", "non_orthogonality", "volume_ratio"}
-    out = []
-    for info in available_fields(sol):
-        if info.name not in skip:
-            out.append((info.name, f"{info.label} [{info.unit or '-'}]"))
-    return out
-
-
 def field_values(sol, name) -> np.ndarray:
     """(C,) cell values of a field [SI]. Cached per solution."""
     cache = sol._cache.setdefault("fields", {})
