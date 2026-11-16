@@ -1,0 +1,21 @@
+{
+ "level": "coarse",
+ "gradient": "Green-Gauss (node values)",
+ "extra": {
+  "quarter_domain": false
+ },
+ "cells": 82944,
+ "status": "converged",
+ "iterations": 2480,
+ "converged": true,
+ "time": 106.99936199188232,
+ "positivity_total": 359,
+ "positivity_last": 0,
+ "T0_error_forebody_max": 0.03194043352293885,
+ "T0_error_forebody_mean": 0.0015442530272284758,
+ "standoff_read": 0.21764866636883123,
+ "standoff_calibrated": 0.21527511353421613,
+ "p_nose": 0.9888247406365881,
+ "s_nose": 1.0054632915087125,
+ "Cd": 0.975013651213712
+}

@@ -1,0 +1,16 @@
+{
+ "level": "coarse",
+ "gradient": "Green-Gauss (node values)",
+ "cells": 41472,
+ "status": "max_iterations",
+ "iterations": 20000,
+ "converged": false,
+ "time": 402.594114780426,
+ "positivity_total": 0,
+ "positivity_last": 0,
+ "standoff_read": 0.24544652475819828,
+ "standoff_calibrated": 0.22723657660030672,
+ "p_nose": 0.955303249616307,
+ "s_nose": 0.9430479282331963,
+ "Cd": 0.9754920634207702
+}

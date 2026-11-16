@@ -22,8 +22,10 @@ the new mesher yet; the GUI comes in Session B.
   list one more line (Determinant).
 - **2D O-grid and C-grid as blocks:** the same nodes as before to 2e-14 m (the 2D templates still use the old code).
 - **Mach 3 sphere on a blocked O-grid** (a study, `tools/blocked_sphere_study.py`; not a validation case): the stand-off
-  ruler reads 3 to 8 % high on these meshes when tested on a known shock; the numbers are read calibrated (theory
-  manual 13o.7).
+  coarse mesh converges in 1,900 iterations; on three meshes the stand-off goes 0.2186 -> 0.2173 -> 0.2164 R
+  (extrapolated 0.214 R) and the nose pressure 0.982 -> 0.987 -> 0.991 of pitot; the medium and fine runs stop at the
+  iteration limit with positivity fallbacks behind the shoulder (theory manual 13o.7). Lesson: interior faces made by
+  a split must be tied to a surface, or the shell sags and the flow is wrong.
 
 ## Unreleased - 3D Results workspace (November 2026)
 

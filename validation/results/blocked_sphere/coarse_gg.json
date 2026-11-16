@@ -1,16 +1,19 @@
 {
  "level": "coarse",
  "gradient": "Green-Gauss (node values)",
+ "extra": {},
  "cells": 41472,
- "status": "max_iterations",
- "iterations": 20000,
- "converged": false,
- "time": 402.594114780426,
+ "status": "converged",
+ "iterations": 1900,
+ "converged": true,
+ "time": 37.565064907073975,
  "positivity_total": 0,
  "positivity_last": 0,
- "standoff_read": 0.24544652475819828,
- "standoff_calibrated": 0.22723657660030672,
- "p_nose": 0.955303249616307,
- "s_nose": 0.9430479282331963,
- "Cd": 0.9754920634207702
+ "T0_error_forebody_max": 0.032115468315450424,
+ "T0_error_forebody_mean": 0.0015594201390784661,
+ "standoff_read": 0.22024640286337743,
+ "standoff_calibrated": 0.2185644982289166,
+ "p_nose": 0.981823907625014,
+ "s_nose": 1.0123748918223003,
+ "Cd": 0.9750648331463752
 }

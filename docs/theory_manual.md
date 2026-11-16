@@ -1841,24 +1841,51 @@ ratio 1.5 in every direction: 41,472 / 139,968 / 472,392 hexahedra, smallest det
 error -0.19 % / -0.083 % / -0.037 % (second order: straight-edged cells under a sphere).
 
 **The ruler on a known shock.** A known shock (p_inf ahead, the normal-shock pressure behind, a sphere of radius R / 0.634
-like the real bow shock near the axis, Van Dyke & Gordon), averaged over each cell and read by `standoff_3d`, reads HIGH
-on these meshes:
+like the real bow shock near the axis, Van Dyke & Gordon), averaged over each cell and read by `standoff_3d`:
 
 | level | exact 0.2130 R | 0.2139 R | 0.2154 R | 0.2175 R |
 |---|---|---|---|---|
-| coarse | +7.2 % | +7.9 % | +7.5 % | +8.3 % |
-| medium | +4.8 % | +4.8 % | +4.8 % | +5.0 % |
-| fine | +3.3 % | +3.1 % | +3.1 % | +3.4 % |
+| coarse | +0.60 % | +0.18 % | +1.08 % | +0.17 % |
+| medium | +0.60 % | +0.18 % | +0.59 % | +0.67 % |
+| fine | -0.14 % | +0.18 % | +0.22 % | -0.02 % |
 
-Cause (looked at on the coarse level): the cells that touch the stagnation line are thin shells about 0.13 R wide; their
-centroids lie 0.05 R off the axis and downstream of the axis span they cover, and a node value on the axis can only
-average them, so it carries off-axis pressure and moves the crossing upstream by about one radial cell. A plane known
-shock instead of the curved one changes the bias by less than 1 %, so the calibration depends little on the assumed
-shock shape. The bias falls about as fast as the cell size (first order). On the prism-layer meshes of 13m the same ruler
-was unbiased because their surface cells were 2 mm (0.04 R). Consequence: on a blocked mesh the stand-off must be read
-CALIBRATED (13m), and a finer spacing round the nose is what makes the raw reading trustworthy.
+The reading moves in steps (several exact positions read the same 0.21429 R): the crossing is found between nodes of the
+axis, so the ruler's resolution is about one radial cell. Bias is at most 1.1 %, so the raw and the calibrated readings
+differ by less than 1 %.
 
-The flow runs on these meshes and their numbers are in the ledger of `docs/roadmap/structured_blocking.md`.
+**A lesson about split rings (dented shell).** A first version of the study split the ring at 1.5 R and moved the new
+VERTICES onto that sphere, but left the interior FACES between them tied to nothing. Transfinite interpolation then
+filled them as flat-ish patches that sagged up to 0.3 R inside the sphere in the middle of each block face, and the
+nose lies in the middle of one. On those meshes the ruler read 3 to 8 % high, the flow never converged, the total
+temperature varied by up to 64 % and the nose pressure and entropy were 5 % low. Every one of these came from the mesh:
+with the interior faces tied to the 1.5 R sphere all of them went away. Rule: after a split, every new interior face
+must be tied to the surface it is meant to follow (Session B shows sagging faces before meshing).
+
+**Flow (Mach 3, set-up of `validation/euler3d_sphere`, Green-Gauss and least-squares gradients, 20,000 iterations at
+most).** Stand-off read with the ruler and calibrated, nose values on the stagnation line (pressure / Rayleigh pitot,
+entropy p / rho^gamma / exact normal-shock value):
+
+| mesh | gradient | iterations | stand-off / R | nose p / pitot | nose entropy | fallbacks / it (last) | time |
+|---|---|---|---|---|---|---|---|
+| 41k | GG | 1,900 (converged) | 0.2186 | 0.9818 | 1.0124 | 0 | 38 s |
+| 41k | LSQ | 20,000 (not) | 0.2183 | 0.9819 | 1.0146 | 0 | 400 s |
+| 140k | GG | 20,000 (not) | 0.2173 | 0.9867 | 1.0098 | 242 | 1,365 s |
+| 140k | LSQ | 20,000 (not) | 0.2172 | 0.9873 | 1.0113 | 255 | 1,307 s |
+| 472k | GG | 20,000 (not) | 0.2164 | 0.9905 | 1.0070 | 468 | 7,968 s |
+| 472k | LSQ | 20,000 (not) | 0.2164 | 0.9912 | 1.0080 | 457 | 5,200 s |
+
+Three-mesh study (ratio 1.5, `gci.three_mesh`): stand-off observed order 0.81 (GG) / 0.62 (LSQ), extrapolated 0.2141 R /
+0.2134 R, GCI of the fine mesh 1.3 % / 1.7 %; nose pressure order 0.60 / 0.80, extrapolated 1.004 / 1.001, GCI 1.7 % /
+1.3 %; nose entropy falls towards 1 on refinement (1.012 -> 1.010 -> 1.007, GG) without a clean order (0.21 / 0.03, so
+no extrapolation is given). Orders below 1 and five of six runs stopped at the iteration limit: the GCI values are an
+indication, not a verified uncertainty.
+
+Findings: (1) the entropy error at the nose FALLS with refinement on blocked meshes, while it rose on the prism-layer meshes
+of 13m (1.0016 -> 1.0059); (2) every positivity fallback lies BEHIND the sphere (x = 0.66 to 0.95 R, r = 1.0 to 1.19 R:
+the expansion round the shoulder into the wake), at most 0.9 % of them on the wall, none in the forebody; they grow with
+refinement and are what keeps the medium and fine runs from converging; (3) least squares runs on these meshes (it
+diverged on the thick prism mesh) and agrees with Green-Gauss to 0.1 %; (4) the forebody total-temperature error falls
+from 0.16 % (mean) to 0.08 % with refinement (largest 3 to 5 %, at the shock).
 
 References: Gordon, W. J. & Hall, C. A. (1973) Construction of curvilinear co-ordinate systems and applications to mesh
 generation, Int. J. Numer. Meth. Eng. 7, 461-477. Soni, B. K. (1985) Two- and three-dimensional grid generation for

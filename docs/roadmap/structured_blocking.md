@@ -287,4 +287,22 @@ this stage opens unchanged.
   * FOR SESSION B: splitting an O-grid ring leaves flat interior faces unless they are tied to a surface. The GUI must
     offer "tie the new faces to a sphere / cylinder / offset of the body" when a ring is split, and show sagging
     faces (largest distance of a face's middle from its tied or implied surface) before meshing.
+* **9. Blocked sphere study on the corrected meshes** (16 Nov 2026; numbers read from
+  `validation/results/blocked_sphere/*.json`, table in theory manual 13o.7; NOT registered, no reference or tolerance
+  changed):
+  * Ruler on the known shock, rerun on the corrected meshes: bias -0.14 to +1.08 %, readings in steps of about one
+    radial cell. ENTRY 7 WAS WRONG: its +3 to 8 % bias and its "off-axis shell centroid" explanation came from the
+    dented shell too.
+  * Coarse GG converged (1,900 it, 38 s); coarse LSQ and all medium / fine runs stopped at 20,000 iterations. Calibrated
+    stand-off GG 0.2186 / 0.2173 / 0.2164 R (order 0.81, extrapolated 0.2141 R, GCI fine 1.3 %), LSQ 0.2183 / 0.2172 /
+    0.2164 R (order 0.62, 0.2134 R, 1.7 %). Nose p / pitot GG 0.982 / 0.987 / 0.990 (order 0.60, extrap. 1.004), LSQ
+    0.982 / 0.987 / 0.991 (0.80, 1.001). Nose entropy GG 1.012 / 1.010 / 1.007, LSQ 1.015 / 1.011 / 1.008: falls with
+    refinement (it rose on prism meshes), no clean order.
+  * Positivity fallbacks: all behind the sphere (x 0.66-0.95 R, r 1.0-1.19 R), <= 0.9 % on the wall, none in the
+    forebody; 0 / 200-250 / 460 per iteration at the last iteration on coarse / medium / fine. They are why the finer runs
+    do not converge. Least squares works on blocked meshes and agrees with GG to 0.1 %.
+  * Not checked: whether the forebody of the unconverged medium / fine runs is steady (E1 checked it only on the dented
+    mesh). Fine runs: 7,968 s (GG), 5,200 s (LSQ).
+  * FOR SESSION B (part 8): before registering a blocked sphere, make the wake converge (look at the cells behind the
+    shoulder, the limiter, the fallback) and check the forebody is steady; target a reference with the 13m recipe.
 
