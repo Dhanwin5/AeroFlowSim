@@ -572,8 +572,8 @@ class Geometry3DPage(QWidget):
     def _build_blocking_tab(self):
         self.block_view = None            # blocks.View of the current document
         self.block_edge = None            # the picked block edge (a, b)
-        tab = QWidget()
-        v = QVBoxLayout(tab)
+        inner = QWidget()
+        v = QVBoxLayout(inner)
         v.addWidget(QLabel("Blocks give a structured mesh of hexahedra whose grid lines follow the body. Without a "
                            "blocking the mesh is made of tetrahedra and prism layers.", wordWrap=True))
         row = QHBoxLayout()
@@ -665,6 +665,16 @@ class Geometry3DPage(QWidget):
         remove.setToolTip("Go back to tetrahedra and prism layers (Edit > Undo brings the blocks back)")
         remove.clicked.connect(self.remove_blocking)
         v.addWidget(remove)
+        from PySide6.QtWidgets import QHeaderView
+        for table in (self.block_summary, self.block_edge_rows, self.block_ties):
+            table.setMinimumHeight(130)
+            table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)     # fit the tab: nothing cut off
+        self.block_list.setMinimumHeight(110)
+        tab = QScrollArea(widgetResizable=True)       # the tab scrolls (up and down) instead of squeezing its tables
+        tab.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        from PySide6.QtWidgets import QSizePolicy
+        inner.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)        # follow the tab width
+        tab.setWidget(inner)
         return tab
 
     def _blocking_mode(self):
@@ -674,6 +684,10 @@ class Geometry3DPage(QWidget):
             self.view.pick_kind = "block"
         elif self.view.pick_kind == "block":
             self.view.pick_kind = "face"
+        opacity = 0.25 if on else 1.0              # see-through faces: the blocks inside are visible
+        if self.view.surface_opacity != opacity:
+            self.view.surface_opacity = opacity
+            self.redraw()
 
     def _update_blocking(self):
         document = self.document

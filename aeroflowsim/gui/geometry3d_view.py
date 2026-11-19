@@ -44,6 +44,7 @@ class Geometry3DView(QWidget):
     context_menu = Signal(str, str, QPoint)  # kind, id ("" for empty space), global position
 
     pick_kind = "face"                         # selection filter: "face" (faces / bodies) or "edge"
+    surface_opacity = 1.0                      # see-through faces (the Blocking tab shows the blocks inside)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -149,7 +150,8 @@ class Geometry3DView(QWidget):
             self.surface = surface
             if surface.n_cells:
                 self.surface_actor = p.add_mesh(surface, scalars="rgb", rgb=True, smooth_shading=False,
-                                                show_edges=False, pickable=True, reset_camera=False)
+                                                show_edges=False, pickable=True, reset_camera=False,
+                                                opacity=self.surface_opacity)
         self.edge_ids = [k for k, e in built.edges.items() if any(f not in hidden for f in e.faces)]
         chosen = {e for kind, e in selection if kind == "edge"}
         self.edge_actor = None

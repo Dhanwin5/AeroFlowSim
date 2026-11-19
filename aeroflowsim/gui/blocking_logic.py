@@ -83,12 +83,13 @@ def suggest_template(built, level="medium") -> Suggestion:
     size = float(np.linalg.norm(hi - lo))
     tol = 1e-6 * size
     centre = 0.5 * (lo_b + hi_b)
+    centre[np.abs(centre) < tol] = 0.0
     radius = 0.5 * float(hi_b[0] - lo_b[0])            # the extent along the flow (x) is never cut by a symmetry plane
     reasons = []
     for axis, name in ((1, "y"), (2, "z")):
         if abs(lo_b[axis] - lo[axis]) < tol:            # the wall touches the low side: that side is a symmetry plane
-            centre[axis] = lo[axis]
-            lo[axis] = centre[axis]
+            plane = 0.0 if abs(lo[axis]) < tol else lo[axis]   # (OpenCASCADE boxes are padded by ~1e-7 m)
+            centre[axis] = lo[axis] = plane
             reasons.append(f"The {name} = {lo[axis] / MM:.4g} mm side cuts through the body, so it is treated as a "
                            f"symmetry plane the blocks pass through.")
     extent = np.where(np.abs(lo_b - lo) < tol, (hi_b - centre), 0.5 * (hi_b - lo_b))
@@ -469,7 +470,7 @@ def suggest_duct(built, level="medium") -> Suggestion:
         raise ValueError("A half duct (one symmetry plane) has no butterfly template yet: use the quarter or the full "
                          "duct.")
     x, r = _wall_profile(built)
-    x0, x1 = float(lo[0]), float(hi[0])
+    x0, x1 = (0.0 if abs(v) < tol else float(v) for v in (lo[0], hi[0]))     # (OpenCASCADE pads boxes by ~1e-7 m)
     order = np.argsort(x)
     x, r = x[order], r[order]
     keys = np.round((x - x0) / (1e-6 * size)).astype(np.int64)
