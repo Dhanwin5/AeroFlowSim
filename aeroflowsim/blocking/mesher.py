@@ -195,12 +195,13 @@ class _Nodes:
         return ids
 
 
-def mesh_blocking(blocking, geometry=None, smooth=0, info=None, progress=None) -> Mesh:
+def mesh_blocking(blocking, geometry=None, smooth=0, info=None, progress=None, grids=None) -> Mesh:
     """The mesh of a blocking (see the module docstring).
 
     geometry: a shapes.Geometry or the CAD geometry of the workspace (kernel3d.CadGeometry); None = no projection.
     smooth:   number of elliptic smoothing sweeps inside each block (0 = plain transfinite interpolation).
     progress: optional function(fraction 0 ... 1, text). ValueError in plain words when the blocking has an error.
+    grids:    optional dict, filled with {block id: node numbers (ni, nj[, nk])} (structured CGNS export).
     """
     b = blocking
     errors = [text for level, text in b.check() if level == "error"]
@@ -355,6 +356,8 @@ def mesh_blocking(blocking, geometry=None, smooth=0, info=None, progress=None) -
                 x = winslow(x, smooth)
             grid[inner] = nodes.new(x[inner]).reshape(grid[inner].shape)
         block_ids[block] = grid
+        if grids is not None:
+            grids[block] = grid.copy()
         rows, kinds = _cells(grid, nodes.xyz, dim, block)
         cell_rows.append(rows)
         cell_kinds.append(kinds)

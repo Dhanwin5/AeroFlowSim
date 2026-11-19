@@ -233,20 +233,27 @@ class MeshPage(QWidget):
         project = self.window.project
         if project is None or not is_face_mesh(self.window.mesh):
             return
-        path, _ = QFileDialog.getSaveFileName(
-            self, "Export mesh", str(project.folder / "mesh.vtu"),
-            "ParaView (*.vtu);;Gmsh 2.2 (*.msh);;SU2 (*.su2);;CGNS (*.cgns)")
+        structured = "CGNS structured multi-block (*.cgns)"
+        blocked = project.edited_geometry is not None and bool(getattr(project.edited_geometry, "blocking", None))
+        filters = "ParaView (*.vtu);;Gmsh 2.2 (*.msh);;SU2 (*.su2);;CGNS (*.cgns)" + (f";;{structured}" if blocked else "")
+        path, chosen = QFileDialog.getSaveFileName(self, "Export mesh", str(project.folder / "mesh.vtu"), filters)
         if path:
-            self.export_to(path)
+            self.export_to(path, structured=chosen == structured)
 
-    def export_to(self, path):
-        """Write the mesh to `path` in the format of its ending (the saved .vtu is copied as it is)."""
+    def export_to(self, path, structured=False):
+        """Write the mesh to `path` in the format of its ending (the saved .vtu is copied as it is); structured:
+        a blocked mesh as structured multi-block CGNS (one zone per block)."""
         from pathlib import Path
 
         from aeroflowsim.mesh_io import write_mesh
-        source = self.window.project.mesh_dir / "mesh.vtu"
+        project = self.window.project
+        source = project.mesh_dir / "mesh.vtu"
         try:
-            if Path(path).suffix.lower() == ".vtu" and source.is_file():
+            if structured:
+                from aeroflowsim.workspace_mesh import export_structured_cgns
+                params = project.params_for(("geometry", "mesh"))
+                export_structured_cgns(project.edited_geometry, project.replay_context(params), path)
+            elif Path(path).suffix.lower() == ".vtu" and source.is_file():
                 shutil.copy2(source, path)
             else:
                 write_mesh(self.window.mesh, path)

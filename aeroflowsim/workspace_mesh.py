@@ -91,7 +91,7 @@ def mesh_for(case, params, document=None, folder=None):
                           lambda built: case.workspace_settings(params, built))
 
 
-def blocked_mesh(document, context=None, progress=None):
+def blocked_mesh(document, context=None, progress=None, grids=None):
     """The structured multi-block mesh of a 3D document that has a blocking (aeroflowsim/blocking/): the blocking
     history is replayed with the document's CAD faces open, so block sides tied to them (also by "Tie faces
     automatically") are projected onto the real surfaces, and the boundary names come from the document.
@@ -102,10 +102,24 @@ def blocked_mesh(document, context=None, progress=None):
         blocking, messages, failed = document.blocking.replay(cad)
         if failed:
             raise ValueError(" ".join(text for level, text in messages if level == "error"))
-        mesh = mesh_blocking(blocking, cad, progress=progress)
+        mesh = mesh_blocking(blocking, cad, progress=progress, grids=grids)
+        if grids is not None:
+            grids["__blocking__"] = blocking
     if messages:
         mesh.info["blocking_messages"] = [text for level, text in messages]
     return mesh
+
+
+def export_structured_cgns(document, context, path):
+    """Write the blocked mesh of a 3D document as structured multi-block CGNS (one zone per block, 1-to-1
+    connections, boundary conditions); the mesh is made again (the same as the Mesh step makes it)."""
+    from aeroflowsim.blocking.cgns import write_cgns_structured
+    if not document.blocking:
+        raise ValueError("Only a blocked mesh (Blocking tab of the Geometry step) has a structured form.")
+    grids = {}
+    mesh = blocked_mesh(document, context, grids=grids)
+    blocking = grids.pop("__blocking__")
+    return write_cgns_structured(path, blocking, mesh.nodes, grids)
 
 
 def estimate_cells(built, settings) -> int:

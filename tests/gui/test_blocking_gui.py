@@ -169,3 +169,19 @@ def test_nozzle_gets_the_butterfly_template(qtbot, window, tmp_path):
     assert page.document.blocking.operations[0]["name"] == "duct_butterfly"
     assert "throat" in page.block_reasons.text()
     assert page.block_list.count() == 9                    # 3 segments x (core + 2 ring blocks)
+
+
+def test_structured_cgns_export(qtbot, window, tmp_path):
+    pytest.importorskip("h5py")
+    from aeroflowsim.blocking.cgns import read_structured_zones
+    page = _page(window, tmp_path)
+    page.block_level.setCurrentText("coarse")
+    page.block_make_button.click()
+    window.go_to("mesh")
+    window.generate_mesh()
+    _wait_job(qtbot, window)
+    out = tmp_path / "blocks.cgns"
+    window.pages["mesh"].export_to(str(out), structured=True)
+    zones = read_structured_zones(out)
+    assert len(zones) == 8
+    assert sum(np.prod([n - 1 for n in z["xyz"].shape[:-1]]) for z in zones.values()) == window.mesh.n_cells
