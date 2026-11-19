@@ -258,3 +258,23 @@ def test_nozzle_suggestion_and_blocked_mesh(nozzle):
     assert mesh.cell_volumes.sum() / exact == pytest.approx(polygon, rel=3e-3)
     assert {p.name for p in mesh.patches} == {"inlet", "outlet", "wall", "symmetry"}
     assert BL.stale_template(new, built) == ""
+
+
+def test_plain_split_of_the_shell_sags_and_the_round_split_does_not(sphere):
+    *_, doc, built = sphere
+    new = BL.with_template(doc, BL.suggest_template(built, "coarse"))
+    assert BL.sagging_faces(new) == []                     # the template shell is tied to its helper sphere
+    s = new.blocking.operations[0]["settings"]
+    c, R = np.array(s["centre"]), s["radius"]
+    view = BL.View(new)
+    radial = next(e for e in view.edges
+                  if abs(np.linalg.norm(view.blocking.vertices[e[0]] - c) - R) < 1e-9 * R and
+                  np.linalg.norm(view.blocking.vertices[e[1]] - c) > 1.2 * R and
+                  np.linalg.norm(view.blocking.vertices[e[1]] - c) < 1.6 * R)
+    plain = BL.with_split(new, radial, 0.5)
+    sag = BL.sagging_faces(plain)
+    assert sag and max(v for _, v, _ in sag) > 0.01 * R
+    assert any("sags" in t for _, t in BL.View(plain).check_rows())
+    rounded = BL.with_round_split(new, radial, 0.5)
+    assert BL.sagging_faces(rounded) == []
+    assert len(BL.View(rounded).blocking.helpers) == 2

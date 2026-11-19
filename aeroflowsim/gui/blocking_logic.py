@@ -214,6 +214,7 @@ class View:
     operations put them; the mesher later projects edge and face nodes onto the tied surfaces)."""
 
     def __init__(self, document):
+        self.document = document
         self.blocking, messages, self.failed = document.blocking.replay()
         # without the CAD the automatic ties cannot be redone here; the mesher does them (not a problem to show)
         self.messages = [(level, text) for level, text in messages if "geometry is not available" not in text]
@@ -267,6 +268,13 @@ class View:
         rows = list(self.messages)
         if self.blocking.blocks:
             rows += self.blocking.check()
+        sag = sagging_faces(self.document, self.blocking)
+        if sag:
+            worst = max(sag, key=lambda item: item[1] / item[2])
+            rows.append(("warning", f"{len(sag)} inner block face(s) lie on a sphere round the body but are flat: "
+                                    f"the worst sags by {worst[1] / MM:.3g} mm ({100 * worst[1] / worst[2]:.0f} % of "
+                                    "its size) and pulls the cells with it. Split that shell again with Split here, "
+                                    "which ties the new faces to a sphere by itself."))
         free = sum(1 for s in self.states if s == FREE)
         if free:
             rows.append(("warning", f"{free} outer block edge(s) belong to faces that are not tied to any surface: "
@@ -502,3 +510,68 @@ def suggest(built, level="medium") -> Suggestion:
     """The template that fits the geometry: the butterfly O-grid for a duct or nozzle, else the O-grid around a
     round body."""
     return suggest_duct(built, level) if is_duct(built) else suggest_template(built, level)
+
+
+# =============================================================================================
+# Sagging faces (structured blocking, Session A finding 1)
+# =============================================================================================
+SAG_LIMIT = 0.01            # an inner face that sags more than this x its size is reported [-]
+
+
+def _sphere_centre(document):
+    """Centre of the sphere O-grid template [m], or None when the blocking has none."""
+    for op in document.blocking.operations:
+        if op["type"] == "template" and op["name"] == "sphere_ogrid" and not op["suppressed"]:
+            return np.asarray(op["settings"].get("centre", [0.0, 0.0, 0.0]), dtype=float)
+    return None
+
+
+def sagging_faces(document, blocking=None) -> list:
+    """[(side key, sag [m], size [m])] of the inner block faces whose four corners lie on one sphere about the
+    template centre but that are tied to nothing: the mesher fills them flat between their corners, so their middle
+    lies inside that sphere by `sag` (up to 0.3 R on the sphere O-grid, which spoilt every first flow result)."""
+    centre = _sphere_centre(document)
+    if centre is None:
+        return []
+    b = blocking if blocking is not None else document.blocking.replay()[0]
+    boundary = set(b.boundary_sides())
+    out = []
+    for key in b.sides():
+        if key in boundary or b.side_assoc.get(key, {}).get("surface"):
+            continue
+        corners = np.array([b.vertices[v] for v in b.side_vertices(key)])
+        r = np.linalg.norm(corners - centre, axis=1)
+        if r.max() - r.min() > 1e-6 * r.max():
+            continue                                    # not a face on a sphere about the centre
+        middle = corners.mean(axis=0)                   # the bilinear middle of the flat face
+        sag = float(r.mean() - np.linalg.norm(middle - centre))
+        size = float(np.linalg.norm(corners.max(axis=0) - corners.min(axis=0)))
+        if sag > SAG_LIMIT * size:
+            out.append((key, sag, size))
+    return out
+
+
+def with_round_split(document, edge, fraction=0.5):
+    """A split of a RADIAL edge of the sphere O-grid that follows a sphere: a helper sphere through the split point
+    is added and the split is made onto it, so the new inner faces do not sag. Any other edge: a plain split."""
+    centre = _sphere_centre(document)
+    if centre is None:
+        return with_split(document, edge, fraction)
+    b, _, _ = document.blocking.replay()
+    a, c = (np.asarray(b.vertices[v], dtype=float) for v in edge)
+    da, dc = a - centre, c - centre
+    radial = abs(np.linalg.norm(da) - np.linalg.norm(dc)) > 1e-6 * max(np.linalg.norm(da), np.linalg.norm(dc)) and \
+        np.linalg.norm(np.cross(da, dc)) < 1e-6 * np.linalg.norm(da) * np.linalg.norm(dc)
+    if not radial:
+        return with_split(document, edge, fraction)
+    radius = float(np.linalg.norm(a + float(fraction) * (c - a) - centre))
+    names = set(b.helpers)
+    name = next(f"sphere{k}" for k in range(1, 1000) if f"sphere{k}" not in names)
+    new = document.copy()
+    new.blocking = document.blocking.copy()
+    new.blocking.add("helper", name=name, spec={"shape": "sphere", "centre": centre.tolist(), "radius": radius})
+    new.blocking.add("split", edge=list(edge), fraction=float(fraction), onto=name)
+    blocking, messages, failed = new.blocking.replay()
+    if failed:
+        raise ValueError(" ".join(t for level, t in messages if level == "error"))
+    return new

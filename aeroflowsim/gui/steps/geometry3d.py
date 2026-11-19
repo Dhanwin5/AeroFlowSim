@@ -751,7 +751,7 @@ class Geometry3DPage(QWidget):
     def split_blocks(self):
         if self._need_edge():
             f = self.block_fraction.value()
-            self._block_commit(lambda: blocks.with_split(self.document, self.block_edge, f), "Split blocks")
+            self._block_commit(lambda: blocks.with_round_split(self.document, self.block_edge, f), "Split blocks")
 
     def selected_blocks(self) -> list:
         lst = getattr(self, "block_list", None)
