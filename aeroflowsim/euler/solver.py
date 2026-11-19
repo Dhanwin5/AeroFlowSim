@@ -161,6 +161,7 @@ class EulerSolver:
         self.boundary_normals = g.normals[nI:]
         self.full_circle = full_circle
         self.psi_frozen = None
+        self.w_frozen = None                 # monotone shock weight while the limiter is frozen (_monotone_weight)
         self.last_limited = 0           # cells whose implicit update was scaled down (Numerics.update_limit)
         self.last_positivity = 0
         self.boundary_flux = None       # (n_vars, B) flux x flux area of the last residual evaluation
@@ -353,11 +354,13 @@ class EulerSolver:
         if second_order:
             grad = self.grad.gradient(W, Wb_face)            # (n_vars, dim, C)
             dW = g.change_to_faces(grad)                     # unlimited changes to the faces (n_vars, C, k)
+            psi = limiter_factors(g, grad, W, Wb_face, self.numerics.limiter, self.numerics.venkat_k,
+                                  self.L_ref, self.scales, delta=dW)
             if self.psi_frozen is not None:
+                # monotone freeze: a frozen limiter may only fall (never chatter up and down) and is never less
+                # limited than the live one, so the reconstruction stays bounded (theory manual 13c)
+                np.minimum(self.psi_frozen, psi, out=self.psi_frozen)
                 psi = self.psi_frozen
-            else:
-                psi = limiter_factors(g, grad, W, Wb_face, self.numerics.limiter, self.numerics.venkat_k,
-                                      self.L_ref, self.scales, delta=dW)
             self.last_psi = psi
             dW *= psi[:, :, None]
             WL = W[:, own] + dW[:, own, g.owner_slot]
@@ -377,6 +380,8 @@ class EulerSolver:
             WR = np.concatenate([W[:, nb], ghost_c], axis=1)
 
         weight = self._shock_weight(W, ghost_c) if self.numerics.carbuncle_fix else None
+        if weight is not None and second_order:
+            weight = self._monotone_weight(weight)
         F = hybrid_flux(WL, WR, g.normals, self.gas, weight)
         FA = F * g.flux_areas
         self.face_mass_flux = FA[0].copy()                   # [kg/s per radian or per m]: turbulence convection
@@ -413,15 +418,15 @@ class EulerSolver:
                 kn.gradients_csr(K.X, K.indptr, K.indices, K.data, K.grad)
             else:
                 kn.gradients(K.X, K.slot_other, K.coef_other, K.coef_self, K.grad)
+            code = {VENKATAKRISHNAN: kn.VENKAT_CODE, BARTH_JESPERSEN: kn.BARTH_CODE}.get(self.numerics.limiter,
+                                                                                     kn.NONE_CODE)
+            if code == kn.VENKAT_CODE:
+                self._limiter_size(W, K.size)
+            kn.limiter(code, W, K.X, K.grad, K.slot_other, K.slot_used, K.slot_offset, g.cell_size,
+                       float(self.numerics.venkat_k), float(self.L_ref), K.size, psi)
             if self.psi_frozen is not None:
+                np.minimum(self.psi_frozen, psi, out=self.psi_frozen)    # monotone freeze (as the NumPy path)
                 psi = self.psi_frozen
-            else:
-                code = {VENKATAKRISHNAN: kn.VENKAT_CODE, BARTH_JESPERSEN: kn.BARTH_CODE}.get(self.numerics.limiter,
-                                                                                         kn.NONE_CODE)
-                if code == kn.VENKAT_CODE:
-                    self._limiter_size(W, K.size)
-                kn.limiter(code, W, K.X, K.grad, K.slot_other, K.slot_used, K.slot_offset, g.cell_size,
-                           float(self.numerics.venkat_k), float(self.L_ref), K.size, psi)
             self.last_psi = psi
         kn.reconstruct(W, K.grad, psi, g.owner, g.neighbour, g.owner_slot, g.neighbour_slot, K.slot_offset,
                        bool(second_order), K.WL, K.WR)
@@ -429,6 +434,8 @@ class EulerSolver:
         use_weight = bool(self.numerics.carbuncle_fix)
         if use_weight:
             kn.shock_weight(W, ghost_c, g.owner, g.neighbour, K.normals, K.slot_face, K.s_face, K.s_cell, K.weight)
+            if second_order:
+                K.weight[:] = self._monotone_weight(K.weight)
         kn.fluxes(K.WL, K.WR, W, ghost_c, g.owner, g.neighbour, K.normals, g.flux_areas, K.weight, use_weight,
                   bool(second_order), K.R, K.cv, K.gamma, K.FA, K.bad)
         self.last_positivity = int(np.count_nonzero(K.bad))
@@ -512,6 +519,22 @@ class EulerSolver:
             if iso.any():
                 out[0, w[iso]] = Wb_in[-1, w[iso]] / (self.gas.R * self.wall_T[iso])
         return out
+
+    def _monotone_weight(self, weight):
+        """Once the limiter is frozen, the HLLE blend weight is frozen the same way: it may only rise.
+
+        The sensor's compression test (pressure rises in the flow direction) flips with the sign of a tiny normal
+        velocity near a stagnation point, so the weight of a few faces at the bow shock jumped between 0 and 0.7 for
+        ever and kept the residual from converging (theory manual 13c). Rising only, each face can only move towards
+        the more dissipative HLLE flux, and it settles."""
+        if self.psi_frozen is None:
+            self.w_frozen = None
+            return weight
+        if self.w_frozen is None or self.w_frozen.shape != weight.shape:
+            self.w_frozen = np.array(weight, dtype=float)
+        else:
+            np.maximum(self.w_frozen, weight, out=self.w_frozen)
+        return self.w_frozen
 
     def _shock_weight(self, W, ghost_c):
         """HLLE blend weight per face from a pressure-jump sensor (flux.py, carbuncle fix).

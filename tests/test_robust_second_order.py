@@ -218,3 +218,34 @@ def test_switching_the_options_on_in_an_old_2d_project_and_running_from_the_comm
     again.save()
     assert main(["run", str(project.folder)]) in (0, 2)          # 2: validity warnings (40 iterations only)
     assert Project.open(project.folder).load_results()["result"].iterations == 60
+
+
+# ---- monotone limiter freeze (theory manual 13c, 19 Nov 2026) ----------------------------------------
+
+def test_frozen_limiter_keeps_the_sphere_wake_physical():
+    """A plainly frozen limiter let the wake of the Mach 3 sphere drift to T = 0.5 K with 19 positivity fallbacks per
+    iteration and no convergence (2D axisymmetric Fine grid, 3D numerics). With the monotone freeze (psi may only
+    fall, never above the live limiter; the HLLE weight may only rise) it converges with no fallback at all."""
+    import aeroflowsim
+    from aeroflowsim.euler.solver import EulerSolver
+    counts = []
+    original = EulerSolver._residual_numba
+
+    def wrapped(solver, U, second_order, W):
+        out = original(solver, U, second_order, W)
+        counts.append(int(np.count_nonzero(solver.kernels.bad)))
+        return out
+
+    EulerSolver._residual_numba = wrapped
+    try:
+        out = aeroflowsim.run_case("cases/external_2d", {
+            "shape": "Sphere", "sphere.diameter": 0.1, "mesh_type": "Structured C/O-grid", "grid_preset": "Fine",
+            "mach": 3.0, "max_iter": 6000, "gradient": "Green-Gauss (node values)", "venkat_k": 1.0,
+            "update_limit": 0.2, "first_order_iterations": 100, "freeze_limiter": 4.0})
+    finally:
+        EulerSolver._residual_numba = original
+    r = out.result
+    assert r.converged and r.info["limiter_frozen_at"] is not None     # the freeze did happen
+    assert sum(counts) == 0                                             # no face ever fell back to first order
+    T = r.fields["p"].values / (r.fields["rho"].values * 287.05)
+    assert T.min() > 100.0                                              # the wake stays physical [K]

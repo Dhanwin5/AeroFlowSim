@@ -1029,6 +1029,19 @@ with dF_n(U_j; dU_j) = F_n(U_j + dU_j) - F_n(U_j) evaluated exactly (no flux Jac
   colouring; the sweeps are about a third of the cost of one iteration.
 - Limiter chatter: big steps amplify tiny limiter changes, so for implicit runs the stall rule freezes the limiter
   after 2 orders and 200 iterations without a new lowest residual (explicit: 3 orders, 1,000 iterations).
+- **Monotone freeze** (since 19 Nov 2026). A plainly frozen limiter psi_frozen keeps its values while the gradients go
+  on changing, so the reconstruction W_i + psi_frozen grad_i . r_f is no longer bounded by the neighbours. Found on
+  the Mach 3 sphere: on the 2D Fine grid the stall rule froze the limiter at iteration 1,176; until then there was no
+  positivity fallback, afterwards 19 faces fell back in every iteration, the wake drifted to T = 0.5 K and Mach 82
+  and the run never converged (20,000 iterations). Never frozen, the same run converged in 4,815 iterations with a
+  physical wake (T >= 153 K, Mach 4.6). The live limiter is therefore still computed after the freeze and
+
+      psi_used = psi_frozen <- min(psi_frozen, psi_live)            (per cell and variable, every iteration)
+
+  The value can only fall, so it cannot chatter (a non-increasing sequence bounded below by 0 settles); and it is never
+  larger than the live value, so the reconstruction is at least as bounded as with the live limiter (Barth-Jespersen:
+  no undershoot below the smallest neighbour; Venkatakrishnan: only the small undershoot its eps allows). Measured: 2D sphere
+  Fine and Finer (14,400 / 32,400 cells) converge in 2,944 / 3,683 iterations with no fallback at all.
 
 References: Yoon, S. & Jameson, A. (1988), "Lower-upper symmetric-Gauss-Seidel method for the Euler and Navier-Stokes
 equations", AIAA J. 26(9), 1025-1026; Blazek (2015), sec. 6.2.4; Mulder, W. A. & van Leer, B. (1985), "Experiments

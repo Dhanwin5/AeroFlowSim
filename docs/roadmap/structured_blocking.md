@@ -351,3 +351,36 @@ this stage opens unchanged.
   5. Sphere, full domain, blocked AND prism meshes. Done when the fine meshes converge everywhere, wake included, the
      nose values are inside the existing tolerances, and the full validation report (read) says PASS; tell the user
      any validated number that moved.
+* **12. Sphere wake: CAUSE FOUND - the frozen limiter** (19 Nov 2026, 2D axisymmetric control first, as planned;
+  2D sphere, external_2d structured O-grid, the 3D numerics: node Green-Gauss, K = 1, update limit 0.2, LU-SGS):
+  * EA: none of Medium / Fine / Finer converges (20,000 it); the forebody is steady (1e-6 .. 1e-9) but cells in the
+    wake at x = 1.7 R, r = 0.75 R change by factors of 1,000 - 65,000 over 500 iterations; fallback faces sit there and
+    do NOT flicker on Fine / Finer (prediction "flicker" was wrong).
+  * EB (one change: the freeze): limiter frozen on a stall at iteration 1,176 (implicit stall rule: 2 orders, 200
+    iterations without a new lowest residual). 0 fallbacks BEFORE the freeze, 19 per iteration after it; the wake
+    drifts to T = 0.5 K, Mach 82. Never frozen: converges in 4,815 iterations, no fallback, wake T >= 153 K, Mach 4.6.
+    A frozen psi with live gradients is an unbounded reconstruction.
+  * FIX: monotone freeze (`EulerSolver`, both the NumPy and the Numba path): after the freeze the live limiter is still
+    computed and psi_frozen <- min(psi_frozen, psi_live): it can only fall (no chatter) and is never above the live
+    limiter (bounded). Fine 2,944 it, Finer 3,683 it, both converged, ZERO fallbacks. Test
+    `test_frozen_limiter_keeps_the_sphere_wake_physical`; 223 solver tests pass; theory manual 13c.
+  * Second, separate effect on 2D Medium only (4,800 cells): still no convergence, with or without freeze. One change
+    at a time: K = 5, least squares, update limit 0 alone or in pairs: none converge; the full 2D default set does
+    (2,355 it, 0 fallbacks; before the fix 3,062 it with 404 fallbacks). EC: the HLLC/HLLE shock weight flickered
+    0 <-> 0.70 on 16 faces at the bow shock near the axis (its compression test flips with the sign of a tiny normal
+    velocity): the weight is now frozen monotonically too (may only rise once the limiter is frozen). Medium still
+    stalls: nothing switches any more, the residual oscillates 8e-5 .. 4.4e-4. Explicit SSP-RK3: also stalls (6.7e-4
+    at 60,000 it) -> not the CFL ramp. First order: converges. Planar cylinder, same grid and numerics: converges.
+    Pure HLLE (diagnostic): stalls (6.9e-5) -> not a carbuncle. EF: it is the BOW SHOCK NEAR THE AXIS moving by about
+    one cell (pressure amplitude up to 26 % in the shock cells, x = -0.22 R, r < 0.35 R), period ~61 iterations.
+    OPEN: a shock-position limit cycle of the second-order axisymmetric scheme near the axis on the coarse grid
+    (K = 1); Fine / Finer / K = 5 / 2D defaults converge. To be fixed after the 3D test (the 3D quarter sphere has
+    symmetry planes, no axis).
+* **13. 3D after the fix** (medium blocked sphere, 140k hexahedra, Green-Gauss): positivity fallbacks 0 (before:
+  4.5 million in total, ~240 per iteration); nose p / pitot 0.98666, entropy 1.00982, stand-off 0.2173 R: the same
+  to 6 digits as before; still NOT converged in 20,000 iterations. EG (pressure over the last 1,000 iterations): the
+  forebody is steady to 1e-13 and the shoulder to 1e-9; all of the unsteadiness is in the WAKE (14,413 cells), the
+  largest on the rear surface at x ~ 0.75 R (pressure swings above twice its mean), period ~250 iterations, and the
+  worst cells lie next to the two symmetry planes. Open question, answered by experiment: physical (an unsteady
+  separated inviscid wake) or numerical (symmetry-plane treatment)? EH: the same mesh as a HALF domain (one plane).
+  NOT DONE: the full validation run with the monotone freeze (it may move validated numbers: report every change).
