@@ -471,3 +471,13 @@ this stage opens unchanged.
     0.9988 (medium 24,180), 0.9905 (fine 81,783); thrust ratio 1.0012, 0.9959, 0.9887. The ratio moves AWAY from 1
     with refinement: not explained yet. First controlled check running: the axisymmetric reference on four grids
     (100x20 ... 800x160), to see whether the reference itself is mesh-dependent (sharp throat, Rcu = Rcd = 0).
+* **20. Nozzle pre-study explained** (20 Nov 2026): the axisymmetric reference itself depends on the mesh. nozzle_axi
+  mass flow 6.7631e-5 (2,000 cells), 6.7213e-5 (8,000), 6.7002e-5 (32,000), 6.6893e-5 kg/s (128,000): differences
+  halve with each refinement (observed order 1.0: the sharp throat, Rcu = Rcd = 0), Richardson extrapolation
+  6.678e-5. Against the EXTRAPOLATED value the butterfly results are +1.21 % (coarse), +0.53 % (medium), -0.31 %
+  (fine): the error closes in on zero; of the fine -0.31 %, -0.13 % is the faceting of the circle (18 cells per
+  quarter: polygon / circle 0.99873). The apparent drift of ledger 19 came from comparing with the 8,000-cell
+  reference. For registration (part 8) the comparison must be against the extrapolated axisymmetric value, with a
+  three-mesh study of the 3D blocks by a constant refinement factor (here the levels were not geometric: 8 / 12 / 18
+  round, axial counts from the cell length), and the faceting factor stated. Tolerances to be agreed with the user
+  before the runs.
