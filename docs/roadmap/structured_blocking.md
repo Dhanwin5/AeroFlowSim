@@ -339,3 +339,15 @@ this stage opens unchanged.
   NOT YET DONE: rerun `validation/run_all.py viscous_cylinder_re40 euler3d_sphere` (both build structured external_2d
   grids; numbers may move at round-off) and report any change to the user (rule 4). The first rerun was stopped
   when the user shut down; `validation/report.md` is unchanged.
+* **11. Plan agreed with the user (19 Nov 2026) for the sphere wake; target Monday 23 Nov.** The wake behind the
+  sphere has never converged on ANY 3D mesh (prism meshes too): positivity fallbacks in the expansion round the
+  shoulder (x 0.66-0.95 R). Fix it at its cause, one change at a time, each with a written prediction. NO time box, NO
+  set-up change (no cut domain), NO "record as a gap and move on" (the user's explicit rule):
+  1. Rerun `validation/run_all.py viscous_cylinder_re40 euler3d_sphere` (entry 10) and report changes.
+  2. Control: the same flow 2D axisymmetric with the same numerics (2D converges and 3D not -> 3D-specific).
+  3. Record per fallback cell: rho or p negative, in reconstruction or update, local pressure ratio and Mach.
+  4. Remedies one at a time: positivity-preserving limiting (Zhang & Shu 2010), HLLE near vacuum (Einfeldt et al.
+     1991); each first on Toro's near-vacuum double rarefaction (exact solution).
+  5. Sphere, full domain, blocked AND prism meshes. Done when the fine meshes converge everywhere, wake included, the
+     nose values are inside the existing tolerances, and the full validation report (read) says PASS; tell the user
+     any validated number that moved.
