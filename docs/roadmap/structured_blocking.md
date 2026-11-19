@@ -388,3 +388,10 @@ this stage opens unchanged.
   (run with the solver as it was before entry 12): every number in both sections identical, iteration counts
   identical; only wall-clock times differed (the machine was shared with the diagnosis runs, e.g. Mach 6 9,997 s vs
   3,085 s), so `validation/report.md` was left as it was.
+* **15. EH, half domain** (medium, 280k hexahedra): forebody steady to 2e-13; the wake still pulsates (largest swing
+  0.7 x mean pressure instead of 2.3, period ~200 iterations instead of ~250, residual ~8e-5 in a steady band), the
+  worst cells now spread round the rear surface and lie AWAY from the plane. The symmetry planes are not the cause.
+  The evidence points to an unsteady separated inviscid wake; NOT yet proven. Next: (a) a time-accurate run (global
+  time step) of the wake: a definite physical frequency (Strouhal number) would prove it physical; (b) the 2D
+  axisymmetric coarse-grid shock limit cycle near the axis (entry 12) is still open. Full validation started 19 Nov
+  20:05 with the monotone freeze.
