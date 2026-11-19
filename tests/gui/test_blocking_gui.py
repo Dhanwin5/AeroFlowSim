@@ -156,3 +156,16 @@ def test_select_blocks_delete_and_undo(qtbot, window, tmp_path):
     assert page.block_list.count() == 7
     window.undo.undo()
     assert page.block_list.count() == 8
+
+
+def test_nozzle_gets_the_butterfly_template(qtbot, window, tmp_path):
+    project = Project.create("nozzle_3d", tmp_path / "nozzle.afsproj")
+    window.load_project(project)
+    window.go_to("geometry")
+    page = window.pages["geometry"].page3d
+    page.tabs.setCurrentWidget(page.blocking_tab)
+    page.block_level.setCurrentText("coarse")
+    page.block_make_button.click()
+    assert page.document.blocking.operations[0]["name"] == "duct_butterfly"
+    assert "throat" in page.block_reasons.text()
+    assert page.block_list.count() == 9                    # 3 segments x (core + 2 ring blocks)

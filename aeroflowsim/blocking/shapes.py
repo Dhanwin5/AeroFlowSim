@@ -158,6 +158,23 @@ class Extruded:
         return np.column_stack([flat[:, :2], points[:, 2]])
 
 
+class Revolved:
+    """The surface made by turning a profile r(x) (points (n, 2): x, r [m]) about the x axis: a nozzle or duct wall.
+    The closest point keeps the angle round the axis and is the closest point of the profile in that meridian plane
+    (exact for a surface of revolution)."""
+
+    def __init__(self, profile):
+        self.profile = Polyline(np.asarray(profile, dtype=float)[:, :2])
+
+    def project(self, points):
+        p = np.atleast_2d(np.asarray(points, dtype=float))
+        rho = np.hypot(p[:, 1], p[:, 2])
+        foot = self.profile.project(np.column_stack([p[:, 0], rho, np.zeros(len(p))]))
+        safe = np.where(rho > 0.0, rho, 1.0)
+        cy, cz = np.where(rho > 0.0, p[:, 1] / safe, 1.0), np.where(rho > 0.0, p[:, 2] / safe, 0.0)
+        return np.column_stack([foot[:, 0], foot[:, 1] * cy, foot[:, 1] * cz])
+
+
 class Geometry:
     """Named analytic shapes: {id: shape}, with the boundary name and type each one gives to the sides tied to it."""
 

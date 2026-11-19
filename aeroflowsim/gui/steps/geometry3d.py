@@ -582,8 +582,8 @@ class Geometry3DPage(QWidget):
         self.block_level.setCurrentText("medium")
         self.block_level.setToolTip("Cell numbers of the blocked sphere study (coarse 12/28/20, medium 18/42/30, "
                                     "fine 27/63/45 cells around / in the shell / outside it)")
-        make = QPushButton(icon("body"), "O-grid around the body")
-        make.setToolTip(blocks.TEMPLATES["sphere_ogrid"]["text"])
+        make = QPushButton(icon("body"), "Blocks from a template")
+        make.setToolTip("The layout that fits the geometry:<br><b>" + blocks.TEMPLATES["sphere_ogrid"]["title"] + "</b>: " + blocks.TEMPLATES["sphere_ogrid"]["text"] + "<br><b>" + blocks.TEMPLATES["duct_butterfly"]["title"] + "</b>: " + blocks.TEMPLATES["duct_butterfly"]["text"])
         make.clicked.connect(self.make_blocking)
         self.block_make_button = make
         row.addWidget(make, 1)
@@ -721,12 +721,13 @@ class Geometry3DPage(QWidget):
         if self.built is None or self.document is None:
             return
         try:
-            suggestion = blocks.suggest_template(self.built, self.block_level.currentText())
+            suggestion = blocks.suggest(self.built, self.block_level.currentText())
         except ValueError as error:
             QMessageBox.information(self, "Blocking", str(error))
             return
         self.block_reasons.setText("<br>".join(suggestion.reasons))
-        self._block_commit(lambda: blocks.with_template(self.document, suggestion), "O-grid blocks around the body")
+        self._block_commit(lambda: blocks.with_template(self.document, suggestion),
+                           blocks.TEMPLATES[suggestion.name]["title"])
         self.tabs.setCurrentWidget(self.blocking_tab)
 
     def _need_edge(self):

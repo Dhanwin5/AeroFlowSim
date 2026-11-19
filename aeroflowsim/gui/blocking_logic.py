@@ -20,6 +20,7 @@ command, exactly like the geometry edits.
 Lengths in the texts are in mm (like the rest of the workspace); everything stored is in metres.
 """
 
+import math
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -134,6 +135,9 @@ def with_template(document, suggestion: Suggestion):
     s = suggestion.settings
     history.add("template", name=suggestion.name, settings=s)
     history.add("auto_associate", replace=True)
+    if suggestion.name != "sphere_ogrid":
+        new.blocking = history
+        return new
     blocking, messages, failed = history.replay()
     if failed:
         raise ValueError(" ".join(t for _, t in messages))
@@ -324,10 +328,19 @@ def stale_template(document, built) -> str:
     if not ops or built is None or built.empty:
         return ""
     try:
-        now = suggest_template(built, "medium").settings
+        fresh = suggest(built, "medium")
     except ValueError as error:
         return f"The blocks no longer fit the geometry: {error}"
     old = ops[0]["settings"]
+    if fresh.name != ops[0]["name"]:
+        return "The geometry is now of another kind (a body in a free stream or a duct): remake the blocks."
+    now = fresh.settings
+    if fresh.name == "duct_butterfly":
+        same = (len(now["stations"]) == len(old["stations"]) and
+                np.allclose(now["stations"], old["stations"], atol=1e-6 * max(map(abs, now["stations"] + [1e-3]))) and
+                np.allclose(now["radii"], old["radii"], rtol=1e-6))
+        return "" if same else ("The geometry changed after the blocks were made (contour or length): remake the "
+                                "blocks.")
     scale = max(float(np.linalg.norm(np.subtract(*now["box"]))), 1e-300)
     moved = (abs(now["radius"] - old["radius"]) > 1e-6 * scale or
              np.abs(np.subtract(now["centre"], old["centre"])).max() > 1e-6 * scale or
@@ -341,9 +354,10 @@ def stale_template(document, built) -> str:
 def remade(document, built):
     """The template blocking made again for the current geometry, keeping the template's level (cells)."""
     op = next(op for op in document.blocking.operations if op["type"] == "template")
-    level = next((name for name, n in {"coarse": 12, "medium": 18, "fine": 27}.items()
-                  if n == op["settings"].get("n_around")), "medium")
-    return with_template(document, suggest_template(built, level))
+    table = ({k: v[0] for k, v in LEVELS_DUCT.items()} if op["name"] == "duct_butterfly"
+             else {"coarse": 12, "medium": 18, "fine": 27})
+    level = next((name for name, n in table.items() if n == op["settings"].get("n_around")), "medium")
+    return with_template(document, suggest(built, level))
 
 
 def symmetry_sides(document, blocks) -> list:
@@ -395,3 +409,96 @@ def lines_of_blocks(view, blocks) -> list:
     for block in blocks:
         wanted |= {tuple(sorted((a, c))) for _, a, c in view.blocking.block_edges(block)}
     return [k for k, e in enumerate(view.edges) if tuple(sorted(e)) in wanted]
+
+
+# =============================================================================================
+# Ducts and nozzles: the butterfly O-grid
+# =============================================================================================
+TEMPLATES["duct_butterfly"] = {
+    "title": "Butterfly O-grid in a duct or nozzle",
+    "text": ("A square core block along the axis with a ring of blocks out to the wall in every cross-section: no "
+             "squeezed cells on the axis, grid lines meeting the wall at right angles, and block cuts at the inlet, "
+             "the throat and the exit so the cells follow the contour."),
+}
+LEVELS_DUCT = {"coarse": (8, 6), "medium": (12, 10), "fine": (18, 15)}     # cells: quarter circumference, radial
+
+
+def _wall_profile(built):
+    """(x, r) of the wall of a duct about the x axis, from the triangle corners of its wall faces [m]."""
+    pieces = [built.faces[f].triangles.reshape(-1, 3) for f in _wall_faces(built)
+              if built.faces[f].triangles is not None]
+    if not pieces:
+        return np.zeros(0), np.zeros(0)
+    pts = np.vstack(pieces)
+    return pts[:, 0], np.hypot(pts[:, 1], pts[:, 2])
+
+
+def is_duct(built) -> bool:
+    """True when the walls enclose the fluid across the flow (a duct or nozzle about the x axis), False for a body
+    in a free stream (its walls are surrounded by fluid)."""
+    if built is None or built.empty or not _wall_faces(built):
+        return False
+    box = built.bbox()
+    lo, hi = np.array(box[:3]), np.array(box[3:])
+    x, r = _wall_profile(built)          # from the triangles: the face boxes of OpenCASCADE can be too small
+    tol = 1e-6 * float(np.linalg.norm(hi - lo))
+    return bool(len(r) and r.max() >= min(hi[1], hi[2]) - tol and x.max() >= hi[0] - 0.02 * (hi[0] - lo[0]))
+
+
+def suggest_duct(built, level="medium") -> Suggestion:
+    """The butterfly template for a duct or nozzle about the x axis, with reasons (ValueError in plain words when the
+    geometry is not one)."""
+    if not is_duct(built):
+        raise ValueError("The walls do not enclose the flow: the butterfly O-grid is for ducts and nozzles.")
+    box = built.bbox()
+    lo, hi = np.array(box[:3]), np.array(box[3:])
+    size = float(np.linalg.norm(hi - lo))
+    tol = 1e-6 * size
+    if not (abs(lo[1]) < tol or lo[1] < -tol) or not (abs(lo[2]) < tol or lo[2] < -tol):
+        raise ValueError("The duct must lie about the x axis (y = z = 0 on its axis).")
+    quarter = abs(lo[1]) < tol and abs(lo[2]) < tol
+    if not quarter and (abs(lo[1]) < tol or abs(lo[2]) < tol):
+        raise ValueError("A half duct (one symmetry plane) has no butterfly template yet: use the quarter or the full "
+                         "duct.")
+    x, r = _wall_profile(built)
+    x0, x1 = float(lo[0]), float(hi[0])
+    order = np.argsort(x)
+    x, r = x[order], r[order]
+    keys = np.round((x - x0) / (1e-6 * size)).astype(np.int64)
+    ux, start = np.unique(keys, return_index=True)
+    xr = np.array([x[start[i]:(start[i + 1] if i + 1 < len(start) else len(x))].mean() for i in range(len(ux))])
+    rr = np.maximum.reduceat(r, start)                 # the wall radius at each distinct x of the triangle corners
+    k_throat = int(np.argmin(rr))
+    x_throat = float(xr[k_throat])
+    r_in = float(rr[0])
+    flat = np.flatnonzero((xr < x_throat) & (rr >= r_in * (1 - 1e-6)))
+    stations = [x0]
+    reasons = []
+    if len(flat) and xr[flat[-1]] > x0 + 0.05 * (x_throat - x0):
+        stations.append(float(xr[flat[-1]]))
+        reasons.append(f"A cut where the contour starts to converge (x = {stations[-1] / MM:.4g} mm).")
+    if x0 + tol < x_throat < x1 - tol and rr[k_throat] < 0.98 * min(r_in, float(rr[-1])):
+        stations.append(x_throat)
+        reasons.append(f"A cut at the throat (x = {x_throat / MM:.4g} mm, radius {rr[k_throat] / MM:.4g} mm), so a "
+                       f"block face lies exactly where the flow becomes sonic.")
+    stations.append(x1)
+    radii = [float(np.interp(s, xr, rr)) for s in stations]
+    n_around, n_radial = LEVELS_DUCT[level]
+    n_axial = []
+    for a, b, ra, rb in zip(stations, stations[1:], radii, radii[1:]):
+        h = 0.5 * math.pi * min(ra, rb) / n_around                 # the cell size round the circumference [m]
+        n_axial.append(int(max(4, round((b - a) / h))))
+    reasons = [f"{'Quarter' if quarter else 'Full'} duct about the x axis from x = {x0 / MM:.4g} to "
+               f"{x1 / MM:.4g} mm."] + reasons + [
+        f"{n_around} cells round a quarter of the circumference, {n_radial} from the core to the wall; along the "
+        f"axis {', '.join(map(str, n_axial))} cells between the cuts, about as long as they are wide "
+        f"({level} level)."]
+    settings = {"stations": stations, "radii": radii, "domain": "quarter" if quarter else "full",
+                "n_around": n_around, "n_radial": n_radial, "n_axial": n_axial}
+    return Suggestion("duct_butterfly", settings, 0.0, 0, 0, reasons)
+
+
+def suggest(built, level="medium") -> Suggestion:
+    """The template that fits the geometry: the butterfly O-grid for a duct or nozzle, else the O-grid around a
+    round body."""
+    return suggest_duct(built, level) if is_duct(built) else suggest_template(built, level)

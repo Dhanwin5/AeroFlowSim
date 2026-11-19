@@ -290,7 +290,112 @@ def sphere_ogrid(**settings) -> tuple:
     return blocking, geometry
 
 
-TEMPLATES = {"sphere_ogrid": sphere_blocks}
+DUCT_DEFAULTS = {"stations": [], "radii": [], "domain": "quarter", "n_around": 8, "n_radial": 8, "n_axial": [],
+                 "core": 0.55, "wall": "wall", "inlet": "inlet", "outlet": "outlet", "symmetry_y": "symmetry_y",
+                 "symmetry_z": "symmetry_z", "wall_patch": "wall", "inlet_patch": "inlet", "outlet_patch": "outlet"}
+
+
+def duct_butterfly(blocking, op=None, **settings) -> dict:
+    """The butterfly O-grid of a duct or nozzle about the x axis: in every cross-section a square CORE block with a
+    ring of blocks round it out to the wall (the "butterfly" of ICEM), so no cell is squeezed at the axis (a polar
+    grid would have a singular line there) and every grid line meets the wall at about right angles.
+
+    stations: axial positions x_0 < x_1 < ... [m] where the blocks are cut (inlet, throat, exit, ...); radii: the wall
+    radius at each station [m]; n_axial: cells between neighbouring stations (one entry per segment). domain
+    "quarter" (y >= 0, z >= 0: two symmetry planes; core + 2 ring blocks per segment) or "full" (core + 4).
+    n_around: cells along a quarter of the circumference (split between two blocks, so it must be even);
+    n_radial: cells from the core to the wall; core: the core half-width as a share of the radius.
+    The vertices on the wall are placed at their station radius; the ring outer faces are tied to `wall`, the
+    end faces to `inlet` / `outlet`, the faces on y = 0 / z = 0 to the symmetry planes (quarter)."""
+    unknown = sorted(set(settings) - set(DUCT_DEFAULTS))
+    if unknown:
+        raise ValueError(f"duct butterfly: unknown setting(s) {', '.join(unknown)}")
+    p = {**DUCT_DEFAULTS, **settings}
+    xs, rs = [float(x) for x in p["stations"]], [float(r) for r in p["radii"]]
+    if len(xs) < 2 or len(rs) != len(xs) or any(b <= a for a, b in zip(xs, xs[1:])) or min(rs) <= 0.0:
+        raise ValueError("the duct needs at least two stations in increasing x with a radius > 0 at each")
+    n_axial = [int(n) for n in p["n_axial"]] or [8] * (len(xs) - 1)
+    if len(n_axial) != len(xs) - 1 or min(n_axial) < 1:
+        raise ValueError("give one axial cell count (>= 1) per segment between stations")
+    if p["domain"] not in ("quarter", "full"):
+        raise ValueError("the duct domain is 'quarter' or 'full'")
+    if int(p["n_around"]) % 2 or int(p["n_around"]) < 2:
+        raise ValueError("the cells along a quarter of the circumference must be an even number")
+    if not 0.2 <= float(p["core"]) <= 0.8:
+        raise ValueError("the core half-width must be 0.2 ... 0.8 of the radius")
+    label = blocking._label(op)
+    c = float(p["core"])
+    # the cross-section: core corners (y, z as shares of the radius) and ring corners (inner core corner, wall angle)
+    if p["domain"] == "quarter":
+        core = [(0.0, 0.0), (c, 0.0), (c, c), (0.0, c)]
+        ring = [((c, 0.0), 0.0), ((c, c), 45.0), ((0.0, c), 90.0)]
+        loop = [0, 1, 2]                              # ring corners in order, open (it ends on the symmetry planes)
+    else:
+        core = [(-c, -c), (c, -c), (c, c), (-c, c)]
+        ring = [((-c, -c), 225.0), ((c, -c), 315.0), ((c, c), 45.0), ((-c, c), 135.0)]
+        loop = [0, 1, 2, 3, 0]
+    ids = {}
+    for i, (x, r) in enumerate(zip(xs, rs)):
+        for k, (a, b) in enumerate(core):
+            ids[("c", i, k)] = blocking.add_vertex((x, a * r, b * r), f"{label}.s{i}c{k}")
+        for k, (_, angle) in enumerate(ring):
+            t = math.radians(angle)
+            ids[("w", i, k)] = blocking.add_vertex((x, r * math.cos(t), r * math.sin(t)), f"{label}.s{i}w{k}")
+    core_index = {pt: k for k, pt in enumerate(core)}
+    made = []
+    for i in range(len(xs) - 1):
+        def hexa(face, i=i):                          # a quad of the cross-section, swept from station i to i + 1
+            return [ids[(kind, i, k)] for kind, k in face] + [ids[(kind, i + 1, k)] for kind, k in face]
+        made.append(blocking.add_block_from_vertices(hexa([("c", k) for k in range(4)]), f"{label}.g{i}core"))
+        for k in range(len(loop) - 1):
+            k0, k1 = loop[k], loop[k + 1]
+            face = [("c", core_index[ring[k0][0]]), ("w", k0), ("w", k1), ("c", core_index[ring[k1][0]])]
+            made.append(blocking.add_block_from_vertices(hexa(face), f"{label}.g{i}r{k}"))
+    # cells along one core side: a quarter ring block spans 45 degrees (half the quarter), a full one 90
+    half = int(p["n_around"]) // 2 if p["domain"] == "quarter" else int(p["n_around"])
+    first = ids[("c", 0, core_index[ring[0][0]])]
+    blocking.set_count(ids[("c", 0, 0)], ids[("c", 0, 1)], half)
+    blocking.set_count(ids[("c", 0, 1)], ids[("c", 0, 2)], half)
+    blocking.set_count(first, ids[("w", 0, 0)], int(p["n_radial"]))
+    for i, n in enumerate(n_axial):
+        blocking.set_count(ids[("c", i, 0)], ids[("c", i + 1, 0)], n)
+    last = len(xs) - 1
+    for key in blocking.boundary_sides():
+        if not all(v.startswith(label + ".") for v in key):
+            continue
+        tags = [v[len(label) + 1:] for v in key]
+        pts = np.array([blocking.vertices[v] for v in set(key)])
+        if all(t.startswith("s0") and t[2] in "cw" for t in tags):
+            blocking.associate(key, p["inlet"], p["inlet_patch"], "inlet")
+        elif all(t.startswith(f"s{last}") and t[len(str(last)) + 1] in "cw" for t in tags):
+            blocking.associate(key, p["outlet"], p["outlet_patch"], "outlet")
+        elif all("w" in t for t in tags):
+            blocking.associate(key, p["wall"], p["wall_patch"], "wall")
+        elif np.all(np.abs(pts[:, 2]) < 1e-12 * max(rs)):
+            blocking.associate(key, p["symmetry_z"], "symmetry", "symmetry")
+        elif np.all(np.abs(pts[:, 1]) < 1e-12 * max(rs)):
+            blocking.associate(key, p["symmetry_y"], "symmetry", "symmetry")
+    return {"blocks": made}
+
+
+def duct_geometry(profile, stations, settings=None):
+    """(Blocking, Geometry) of a duct about the x axis with analytic surfaces: the wall turned from `profile`
+    (points x, r [m]), inlet / outlet planes at the first / last station, symmetry planes (quarter)."""
+    p = {**DUCT_DEFAULTS, **(settings or {})}
+    profile = np.asarray(profile, dtype=float)
+    radii = np.interp(stations, profile[:, 0], profile[:, 1])
+    geometry = shapes.Geometry()
+    geometry.add(p["wall"], shapes.Revolved(profile), p["wall_patch"], "wall")
+    geometry.add(p["inlet"], shapes.Plane((stations[0], 0, 0), (1, 0, 0)), p["inlet_patch"], "inlet")
+    geometry.add(p["outlet"], shapes.Plane((stations[-1], 0, 0), (1, 0, 0)), p["outlet_patch"], "outlet")
+    geometry.add(p["symmetry_y"], shapes.Plane((0, 0, 0), (0, 1, 0)), "symmetry", "symmetry")
+    geometry.add(p["symmetry_z"], shapes.Plane((0, 0, 0), (0, 0, 1)), "symmetry", "symmetry")
+    blocking = Blocking(3)
+    duct_butterfly(blocking, op="t", **{**(settings or {}), "stations": list(stations), "radii": radii.tolist()})
+    return blocking, geometry
+
+
+TEMPLATES = {"sphere_ogrid": sphere_blocks, "duct_butterfly": duct_butterfly}
 
 
 def apply(blocking, name, settings, op=None):

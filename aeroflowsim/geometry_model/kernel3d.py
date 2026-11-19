@@ -386,11 +386,22 @@ class Kernel3D:
             meta = self.face_meta.get(tag) or FaceMeta(f"surface{tag}", (f"surface{tag}",))
             face_ids[tag] = meta.id
             bodies = [body_ids[v] for v in model.getAdjacencies(2, tag)[0] if v in body_ids]
-            built.faces[meta.id] = Face3D(meta.id, self.face_kind(tag), float(occ.getMass(2, tag)),
-                                          self.face_centre(tag), meta.sources, meta.default_name,
-                                          meta.default_type, bodies,
-                                          box=np.asarray(occ.getBoundingBox(2, tag), dtype=float) +
-                                          np.r_[[BBOX_PAD] * 3, [-BBOX_PAD] * 3])
+            area = float(occ.getMass(2, tag))
+            box = np.asarray(occ.getBoundingBox(2, tag), dtype=float) + np.r_[[BBOX_PAD] * 3, [-BBOX_PAD] * 3]
+            old = built.faces.get(meta.id)
+            if old is not None:
+                # several OpenCASCADE faces with one stable id (a revolved contour of several segments gives one
+                # "wall" face per segment): ONE face of the geometry, as a name given to the id names all of them
+                total = old.area + area
+                old.centroid = (old.area * old.centroid + area * self.face_centre(tag)) / max(total, 1e-300)
+                old.area = total
+                old.box = np.r_[np.minimum(old.box[:3], box[:3]), np.maximum(old.box[3:], box[3:])]
+                old.bodies = list(dict.fromkeys(old.bodies + bodies))
+                if old.kind != self.face_kind(tag):
+                    old.kind = "surface"
+                continue
+            built.faces[meta.id] = Face3D(meta.id, self.face_kind(tag), area, self.face_centre(tag), meta.sources,
+                                          meta.default_name, meta.default_type, bodies, box=box)
         for edge_id, (tag, faces) in self._edges(face_ids).items():
             built.edges[edge_id] = Edge3D(edge_id, self._curve_points(tag, EDGE_SAMPLES), float(occ.getMass(1, tag)),
                                           faces)
@@ -474,7 +485,8 @@ class Kernel3D:
                 kinds, _, nodes = gmsh.model.mesh.getElements(2, tag)
                 tris = [xyz[np.asarray(n, dtype=np.int64).reshape(-1, 3)] for k, n in zip(kinds, nodes) if k == 2]
                 if tris:
-                    built.faces[face_id].triangles = np.vstack(tris)
+                    old = built.faces[face_id].triangles          # pieces with the same id are joined
+                    built.faces[face_id].triangles = np.vstack(([old] if old is not None else []) + tris)
         except Exception:                          # drawing only: an unfilled face is fine
             pass
         finally:
@@ -490,7 +502,9 @@ class CadGeometry:
 
     def __init__(self, kernel, names=None):
         self.model = kernel.gmsh.model
-        self.tags = {(kernel.face_meta.get(t) or FaceMeta(f"surface{t}", ())).id: t for t in kernel.face_tags()}
+        self.tags = {}                  # {face id: [OCC tags]} (a stable id may cover several OCC faces)
+        for t in kernel.face_tags():
+            self.tags.setdefault((kernel.face_meta.get(t) or FaceMeta(f"surface{t}", ())).id, []).append(t)
         self.names = {face: (names or {}).get(face, (face, "wall")) for face in self.tags}
 
     def surfaces(self) -> dict:
@@ -506,17 +520,20 @@ class CadGeometry:
         away. So every answer is checked against the nearest of a grid of samples over the face's parameter range,
         and when the grid is nearer, a Gauss-Newton iteration from that sample (on the face's own parametrisation,
         parameters kept inside their bounds) finds the closest point instead."""
-        tag = self.tags[face_id]
         points = np.atleast_2d(np.asarray(points, dtype=float))
-        grid = self._samples(tag)
         out = np.empty_like(points)
-        for i, p in enumerate(points):
-            q = np.asarray(self.model.getClosestPoint(2, tag, [float(x) for x in p])[0], dtype=float)
-            d = np.linalg.norm(grid[1] - p, axis=1)
-            k = int(np.argmin(d))
-            if d[k] < np.linalg.norm(q - p) * (1.0 - 1e-9):
-                q = self._newton(tag, p, grid[0][k], grid[2])
-            out[i] = q
+        best = np.full(len(points), np.inf)
+        for tag in self.tags[face_id]:                # the nearest of all OCC faces with this id
+            grid = self._samples(tag)
+            for i, p in enumerate(points):
+                q = np.asarray(self.model.getClosestPoint(2, tag, [float(x) for x in p])[0], dtype=float)
+                d = np.linalg.norm(grid[1] - p, axis=1)
+                k = int(np.argmin(d))
+                if d[k] < np.linalg.norm(q - p) * (1.0 - 1e-9):
+                    q = self._newton(tag, p, grid[0][k], grid[2])
+                dist = float(np.linalg.norm(q - p))
+                if dist < best[i]:
+                    best[i], out[i] = dist, q
         return out
 
     def _samples(self, tag):

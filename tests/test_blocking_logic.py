@@ -179,3 +179,82 @@ def test_block_rows_delete_and_ogrid():
     assert len(BL.View(core_deleted).blocking.blocks) == 6
     with pytest.raises(ValueError):
         BL.with_ogrid(doc, [], 0.25)
+
+
+# ---- ducts and nozzles: the butterfly O-grid ---------------------------------------------------------------------
+
+def test_butterfly_volume_converges_to_the_exact_duct():
+    """Analytic duct (cylinder, cone, cone): the mesh volume tends to the exact volume as the faceting of the circle
+    (n cells round a quarter: polygon / circle = n' sin(2 pi / n') / (2 pi), n' = 4 n) goes away."""
+    from aeroflowsim.blocking.mesher import mesh_blocking
+    from aeroflowsim.blocking.templates import duct_geometry
+    prof = np.array([[0, 0.02], [0.02, 0.02], [0.04, 0.008], [0.08, 0.016]])
+    xs = np.linspace(0, 0.08, 40001)
+    exact = np.trapezoid(np.pi * np.interp(xs, prof[:, 0], prof[:, 1]) ** 2, xs) / 4
+    errors = []
+    for n in (4, 8, 16):
+        b, g = duct_geometry(prof, [0.0, 0.02, 0.04, 0.08], {"n_around": n, "n_radial": n, "n_axial": [n, n, n]})
+        assert not [t for level, t in b.check() if level == "error"]
+        m = mesh_blocking(b, g)
+        assert np.all(m.cell_types == HEXAHEDRON) and m.cell_volumes.min() > 0.0
+        polygon = 4 * n * np.sin(2 * np.pi / (4 * n)) / (2 * np.pi)
+        assert m.cell_volumes.sum() / exact == pytest.approx(polygon, rel=2e-3)
+        errors.append(1.0 - m.cell_volumes.sum() / exact)
+    assert errors[0] > errors[1] > errors[2] > 0.0
+    assert {p.name for p in m.patches} == {"inlet", "outlet", "wall", "symmetry"}
+
+
+def test_butterfly_full_domain_and_bad_settings():
+    from aeroflowsim.blocking.templates import duct_geometry
+    from aeroflowsim.blocking.mesher import mesh_blocking
+    prof = np.array([[0, 0.02], [0.05, 0.01]])
+    b, g = duct_geometry(prof, [0.0, 0.05], {"domain": "full", "n_around": 6, "n_radial": 4, "n_axial": [5]})
+    m = mesh_blocking(b, g)
+    assert len(b.blocks) == 5 and m.cell_volumes.min() > 0.0
+    assert {p.name for p in m.patches} == {"inlet", "outlet", "wall"}
+    for bad in ({"n_around": 5}, {"core": 0.9}, {"n_axial": [1, 2]}):
+        with pytest.raises(ValueError):
+            duct_geometry(prof, [0.0, 0.05], bad)
+
+
+@pytest.fixture(scope="module")
+def nozzle():
+    case = Case.load("cases/nozzle_3d")
+    params = {p.name: p.default for p in case.schema.inputs}
+    ctx = ReplayContext(case, params)
+    doc = template_document(case)
+    return case, params, ctx, doc, replay(doc, ctx)
+
+
+def test_revolved_wall_pieces_are_one_face(nozzle):
+    """A contour of three segments revolved gives three OpenCASCADE faces with the id op1:wall: the geometry has ONE
+    face op1:wall with the area of all three (it used to keep only the last piece)."""
+    case, params, ctx, doc, built = nozzle
+    wall = case.module.geometry(params)
+    x, r = np.asarray(wall.x), np.asarray(wall.r)
+    exact = np.sum(np.pi * (r[1:] + r[:-1]) * np.hypot(np.diff(x), np.diff(r))) / 4    # quarter, of the polyline
+    face = built.faces["op1:wall"]
+    assert face.area == pytest.approx(exact, rel=1e-3)
+    assert face.box[0] < 1e-9 and face.box[3] == pytest.approx(x[-1], rel=1e-6)
+    assert face.triangles[:, :, 0].min() < 1e-6 * x[-1]                # drawn over the whole length
+
+
+def test_nozzle_suggestion_and_blocked_mesh(nozzle):
+    case, params, ctx, doc, built = nozzle
+    assert BL.is_duct(built)
+    s = BL.suggest(built, "coarse")
+    assert s.name == "duct_butterfly" and s.settings["domain"] == "quarter"
+    wall = case.module.geometry(params)
+    throat = float(np.asarray(wall.x)[np.argmin(wall.r)])
+    assert any(abs(x - throat) < 1e-6 for x in s.settings["stations"])
+    assert any("throat" in r for r in s.reasons)
+    new = BL.with_template(doc, s)
+    mesh = mesh_for(case, params, new)
+    assert np.all(mesh.cell_types == HEXAHEDRON) and mesh.cell_volumes.min() > 0.0
+    xs = np.linspace(wall.x[0], wall.x[-1], 200001)
+    exact = np.trapezoid(np.pi * np.interp(xs, wall.x, wall.r) ** 2, xs) / 4
+    n = s.settings["n_around"]
+    polygon = 4 * n * np.sin(2 * np.pi / (4 * n)) / (2 * np.pi)
+    assert mesh.cell_volumes.sum() / exact == pytest.approx(polygon, rel=3e-3)
+    assert {p.name for p in mesh.patches} == {"inlet", "outlet", "wall", "symmetry"}
+    assert BL.stale_template(new, built) == ""
