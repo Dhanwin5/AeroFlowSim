@@ -1954,6 +1954,43 @@ unsteady recirculation as well); an inviscid computation separates through numer
 amplitude, so the wake numbers of an Euler run are not validated quantities. The validated quantities (stand-off,
 nose pressure, entropy) are forebody quantities and are steady.
 
+### 13o.10 The butterfly O-grid of a duct or nozzle (`templates.duct_butterfly`, `blocking_logic.suggest_duct`)
+
+A polar grid of a round duct (cells bounded by radii and circles) has a singular line on the axis: the cells there
+are wedges whose faces shrink to zero, the time step of the axis cells is tiny and the axis needs special treatment.
+The butterfly (ICEM's name) avoids it: every cross-section is a square CORE block of half-width c R (c = 0.55) about
+the axis, and a ring of blocks between the core and the wall. In a quarter domain the ring is two blocks (from the
+core corners (c, 0), (c, c), (0, c) to the wall points at 0, 45 and 90 degrees); in the full duct four. All cells are
+hexahedra of comparable size, grid lines reach the wall at about right angles, and no line is singular.
+
+Along the axis the blocks are cut at stations x_0 < x_1 < ... found from the wall: the inlet, the end of the
+constant-radius inlet (where r starts to fall), the THROAT (smallest r) and the exit. A block face lies exactly in
+the throat plane, where the flow becomes sonic, so the cells there do not straddle the sonic line. The vertices on
+the wall sit at the wall radius of their station; between the stations the ring faces are projected onto the CAD
+wall, so the cells follow the contour. The cells per segment come from a target cell length equal to the cell size
+round the circumference at the narrower end, h = (pi / 2) r_min / n_around.
+
+Test (analytic surface of revolution, `shapes.Revolved`: the closest point keeps the angle round the axis and is the
+closest point of the profile in that meridian plane): with n cells on a quarter circle the cross-section is a
+polygon of 4 n sides, whose area is A_poly / A_circle = 4n sin(2 pi / 4n) / (2 pi); the mesh volume divided by the
+exact duct volume equals this factor to 2e-3 for n = 4, 8, 16, and tends to 1.
+
+### 13o.11 Structured multi-block CGNS (`blocking/cgns.py`)
+
+Each block is written as a CGNS structured zone (SIDS, CGNS Steering Committee): node arrays x(i, j, k) with i
+fastest, a boundary condition per tied side (PointRange of 1-based node indices) and a GridConnectivity1to1_t per
+side shared with another block. The connection carries a TRANSFORM T, a signed permutation of the index directions:
+the donor index of a node on the interface is
+
+    Index_donor = T (Index - Begin) + Begin_donor,   T_ab = sign(t_b) if a = |t_b| - 1, else 0,
+
+where t = Transform. It is found exactly from the node numbers the two blocks share (the mesher makes a shared face
+once): the normal direction maps to the donor's normal direction (positive when leaving one block through its
+"max" side enters the other through its "min" side), and each in-face direction to the donor direction along which
+the next node of the face lies. Test: the file is read back, every node of every PointRange is mapped through T and
+compared with the donor's node: the coordinates agree to 1e-12 m (two boxes, the sphere O-grid, and a full butterfly
+duct whose neighbouring blocks are turned against each other).
+
 ## 14. New shapes, nozzle contours and intakes (Shapes, grids and mesh import stage, part 1)
 
 Code: `aeroflowsim/shapes/` (one `.toml` + `.py` per shape), `aeroflowsim/nozzle_contours.py`,
