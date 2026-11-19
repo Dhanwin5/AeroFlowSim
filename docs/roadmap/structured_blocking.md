@@ -427,3 +427,26 @@ this stage opens unchanged.
   sphere to 1e-6 R. Tests: 11 logic + 5 GUI walk-through.
   Not yet in part 6: changing a tie by clicking (the automatic ties are used), the sagging-face display for user
   splits that are not tied, CGNS structured export, re-meshing only the changed blocks, smart spacing from y+.
+* **18. Part 8 template for the nozzle; part 7 spike** (20 Nov 2026, commits 60f8a59, e8fe0d4):
+  * Butterfly O-grid for ducts and nozzles (`templates.duct_butterfly`, quarter or full; square core + ring to the
+    wall in every cross-section; cuts at the inlet, the start of the convergence, the THROAT and the exit, found from
+    the wall triangles by `blocking_logic.suggest_duct`; the template button picks the layout that fits). Analytic
+    test: the volume tends to the exact duct exactly by the faceting factor of the circle (n = 4, 8, 16). On
+    `nozzle_3d` (coarse): 6,656 hexahedra, all positive, volume / exact = polygon factor to 3e-3, patches inlet /
+    outlet / wall / symmetry from the CAD names.
+  * FOUND AND FIXED (kernel3d.extract): a revolved contour of several segments gives one OpenCASCADE face per
+    segment, all with the stable id `op1:wall`; the built geometry kept only the LAST one, so the 3D nozzle's wall
+    was drawn, picked and measured as its divergent part only, and the CAD projection saw only that part. Pieces with
+    one id are now one face (areas added, boxes and triangles joined; projection onto the nearest piece). The
+    tetrahedral mesher works per OCC face, so no mesh or validated number depends on it.
+  * Sagging faces: inner faces on a sphere round the body that are not tied are reported with their sag and the fix;
+    "Split here" on a radial edge of the sphere O-grid adds a helper sphere and ties the split to it by itself.
+  * Part 7 spike (`spikes/pyramid_interface.py`): a cube of hexahedra inside a box; on each outer quad a pyramid
+    (apex 0.3 x the quad size out along the normal); the pyramid caps and the box surface go to Gmsh as DISCRETE
+    surfaces (their triangles kept), the volume between them is a geo volume of the two surface loops, meshed with
+    tetrahedra. Result: 64 hexahedra + 96 pyramids + 11,000 tetrahedra, all 384 cap triangles matched by
+    tetrahedron faces (by coordinates: Gmsh renumbers the nodes), every tetrahedron positive, total volume = box to
+    round-off. DESIGN for part 7 (agreed by the spike, not built): the blocked zone's outer quads get pyramids
+    (apex height chosen so no two caps cross, checked); the CAD domain outside is meshed by the existing tetrahedral
+    mesher with the caps as an inner discrete boundary; nodes joined by coordinates (1e-9 x size); zones "blocked" and
+    "tetrahedra" in `Mesh.cell_zones` (conformal interface: the solver needs no change); zone mass-balance test.
