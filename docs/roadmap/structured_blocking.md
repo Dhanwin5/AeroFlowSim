@@ -384,3 +384,7 @@ this stage opens unchanged.
   worst cells lie next to the two symmetry planes. Open question, answered by experiment: physical (an unsteady
   separated inviscid wake) or numerical (symmetry-plane treatment)? EH: the same mesh as a HALF domain (one plane).
   NOT DONE: the full validation run with the monotone freeze (it may move validated numbers: report every change).
+* **14. Entry 10 closed** (19 Nov 2026): `run_all.py viscous_cylinder_re40 euler3d_sphere` after the external_2d switch
+  (run with the solver as it was before entry 12): every number in both sections identical, iteration counts
+  identical; only wall-clock times differed (the machine was shared with the diagnosis runs, e.g. Mach 6 9,997 s vs
+  3,085 s), so `validation/report.md` was left as it was.
