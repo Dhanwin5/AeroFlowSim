@@ -2,7 +2,7 @@
  "name": "viscous_cylinder_re40",
  "title": "Laminar cylinder at Re = 40 (2D)",
  "case": "cases/external_2d",
- "date": "2026-11-19",
+ "date": "2026-11-12",
  "comparisons": [
   {
    "reference": {
@@ -16,7 +16,7 @@
     "pending": "Paper not reachable from this session (publisher paywall). Attach Coutanceau & Bouard 1977 or Dennis & Chang 1970 (PDF); value, page and table go here. The number shown is AeroFlowSim's own.",
     "shortfall": ""
    },
-   "measured": 2.2802507442027706
+   "measured": 2.2802507442027764
   },
   {
    "reference": {
@@ -30,7 +30,7 @@
     "pending": "As above; the number shown is AeroFlowSim's own Cd.",
     "shortfall": ""
    },
-   "measured": 1.5413538001121267
+   "measured": 1.5413538001121256
   },
   {
    "reference": {
@@ -58,7 +58,7 @@
     "pending": "",
     "shortfall": ""
    },
-   "measured": 1.0030871922774844
+   "measured": 1.00308719227748
   }
  ],
  "study": {
@@ -84,7 +84,7 @@
     "1.5461",
     "2.217",
     "0.5276",
-    "61"
+    "62"
    ],
    [
     "Fine",
@@ -95,7 +95,7 @@
     "1.5414",
     "2.280",
     "0.5260",
-    "625"
+    "619"
    ]
   ],
   "notes": [
