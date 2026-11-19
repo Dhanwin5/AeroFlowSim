@@ -450,3 +450,11 @@ this stage opens unchanged.
     (apex height chosen so no two caps cross, checked); the CAD domain outside is meshed by the existing tetrahedral
     mesher with the caps as an inner discrete boundary; nodes joined by coordinates (1e-9 x size); zones "blocked" and
     "tetrahedra" in `Mesh.cell_zones` (conformal interface: the solver needs no change); zone mass-balance test.
+  * Part 7, open design point found while planning (to settle first in the part 7 session): where the interface
+    meets a SYMMETRY PLANE (every quarter / half domain) the outer quads that touch the plane have one edge in it; a
+    pyramid with its apex off the plane leaves a wedge-shaped gap between its cap and the plane, and the plane's own
+    surface mesh outside the blocked footprint must end exactly on the quad edges and apices. Options: (a) apices of
+    those pyramids projected into the plane (degenerate if the quad is normal to the plane: then (b)); (b) a row of
+    prisms along the plane; (c) the symmetry plane's tetrahedral part meshed as a discrete surface built from the
+    footprint edges. Test cases: the quarter-sphere O-grid inside a larger tetrahedral far field, and the butterfly
+    nozzle joined to a tetrahedral plume region (both with symmetry planes).
