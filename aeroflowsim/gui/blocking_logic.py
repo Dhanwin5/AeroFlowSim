@@ -314,3 +314,33 @@ def law_from_inputs(kind, first_mm=None, last_mm=None, ratio=None):
         law["ratio"] = float(ratio)
     spacing.check_law(law)
     return law
+
+
+def stale_template(document, built) -> str:
+    """A plain-word message when the geometry changed after the template blocking was made (another body size, a
+    moved enclosure), or "" when it still fits. The blocks are kept (the user's edits are not thrown away); the
+    message offers to remake them."""
+    ops = [op for op in document.blocking.operations if op["type"] == "template" and not op["suppressed"]]
+    if not ops or built is None or built.empty:
+        return ""
+    try:
+        now = suggest_template(built, "medium").settings
+    except ValueError as error:
+        return f"The blocks no longer fit the geometry: {error}"
+    old = ops[0]["settings"]
+    scale = max(float(np.linalg.norm(np.subtract(*now["box"]))), 1e-300)
+    moved = (abs(now["radius"] - old["radius"]) > 1e-6 * scale or
+             np.abs(np.subtract(now["centre"], old["centre"])).max() > 1e-6 * scale or
+             np.abs(np.subtract(now["box"], old.get("box", now["box"]))).max() > 1e-6 * scale)
+    if moved:
+        return ("The geometry changed after the blocks were made (body or enclosure size). The mesh would still "
+                "follow the surfaces, but the shell and the cell sizes belong to the old shape: remake the blocks.")
+    return ""
+
+
+def remade(document, built):
+    """The template blocking made again for the current geometry, keeping the template's level (cells)."""
+    op = next(op for op in document.blocking.operations if op["type"] == "template")
+    level = next((name for name, n in {"coarse": 12, "medium": 18, "fine": 27}.items()
+                  if n == op["settings"].get("n_around")), "medium")
+    return with_template(document, suggest_template(built, level))

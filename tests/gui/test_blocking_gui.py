@@ -130,3 +130,17 @@ def test_click_picks_a_block_edge(qtbot, window, tmp_path):
     x, y = _pixel(page.view, middle)
     page.view.pick_at(x, y)
     assert page.block_edge is not None
+
+
+def test_changed_body_offers_to_remake_the_blocks(qtbot, window, tmp_path):
+    page = _page(window, tmp_path)
+    page.block_level.setCurrentText("coarse")
+    page.block_make_button.click()
+    assert page.block_remake.isHidden()
+    window.project.set_value("diameter", 0.12) if hasattr(window.project, "set_value") else \
+        window.project.params.__setitem__("diameter", 0.12)
+    page.refresh()
+    assert not page.block_remake.isHidden() and "changed" in page.block_checks.text()
+    page.remake_blocking()
+    assert page.block_remake.isHidden()
+    assert page.block_view.cell_count() == 41_472

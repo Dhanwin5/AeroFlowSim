@@ -595,6 +595,10 @@ class Geometry3DPage(QWidget):
         v.addWidget(self.block_summary, 1)
         self.block_checks = QLabel(wordWrap=True)
         v.addWidget(self.block_checks)
+        self.block_remake = QPushButton("Remake the blocks for the new geometry")
+        self.block_remake.clicked.connect(self.remake_blocking)
+        self.block_remake.hide()
+        v.addWidget(self.block_remake)
         v.addWidget(QLabel("<b>Edge</b> (click a block edge in the view; green = on a surface, grey = inside, "
                            "purple = an outer edge on no surface)", wordWrap=True))
         self.block_edge_rows = ValueTable(["Property", "Value"])
@@ -649,9 +653,14 @@ class Geometry3DPage(QWidget):
         if bv is None:
             self.block_summary.set_rows([("Blocks", "none (the mesh is tetrahedra + prism layers)")])
             self.block_checks.setText("")
+            self.block_remake.hide()
         else:
             self.block_summary.set_rows(bv.summary_rows())
             rows = bv.check_rows()
+            stale = blocks.stale_template(document, self.built)
+            if stale:
+                rows = [("warning", stale)] + rows
+            self.block_remake.setVisible(bool(stale))
             self.block_checks.setText("<br>".join(("&#9888; " if level != "info" else "") + text
                                                   for level, text in rows) or "Checks: no problems.")
         self._draw_blocks()
@@ -715,6 +724,10 @@ class Geometry3DPage(QWidget):
         if self._need_edge():
             f = self.block_fraction.value()
             self._block_commit(lambda: blocks.with_split(self.document, self.block_edge, f), "Split blocks")
+
+    def remake_blocking(self):
+        if self.document is not None and self.document.blocking and self.built is not None:
+            self._block_commit(lambda: blocks.remade(self.document, self.built), "Remake blocks")
 
     def remove_blocking(self):
         if self.document is not None and self.document.blocking:

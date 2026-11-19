@@ -151,3 +151,15 @@ def test_cad_projection_never_lands_on_the_far_side(sphere):
         q = cad.project(wall, points)
         assert np.abs(np.linalg.norm(q, axis=1) - R).max() < 1e-6 * R
         assert np.abs(q - d * R).max() < 1e-5 * R          # the closest point lies on the same ray
+
+
+def test_a_changed_body_marks_the_blocks_stale_and_remake_fits(sphere):
+    case, params, ctx, doc, built = sphere
+    new = BL.with_template(doc, BL.suggest_template(built, "coarse"))
+    assert BL.stale_template(new, built) == ""
+    bigger = replay(template_document(case), ReplayContext(case, {**params, "diameter": 1.2 * params["diameter"]}),
+                    triangulate=False)
+    assert "changed" in BL.stale_template(new, bigger)
+    again = BL.remade(new, bigger)
+    assert BL.stale_template(again, bigger) == ""
+    assert again.blocking.operations[0]["settings"]["n_around"] == 12          # the level is kept
