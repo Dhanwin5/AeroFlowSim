@@ -628,6 +628,23 @@ class Geometry3DPage(QWidget):
         grid.addWidget(self.block_fraction, 2, 1)
         grid.addWidget(split, 2, 2)
         v.addLayout(grid)
+        v.addWidget(QLabel("<b>Blocks</b> (select to highlight; Ctrl / Shift adds)", wordWrap=True))
+        self.block_list = QListWidget(selectionMode=QListWidget.ExtendedSelection)
+        self.block_list.itemSelectionChanged.connect(self._draw_blocks)
+        v.addWidget(self.block_list, 1)
+        brow = QHBoxLayout()
+        wrap = QPushButton("Wrap with an O-grid")
+        wrap.setToolTip("A ring of blocks round the selected ones (passes through symmetry planes by itself)")
+        wrap.clicked.connect(self.ogrid_blocks)
+        self.block_offset = QDoubleSpinBox(decimals=2, minimum=0.05, maximum=0.45, value=0.25, singleStep=0.05)
+        self.block_offset.setToolTip("How far the inner copy shrinks, as a share of the block width")
+        delete = QPushButton("Delete blocks")
+        delete.setToolTip("Delete the selected blocks (for example the ones inside a solid body)")
+        delete.clicked.connect(self.delete_blocks)
+        brow.addWidget(wrap)
+        brow.addWidget(self.block_offset)
+        brow.addWidget(delete)
+        v.addLayout(brow)
         remove = QPushButton("Remove blocking")
         remove.setToolTip("Go back to tetrahedra and prism layers (Edit > Undo brings the blocks back)")
         remove.clicked.connect(self.remove_blocking)
@@ -650,6 +667,15 @@ class Geometry3DPage(QWidget):
         bv = self.block_view
         if self.block_edge is not None and (bv is None or self.block_edge not in bv.edges):
             self.block_edge = None
+        chosen = set(self.selected_blocks())
+        self.block_list.blockSignals(True)
+        self.block_list.clear()
+        for block, n, zone in (blocks.block_rows(bv) if bv is not None else []):
+            item = QListWidgetItem(f"{block}   {n:,} cells   {zone}")
+            item.setData(Qt.UserRole, block)
+            self.block_list.addItem(item)
+            item.setSelected(block in chosen)
+        self.block_list.blockSignals(False)
         if bv is None:
             self.block_summary.set_rows([("Blocks", "none (the mesh is tetrahedra + prism layers)")])
             self.block_checks.setText("")
@@ -671,6 +697,7 @@ class Geometry3DPage(QWidget):
         if bv is None or bv.empty or self.built is None:
             return
         selected = [bv.edges.index(self.block_edge)] if self.block_edge in bv.edges else []
+        selected += blocks.lines_of_blocks(bv, self.selected_blocks())
         self.view.show_blocks(bv.points, bv.lines, bv.states, selected)
 
     def _show_block_edge(self):
@@ -724,6 +751,24 @@ class Geometry3DPage(QWidget):
         if self._need_edge():
             f = self.block_fraction.value()
             self._block_commit(lambda: blocks.with_split(self.document, self.block_edge, f), "Split blocks")
+
+    def selected_blocks(self) -> list:
+        lst = getattr(self, "block_list", None)
+        return [] if lst is None else [i.data(Qt.UserRole) for i in lst.selectedItems()]
+
+    def ogrid_blocks(self):
+        chosen, offset = self.selected_blocks(), self.block_offset.value()
+        if not chosen:
+            QMessageBox.information(self, "Blocking", "Select the blocks to wrap in the block list first.")
+            return
+        self._block_commit(lambda: blocks.with_ogrid(self.document, chosen, offset, 4), "Wrap with an O-grid")
+
+    def delete_blocks(self):
+        chosen = self.selected_blocks()
+        if not chosen:
+            QMessageBox.information(self, "Blocking", "Select the blocks to delete in the block list first.")
+            return
+        self._block_commit(lambda: blocks.with_delete(self.document, chosen), "Delete blocks")
 
     def remake_blocking(self):
         if self.document is not None and self.document.blocking and self.built is not None:

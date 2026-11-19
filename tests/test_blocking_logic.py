@@ -163,3 +163,19 @@ def test_a_changed_body_marks_the_blocks_stale_and_remake_fits(sphere):
     again = BL.remade(new, bigger)
     assert BL.stale_template(again, bigger) == ""
     assert again.blocking.operations[0]["settings"]["n_around"] == 12          # the level is kept
+
+
+def test_block_rows_delete_and_ogrid():
+    doc = GeometryDocument(dimension=3)
+    doc.blocking.add("block", lo=[0, 0, 0], hi=[1, 1, 1])
+    view = BL.View(doc)
+    rows = BL.block_rows(view)
+    assert len(rows) == 1 and rows[0][1] == view.cell_count()
+    wrapped = BL.with_ogrid(doc, [rows[0][0]], offset=0.25, n_radial=3)
+    v2 = BL.View(wrapped)
+    assert len(v2.blocking.blocks) == 7                      # the core + six ring blocks
+    assert len(BL.lines_of_blocks(v2, [rows[0][0]])) == 12
+    core_deleted = BL.with_delete(wrapped, [rows[0][0]])
+    assert len(BL.View(core_deleted).blocking.blocks) == 6
+    with pytest.raises(ValueError):
+        BL.with_ogrid(doc, [], 0.25)

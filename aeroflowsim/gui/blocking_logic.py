@@ -344,3 +344,54 @@ def remade(document, built):
     level = next((name for name, n in {"coarse": 12, "medium": 18, "fine": 27}.items()
                   if n == op["settings"].get("n_around")), "medium")
     return with_template(document, suggest_template(built, level))
+
+
+def symmetry_sides(document, blocks) -> list:
+    """The sides of the selected blocks that lie on a symmetry boundary: an O-grid passes through them (a half or
+    quarter O-grid), because a ring of cells along a symmetry plane would only waste cells."""
+    b, _, _ = document.blocking.replay()
+    out = []
+    boundary = b.boundary_sides()
+    for block in blocks:
+        for key in b.block_sides(block).values():
+            k = tuple(sorted(key))
+            match = next((s for s in boundary if tuple(sorted(s)) == k), None)
+            if match is not None and b.side_assoc.get(match, {}).get("type") == "symmetry":
+                out.append(list(key))
+    return out
+
+
+def with_ogrid(document, blocks, offset=0.25, n_radial=4, through="auto"):
+    """Wrap the selected blocks with a ring of blocks (ICEM's O-grid). through: block sides (vertex ids) the O-grid
+    passes through, or "auto" = the sides on symmetry planes. offset: share of the block width the copy shrinks."""
+    if not blocks:
+        raise ValueError("select the blocks to wrap with an O-grid")
+    if not 0.0 < float(offset) < 0.5:
+        raise ValueError("the O-grid offset must lie between 0 and 0.5")
+    if through == "auto":
+        through = symmetry_sides(document, blocks)
+    return _edit(document, "ogrid", blocks=sorted(blocks), through=[list(t) for t in through], offset=float(offset),
+                 n_radial=int(n_radial))
+
+
+def block_rows(view) -> list:
+    """(block id, cells, zone) of every block, for the block list of the panel."""
+    b = view.blocking
+    rows = []
+    for block, ids in sorted(b.blocks.items()):
+        n = 1
+        seen = set()
+        for d, a, c in b.block_edges(block):
+            if d not in seen:
+                seen.add(d)
+                n *= b.count(a, c)
+        rows.append((block, n, b.zones.get(block, "fluid")))
+    return rows
+
+
+def lines_of_blocks(view, blocks) -> list:
+    """Indices of the wireframe lines that belong to the given blocks (to highlight a selection)."""
+    wanted = set()
+    for block in blocks:
+        wanted |= {tuple(sorted((a, c))) for _, a, c in view.blocking.block_edges(block)}
+    return [k for k, e in enumerate(view.edges) if tuple(sorted(e)) in wanted]
