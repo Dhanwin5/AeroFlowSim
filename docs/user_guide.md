@@ -257,8 +257,11 @@ Tutorials: `docs/tutorials/sphere_in_a_box.md`, `docs/tutorials/nozzle_step_to_m
 The **Blocking** tab of the 3D Geometry step lays blocks over the geometry; the Mesh step then fills every block with
 a structured grid of hexahedra instead of tetrahedra and prism layers. For a round body in a free stream:
 
-1. Open the **Blocking** tab, choose **coarse**, **medium** or **fine** and click **O-grid around the body**. The
-   reasons are shown under the button (body radius, symmetry planes found, where the shock shell is). Edges in green
+1. Open the **Blocking** tab, choose **coarse**, **medium** or **fine** and click **Blocks from a template**. The
+   template that fits the geometry is chosen for you: an **O-grid around a round body** (sphere, capsule, blunt nose
+   in a free stream) or a **butterfly O-grid** in a duct or nozzle (a square core along the axis with a ring of blocks
+   out to the wall, cut at the inlet, the start of the convergence, the throat and the exit). The reasons are shown
+   under the button (body radius, symmetry planes found, where the shock shell or the throat is). Edges in green
    lie on a surface, grey ones are inside the fluid, purple ones are outer edges that follow no surface.
 2. Click a block edge in the view to see its length, cells and spacing; change the **cells** (the parallel edges
    follow), the **spacing** (geometric or tanh with the first cell in mm) or **split** the blocks it runs through.
@@ -268,6 +271,11 @@ a structured grid of hexahedra instead of tetrahedra and prism layers. For a rou
 
 If you change the body or the enclosure afterwards, the tab says so and offers **Remake the blocks for the new
 geometry** (the level is kept). **Remove blocking** goes back to tetrahedra and prism layers.
+
+**Split here** on an edge that runs outwards from a sphere keeps the new faces round (they follow a sphere through
+the split point); the checks warn about any inner face that is flat where it should be round, with its sag in mm.
+**Export mesh...** in the Mesh step offers **CGNS structured multi-block** for a blocked mesh: one structured zone per
+block with its boundary conditions and the 1-to-1 connections to its neighbours, for structured solvers.
 
 ## 3D runs and 3D results
 

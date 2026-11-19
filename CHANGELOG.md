@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased - Structured blocking, Session B: GUI, templates and export (November 2026)
+
+Nothing is released or announced. **Solver change:** the monotone limiter freeze (a frozen limiter may only fall and is never above the live one; the HLLC/HLLE weight may only rise), which removed the positivity fallbacks of the sphere wake; the full validation run with it is being read and every moved number will be listed here.
+
+- Structured blocking in the 3D Geometry step (Blocking tab): templates chosen from the geometry with reasons (O-grid around a round body with a shock shell; butterfly O-grid for ducts and nozzles, cut at the throat), cells, spacing, split (round splits follow a sphere), block list, Wrap with an O-grid, Delete, Remove, remake after a geometry change; every edit one undo step. The Mesh step meshes a blocked geometry with hexahedra; Export mesh offers structured multi-block CGNS.
+- Fixed: a revolved contour of several segments (the 3D nozzle wall) was shown and measured as its last piece only; CAD projection could land on the far side of a quarter sphere.
+
 ## Unreleased - Structured blocking, Session A: the mesher without a GUI (November 2026)
 
 Nothing is released or announced. **No solver code changed; `validation/report.md` is untouched.** No template uses
