@@ -575,3 +575,54 @@ def with_round_split(document, edge, fraction=0.5):
     if failed:
         raise ValueError(" ".join(t for level, t in messages if level == "error"))
     return new
+
+
+# =============================================================================================
+# Ties of the outer block faces (shown in a table; changed by the user)
+# =============================================================================================
+def tie_rows(view, built=None) -> list:
+    """(side key, block, side name, surface id or "", boundary name) of every outer block face. The surface is the
+    one the face is tied to; "" = not tied (its cells keep the flat block face). Without the CAD the automatic ties
+    of the history are not known here, so they are shown as "automatic"."""
+    from aeroflowsim.blocking.model import SIDE_NAMES
+    from aeroflowsim.blocking.model import side_key
+    b = view.blocking
+    ops = [op for op in view.document.blocking.operations if not op["suppressed"]]
+    last_auto = max((k for k, op in enumerate(ops) if op["type"] == "auto_associate"), default=None)
+    manual = set()
+    for op in ops[(last_auto + 1) if last_auto is not None else 0:]:
+        if op["type"] == "associate":
+            manual.add(side_key(op["side"]))
+    names = {f: n for f, n, t in surface_choices(built)}
+    rows = []
+    for key, (block, side) in sorted(b.boundary_sides().items(), key=lambda kv: (kv[1][0], kv[1][1])):
+        tied = b.side_assoc.get(key) or {}
+        if last_auto is not None and key not in manual:
+            surface, name = "automatic", "(the nearest face, when meshing)"
+        else:
+            surface, name = tied.get("surface") or "", tied.get("patch") or names.get(tied.get("surface"), "")
+        rows.append((key, block, SIDE_NAMES[side], surface, name))
+    return rows
+
+
+def surface_choices(built) -> list:
+    """(face id, boundary name, type) of the CAD faces a block face can be tied to."""
+    if built is None:
+        return []
+    out = []
+    for face in built.boundary_faces():
+        b = built.names.get(face)
+        out.append((face, b.name if b else face, b.type if b else "wall"))
+    return out
+
+
+def with_tie(document, side, surface, built):
+    """Tie one outer block face to a CAD face (it takes that face's boundary name and type); surface None = untie.
+    Added after the automatic ties, so it overrides them."""
+    if surface is None:
+        return _edit(document, "associate", side=list(side), surface=None, patch=None, patch_type=None)
+    choices = {f: (n, t) for f, n, t in surface_choices(built)}
+    if surface not in choices:
+        raise ValueError(f"there is no boundary face '{surface}' in the geometry")
+    name, kind = choices[surface]
+    return _edit(document, "associate", side=list(side), surface=surface, patch=name, patch_type=kind)

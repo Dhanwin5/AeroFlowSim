@@ -278,3 +278,22 @@ def test_plain_split_of_the_shell_sags_and_the_round_split_does_not(sphere):
     rounded = BL.with_round_split(new, radial, 0.5)
     assert BL.sagging_faces(rounded) == []
     assert len(BL.View(rounded).blocking.helpers) == 2
+
+
+def test_tie_rows_and_a_manual_tie_overrides_the_automatic_one(sphere):
+    case, params, ctx, doc, built = sphere
+    new = BL.with_template(doc, BL.suggest_template(built, "coarse"))
+    view = BL.View(new)
+    rows = BL.tie_rows(view, built)
+    assert len(rows) == len(view.blocking.boundary_sides()) and all(r[3] == "automatic" for r in rows)
+    choices = BL.surface_choices(built)
+    assert ("op1:surface", "wall", "wall") in choices
+    far = next(r for r in rows if view.blocking.side_assoc[r[0]]["type"] == "farfield")
+    sym = next(f for f, n, t in choices if t == "symmetry")
+    tied = BL.with_tie(new, far[0], sym, built)
+    after = {r[0]: r for r in BL.tie_rows(BL.View(tied), built)}
+    assert after[far[0]][3] == sym and after[far[0]][4] == "symmetry"
+    untied = BL.with_tie(new, far[0], None, built)
+    assert not BL.View(untied).blocking.side_assoc.get(far[0], {}).get("surface")
+    with pytest.raises(ValueError):
+        BL.with_tie(new, far[0], "nothing", built)

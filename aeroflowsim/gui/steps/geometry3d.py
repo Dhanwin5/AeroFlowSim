@@ -645,6 +645,22 @@ class Geometry3DPage(QWidget):
         brow.addWidget(self.block_offset)
         brow.addWidget(delete)
         v.addLayout(brow)
+        v.addWidget(QLabel("<b>Ties</b> of the outer block faces (select a row, then the surface it should follow)",
+                           wordWrap=True))
+        self.block_ties = ValueTable(["Block", "Side", "Tied to", "Boundary"])
+        v.addWidget(self.block_ties, 1)
+        trow = QHBoxLayout()
+        self.block_surface = QComboBox()
+        self.block_surface.setToolTip("The CAD face the selected block face should follow (it takes its boundary name)")
+        tie = QPushButton("Tie")
+        tie.clicked.connect(self.tie_block_face)
+        untie = QPushButton("Untie")
+        untie.setToolTip("The face stays flat between its corners")
+        untie.clicked.connect(lambda: self.tie_block_face(untie=True))
+        trow.addWidget(self.block_surface, 1)
+        trow.addWidget(tie)
+        trow.addWidget(untie)
+        v.addLayout(trow)
         remove = QPushButton("Remove blocking")
         remove.setToolTip("Go back to tetrahedra and prism layers (Edit > Undo brings the blocks back)")
         remove.clicked.connect(self.remove_blocking)
@@ -676,6 +692,11 @@ class Geometry3DPage(QWidget):
             self.block_list.addItem(item)
             item.setSelected(block in chosen)
         self.block_list.blockSignals(False)
+        self._tie_rows = blocks.tie_rows(bv, self.built) if bv is not None else []
+        self.block_ties.set_rows([(r[1], r[2], r[3], r[4]) for r in self._tie_rows])
+        self.block_surface.clear()
+        for face, name, kind in blocks.surface_choices(self.built):
+            self.block_surface.addItem(f"{name} ({kind}): {face}", face)
         if bv is None:
             self.block_summary.set_rows([("Blocks", "none (the mesh is tetrahedra + prism layers)")])
             self.block_checks.setText("")
@@ -770,6 +791,16 @@ class Geometry3DPage(QWidget):
             QMessageBox.information(self, "Blocking", "Select the blocks to delete in the block list first.")
             return
         self._block_commit(lambda: blocks.with_delete(self.document, chosen), "Delete blocks")
+
+    def tie_block_face(self, untie=False):
+        rows = sorted({i.row() for i in self.block_ties.selectedIndexes()})
+        if not rows:
+            QMessageBox.information(self, "Blocking", "Select an outer block face in the Ties table first.")
+            return
+        side = self._tie_rows[rows[0]][0]
+        surface = None if untie else self.block_surface.currentData()
+        self._block_commit(lambda: blocks.with_tie(self.document, side, surface, self.built),
+                           "Untie a block face" if untie else "Tie a block face")
 
     def remake_blocking(self):
         if self.document is not None and self.document.blocking and self.built is not None:

@@ -185,3 +185,18 @@ def test_structured_cgns_export(qtbot, window, tmp_path):
     zones = read_structured_zones(out)
     assert len(zones) == 8
     assert sum(np.prod([n - 1 for n in z["xyz"].shape[:-1]]) for z in zones.values()) == window.mesh.n_cells
+
+
+def test_tie_a_block_face_by_hand_and_undo(qtbot, window, tmp_path):
+    page = _page(window, tmp_path)
+    page.block_level.setCurrentText("coarse")
+    page.block_make_button.click()
+    assert page.block_ties.rowCount() == len(page.block_view.blocking.boundary_sides())
+    assert page.block_ties.item(0, 2).text() == "automatic"
+    page.block_ties.selectRow(0)
+    k = page.block_surface.findData("op1:surface")
+    page.block_surface.setCurrentIndex(k)
+    page.tie_block_face()
+    assert page.block_ties.item(0, 2).text() == "op1:surface" and page.block_ties.item(0, 3).text() == "wall"
+    window.undo.undo()
+    assert page.block_ties.item(0, 2).text() == "automatic"
