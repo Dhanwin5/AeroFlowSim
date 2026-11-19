@@ -395,3 +395,35 @@ this stage opens unchanged.
   time step) of the wake: a definite physical frequency (Strouhal number) would prove it physical; (b) the 2D
   axisymmetric coarse-grid shock limit cycle near the axis (entry 12) is still open. Full validation started 19 Nov
   20:05 with the monotone freeze.
+* **16. Time-accurate wake** (19-20 Nov 2026; quarter domain, steady start of 3,000 iterations, then SSP-RK3 with ONE
+  global time step, CFL 0.8, limiter never frozen, 3 ms = 30.6 D/U; pressure recorded at the nose, on the rear
+  surface and one diameter behind the sphere; script `$TEMP/ta3d_lvl.py`, spectra after the first 30 %):
+  | mesh | nose p rms / mean | rear-surface p rms / mean | 1 D behind | strongest Strouhal numbers f D / U |
+  |---|---|---|---|---|
+  | coarse (41k) | 1e-8 | 0.002 | 0.001 | 0.373 (98 % of the energy) |
+  | medium (140k) | 2e-8 | 0.119 | 0.038 | rear 0.373 + 0.187; 1 D behind 0.187 + 0.373 |
+  (frequency resolution 0.047 in St over the window). The wake is UNSTEADY IN PHYSICAL TIME, not only under local time
+  steps, with the SAME frequency (St ~0.37 and its half, 0.19) on both meshes, and an amplitude that grows when the
+  mesh is refined (less numerical dissipation), which is how a physical instability behaves. The forebody (nose,
+  shock, stand-off) is steady to 1e-8. The fine mesh (472k) time-accurate run is the third point (running).
+  Consequence: a steady run of this case CANNOT converge in the wake at medium and fine resolution, whatever the
+  numerics; no added dissipation or "fix" is wanted. What the validated numbers need is the FOREBODY, which is
+  converged. To decide with the user (rule 20: set-up changes are asked): how the sphere case is judged converged
+  (monitors of the forebody quantities, as commercial codes do, plus a validity check "unsteady wake: forebody
+  converged, wake periodic at St = ..."), or a time-accurate run with time-averaged wake results.
+* **17. Part 6, first slices** (20 Nov 2026, commits 7ee4aff, 1134ced, 64c23ff): Blocking tab of the 3D workspace
+  (`gui/blocking_logic.py` without Qt; page + view). "O-grid around the body" (coarse / medium / fine = the study's
+  cell numbers) suggested from the geometry with reasons (centre, radius, symmetry planes found from where the wall
+  touches the domain), shell split TIED to a helper sphere (Session A item 1 solved for the template: new history
+  ops `helper` and `split ... onto`), every outer side tied to the CAD faces automatically; block edges drawn green /
+  grey / purple (tied / inside / untied outer), picked by clicking; cells, spacing law, split, block list with
+  highlight, Wrap with an O-grid (passes through symmetry planes by itself), Delete blocks, Remove blocking, each one
+  undoable step; blocks made for an older geometry flagged with a one-click remake. The Mesh step meshes a document
+  with a blocking by the block mesher (helper process, Stop / Cancel as before). FOUND AND FIXED: OpenCASCADE's
+  closest-point search (Newton) could return the far side of the quarter sphere (0.1 m off), leaving the nose face
+  untied and cells inside the body; `CadGeometry.project` now checks every answer against a sampled grid of the face
+  and refines from the nearest sample (test with 200 points incl. the seam and the symmetry planes). Coarse template
+  mesh on the CAD: 41,472 hexahedra, all positive, fluid volume within 1.4e-7 of the exact value, wall nodes on the
+  sphere to 1e-6 R. Tests: 11 logic + 5 GUI walk-through.
+  Not yet in part 6: changing a tie by clicking (the automatic ties are used), the sagging-face display for user
+  splits that are not tied, CGNS structured export, re-meshing only the changed blocks, smart spacing from y+.

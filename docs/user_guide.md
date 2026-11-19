@@ -252,6 +252,23 @@ SU2, CGNS), with the boundary names (2D and 3D meshes). From the command line,
 
 Tutorials: `docs/tutorials/sphere_in_a_box.md`, `docs/tutorials/nozzle_step_to_mesh.md`.
 
+### Structured blocks (hexahedral meshes) in the 3D Geometry step
+
+The **Blocking** tab of the 3D Geometry step lays blocks over the geometry; the Mesh step then fills every block with
+a structured grid of hexahedra instead of tetrahedra and prism layers. For a round body in a free stream:
+
+1. Open the **Blocking** tab, choose **coarse**, **medium** or **fine** and click **O-grid around the body**. The
+   reasons are shown under the button (body radius, symmetry planes found, where the shock shell is). Edges in green
+   lie on a surface, grey ones are inside the fluid, purple ones are outer edges that follow no surface.
+2. Click a block edge in the view to see its length, cells and spacing; change the **cells** (the parallel edges
+   follow), the **spacing** (geometric or tanh with the first cell in mm) or **split** the blocks it runs through.
+3. Select blocks in the list to highlight them; **Wrap with an O-grid** puts a ring of blocks round them (it passes
+   through symmetry planes by itself), **Delete blocks** removes them.
+4. Go to the Mesh step and click Generate. Every action above is one Edit > Undo step and is saved with the project.
+
+If you change the body or the enclosure afterwards, the tab says so and offers **Remake the blocks for the new
+geometry** (the level is kept). **Remove blocking** goes back to tetrahedra and prism layers.
+
 ## 3D runs and 3D results
 
 The template **Body in free stream (3D Euler)** (`external_3d`) solves the steady 3D Euler equations. Its Setup step

@@ -1909,6 +1909,51 @@ Thames, F. C. & Mastin, C. W. (1974) J. Comput. Phys. 15, 299-319. Thompson, J. 
 (eds.) (1999) Handbook of Grid Generation, CRC Press. Knupp, P. M. (2000) Int. J. Numer. Meth. Eng. 48, 401-420
 (Jacobian-based quality measures).
 
+### 13o.8 Blocks over the CAD of the 3D workspace (`gui/blocking_logic.py`, `kernel3d.CadGeometry`)
+
+**The template.** For a round body in a free stream the Blocking tab suggests the O-grid of 13o.7, fitted to the
+workspace geometry: the body's centre and radius come from the bounding box of its wall faces; a low side of the
+enclosure that the wall TOUCHES is a cut through the body, i.e. a symmetry plane, so the centre lies on it and the
+O-grid passes through it (half / quarter O-grid). The outer block is the enclosure box itself, and every inner corner
+sits on the sphere on the ray from the centre through its outer corner,
+
+    x_inner = c + R (x_outer - c) / |x_outer - c|,
+
+so each ring block is a "frustum" between a face of the box and the matching patch of the sphere. A second shell of
+blocks at 1.5 R holds the bow shock (stand-off about 0.2 R at Mach 3, so the shock lies at ~1.2 R) in evenly spaced,
+shock-aligned cells; from there the cells grow geometrically to the far field with the first cell equal to the shell's
+cell size (no jump in size across the shell).
+
+**Helper surfaces.** The faces between the two shells are inside the fluid, so no CAD face can hold them; left alone
+they are flat between their four corners and sag inwards by up to 0.3 R (13o.7). The blocking therefore has helper
+surfaces (a sphere, cylinder or plane stored in the blocking history, never meshed); a split made `onto` a helper
+moves its new vertices onto it and ties the new inner faces to it, so the mesher projects their nodes as it does for
+a wall (13o.3).
+
+**Robust projection onto CAD faces.** The mesher asks for the closest point of a face to many points. OpenCASCADE
+answers with a local Newton iteration on the face's parametrisation S(u, v); started badly (a point on the seam or on
+the trimmed edge of a quarter sphere) it can converge to the far side of the sphere, a whole diameter away, which once
+left the nose side untied and put cells inside the body. Every answer is now checked against the nearest point of a
+41 x 41 grid of samples S(u_i, v_j) over the parameter range; when the grid is nearer, the closest point is found
+again by Gauss-Newton from that sample,
+
+    J dp = p - S(u, v),   J = [dS/du  dS/dv]   (least squares),   (u, v) <- clip((u, v) + dp, bounds),
+
+until the step moves the point by less than 1e-14 of its size. Test: 200 points round the quarter sphere, including
+the seam and both symmetry planes: every answer lies on the sphere to 1e-6 R and on the ray of its point.
+
+### 13o.9 The wake of the sphere is unsteady (why the steady run does not converge)
+
+Steady runs of the blocked Mach 3 sphere stall in the wake while the forebody is converged to round-off (structured
+blocking ledger 12-16). A time-accurate run (one global time step, SSP-RK3, 30 D/U) answers whether that is physics
+or numerics: the rear-surface pressure oscillates with Strouhal numbers St = f D / U of about 0.37 and 0.19 on both the
+coarse and the medium mesh, and the amplitude grows from 0.2 % to 12 % rms when the mesh is refined (less numerical
+dissipation), while the nose pressure is steady to 1e-8. The separated wake behind a sphere is unsteady (vortex
+shedding behind bluff bodies is at St ~ 0.2 in subsonic flow, e.g. Achenbach 1974; supersonic sphere wakes show
+unsteady recirculation as well); an inviscid computation separates through numerical dissipation, which also sets the
+amplitude, so the wake numbers of an Euler run are not validated quantities. The validated quantities (stand-off,
+nose pressure, entropy) are forebody quantities and are steady.
+
 ## 14. New shapes, nozzle contours and intakes (Shapes, grids and mesh import stage, part 1)
 
 Code: `aeroflowsim/shapes/` (one `.toml` + `.py` per shape), `aeroflowsim/nozzle_contours.py`,
