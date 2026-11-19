@@ -206,7 +206,7 @@ def structured_mesh_from_blocks(profile, settings):
 
 SPHERE_DEFAULTS = {"radius": 0.05, "far_radius": 0.25, "centre": [0.0, 0.0, 0.0], "domain": "quarter", "n_around": 12,
                    "n_radial": 40, "law": None, "sphere": "sphere", "far": "far", "symmetry_y": "symmetry_y",
-                   "symmetry_z": "symmetry_z", "wall_patch": "wall", "far_patch": "farfield"}
+                   "symmetry_z": "symmetry_z", "wall_patch": "wall", "far_patch": "farfield", "box": None}
 
 
 def sphere_blocks(blocking, op=None, **settings) -> dict:
@@ -215,6 +215,10 @@ def sphere_blocks(blocking, op=None, **settings) -> dict:
     radius, far_radius [m]; domain "quarter" (y >= 0, z >= 0), "half" (y >= 0) or "full"; n_around: cells along a
     quarter of the equator; n_radial: cells from the wall to the far field; law: the radial spacing law from the wall
     (spacing.py; None = uniform). sphere / far / symmetry_y / symmetry_z: the ids of those surfaces in the geometry.
+    box: optional [lo, hi] corners [m] of an outer BOX (the enclosure of a workspace geometry) used instead of the
+    far-field sphere: the outer block is that box, and a box side through the centre plane (y or z = centre) becomes a
+    symmetry side the O-grid passes through. Either way every inner corner lies on the sphere, on the ray from the
+    centre through its outer corner.
     Returns {"blocks": ring block ids, "inner": {outer vertex: inner vertex}}."""
     unknown = sorted(set(settings) - set(SPHERE_DEFAULTS))
     if unknown:
@@ -227,20 +231,33 @@ def sphere_blocks(blocking, op=None, **settings) -> dict:
         raise ValueError("the domain is 'quarter', 'half' or 'full'")
     label = blocking._label(op)
     centre = np.asarray(p["centre"], dtype=float)
-    half_width = far / math.sqrt(3.0)                 # the block's corners project onto the far-field sphere
-    y_low = 0.0 if p["domain"] in ("quarter", "half") else -half_width
-    z_low = 0.0 if p["domain"] == "quarter" else -half_width
-    block = blocking.add_block(centre + [-half_width, y_low, z_low], centre + half_width, op=f"{label}.box")
+    if p["box"] is not None:                          # the enclosure box of a workspace geometry
+        lo, hi = (np.asarray(c, dtype=float) for c in p["box"])
+        if np.any(hi <= lo):
+            raise ValueError("the box corners must be [lo, hi] with lo < hi")
+        if np.any(hi - centre <= radius) or (lo[0] >= centre[0] - radius):
+            raise ValueError("the box must enclose the sphere")
+        y_sym, z_sym = abs(lo[1] - centre[1]) < 1e-9 * far, abs(lo[2] - centre[2]) < 1e-9 * far
+        for axis, sym in ((1, y_sym), (2, z_sym)):
+            if not sym and lo[axis] >= centre[axis] - radius:
+                raise ValueError("the box must enclose the sphere (or have a side through its centre plane)")
+    else:
+        half_width = far / math.sqrt(3.0)             # the block's corners project onto the far-field sphere
+        y_sym, z_sym = p["domain"] in ("quarter", "half"), p["domain"] == "quarter"
+        lo = centre + [-half_width, 0.0 if y_sym else -half_width, 0.0 if z_sym else -half_width]
+        hi = centre + half_width
+    block = blocking.add_block(lo, hi, op=f"{label}.box")
     outer = blocking.blocks[block]
     sides = blocking.block_sides(block)
-    through = ([sides[(1, 0)]] if y_low == 0.0 else []) + ([sides[(2, 0)]] if z_low == 0.0 else [])
+    through = ([sides[(1, 0)]] if y_sym else []) + ([sides[(2, 0)]] if z_sym else [])
     n = int(p["n_around"])
     blocking.set_count(outer[0], outer[1], 2 * n)
-    blocking.set_count(outer[0], outer[3], n if y_low == 0.0 else 2 * n)
-    blocking.set_count(outer[0], outer[4], n if z_low == 0.0 else 2 * n)
+    blocking.set_count(outer[0], outer[3], n if y_sym else 2 * n)
+    blocking.set_count(outer[0], outer[4], n if z_sym else 2 * n)
     made = blocking.ogrid([block], through=through, offset=0.25, n_radial=int(p["n_radial"]), op=f"{label}.o")
-    for v, inner in made["vertices"].items():          # the inner corners: the same directions as the outer ones
-        blocking.move_vertex(inner, centre + (blocking.vertices[v] - centre) * (radius / far))
+    for v, inner in made["vertices"].items():          # the inner corners: on the ray from the centre (on the sphere)
+        d = blocking.vertices[v] - centre
+        blocking.move_vertex(inner, centre + d * (radius / np.linalg.norm(d)))
     blocking.delete([block])
     inner_ids = set(made["vertices"].values())
     for key in blocking.boundary_sides():
@@ -250,7 +267,7 @@ def sphere_blocks(blocking, op=None, **settings) -> dict:
             blocking.associate(key, p["sphere"], p["wall_patch"], "wall")
         elif not ids & inner_ids:
             blocking.associate(key, p["far"], p["far_patch"], "farfield")
-        elif np.all(np.abs(points[:, 1]) < 1e-12 * far):
+        elif np.all(np.abs(points[:, 1]) < 1e-12 * far) and y_sym:
             blocking.associate(key, p["symmetry_y"], "symmetry", "symmetry")
         else:
             blocking.associate(key, p["symmetry_z"], "symmetry", "symmetry")

@@ -13,7 +13,9 @@ An operation is a plain dict  {"id": "k3", "type": "split", "suppressed": false,
 
     block           lo, hi                              one block (box) round the geometry
     template        name, settings                      a ready layout from templates.py
-    split           edge [a, b], fraction               cut the blocks crossed by the edge's class
+    split           edge [a, b], fraction, onto         cut the blocks crossed by the edge's class; onto = a helper
+                                                        surface the new vertices and the new inner faces are tied to
+    helper          name, spec                          a helper surface (shapes.from_spec), e.g. a sphere shell
     delete          blocks
     merge           pairs [[keep, remove], ...]
     ogrid           blocks, through [[vertex ids], ...], offset, n_radial
@@ -31,13 +33,16 @@ number goes up to 3 only when a blocking exists, so every older project is saved
 
 import copy
 
+import numpy as np
+
 from aeroflowsim.blocking import association
 from aeroflowsim.blocking.model import Blocking
 
 DEFAULTS = {
     "block": {"lo": [0.0, 0.0, 0.0], "hi": [1.0, 1.0, 1.0]},
     "template": {"name": "", "settings": {}},
-    "split": {"edge": [], "fraction": 0.5},
+    "split": {"edge": [], "fraction": 0.5, "onto": None},
+    "helper": {"name": "", "spec": {}},
     "delete": {"blocks": []},
     "merge": {"pairs": []},
     "ogrid": {"blocks": [], "through": [], "offset": 0.25, "n_radial": 4},
@@ -49,7 +54,7 @@ DEFAULTS = {
     "auto_associate": {"tolerance": association.AUTO_TOLERANCE, "replace": False},
     "zone": {"blocks": [], "zone": "fluid"},
 }
-TITLES = {"block": "Block", "template": "Blocking template", "split": "Split blocks", "delete": "Delete blocks",
+TITLES = {"block": "Block", "template": "Blocking template", "split": "Split blocks", "helper": "Helper surface", "delete": "Delete blocks",
           "merge": "Merge vertices", "ogrid": "Wrap with an O-grid", "move": "Move vertex", "count": "Cell count",
           "law": "Edge spacing", "associate": "Tie face to surface", "associate_edge": "Tie edge to curve",
           "auto_associate": "Tie faces automatically", "zone": "Cell zone"}
@@ -74,7 +79,15 @@ def _apply(blocking, op, geometry):
         from aeroflowsim.blocking import templates
         templates.apply(blocking, op["name"], op["settings"], op=k)
     elif kind == "split":
-        blocking.split(*op["edge"], fraction=float(op["fraction"]), op=k)
+        made = blocking.split(*op["edge"], fraction=float(op["fraction"]), op=k)
+        if op["onto"]:
+            tie_split(blocking, made, op["onto"])
+    elif kind == "helper":
+        from aeroflowsim.blocking.shapes import from_spec
+        if not op["name"]:
+            raise ValueError("a helper surface needs a name")
+        from_spec(op["spec"])                          # checked here, so a bad spec fails at its own step
+        blocking.helpers[op["name"]] = copy.deepcopy(op["spec"])
     elif kind == "delete":
         blocking.delete(op["blocks"])
     elif kind == "merge":
@@ -99,6 +112,22 @@ def _apply(blocking, op, geometry):
     elif kind == "zone":
         blocking.set_zone(op["blocks"], op["zone"])
     return None
+
+
+def tie_split(blocking, made, helper):
+    """Tie what a split made to a helper surface: the new vertices are moved onto it and every side made only of new
+    vertices (the new inner faces) follows it. Without this the new faces stay flat between their corners and sag
+    away from the round surface they should follow (on the sphere O-grid by up to 0.3 R, ledger 8)."""
+    from aeroflowsim.blocking.shapes import from_spec
+    if helper not in blocking.helpers:
+        raise ValueError(f"there is no helper surface '{helper}' (add it before the split)")
+    shape = from_spec(blocking.helpers[helper])
+    new = set(made["vertices"].values())
+    for v in sorted(new):
+        blocking.move_vertex(v, shape.project(np.atleast_2d(blocking.vertices[v]))[0])
+    for key in blocking.sides():
+        if set(key) <= new:
+            blocking.side_assoc[key] = {"surface": helper, "patch": "", "type": "wall"}
 
 
 class BlockingHistory:

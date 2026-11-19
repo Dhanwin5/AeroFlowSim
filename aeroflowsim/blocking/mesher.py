@@ -210,6 +210,9 @@ def mesh_blocking(blocking, geometry=None, smooth=0, info=None, progress=None) -
     if cells_expected > MAX_CELLS:
         raise ValueError(f"This blocking would give {cells_expected:,} cells (limit {MAX_CELLS:,}): use fewer cells.")
     dim = b.dim
+    if b.helpers:                                  # helper surfaces (e.g. the shell of a split O-grid) on top
+        from aeroflowsim.blocking.shapes import Layered
+        geometry = Layered(geometry, b.helpers)
     tell = progress or (lambda fraction, text: None)
     edge_targets, vertex_targets = association.targets(b) if geometry is not None else ({}, {})
     nodes = _Nodes()

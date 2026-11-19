@@ -104,6 +104,8 @@ class GeometryDocument:
     def is_template_only(self) -> bool:
         """True if the document is just the template's own geometry (no edits): then the template's
         own mesher can be used, exactly as before the workspace existed."""
+        if self.blocking:                       # a blocking is an edit (it changes the mesh)
+            return False
         active = [op for op in self.operations if not op.suppressed]
         return bool(active) and all(op.type in TEMPLATE_TYPES + TEMPLATE_TYPES_3D for op in active) and \
             len(active) == len(self.operations)

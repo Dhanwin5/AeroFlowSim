@@ -826,7 +826,7 @@ class MainWindow(QMainWindow):
     def edit_geometry(self, document, text):
         """Slot of the geometry workspace: a new history -> an undoable command."""
         old = self.project.geometry_document()
-        if document.to_dict()["operations"] != old.to_dict()["operations"] or                 document.axisymmetric != old.axisymmetric:
+        if document.to_dict()["operations"] != old.to_dict()["operations"] or document.blocking != old.blocking or                 document.axisymmetric != old.axisymmetric:
             self.undo.push(SetGeometry(self, old, document, text))
 
     def apply_geometry(self, document):

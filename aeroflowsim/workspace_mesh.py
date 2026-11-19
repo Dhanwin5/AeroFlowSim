@@ -74,6 +74,8 @@ def mesh_for(case, params, document=None, folder=None):
         document = document if document is not None else template_document(case)
         if document.dimension != 3:
             raise ValueError(f"The template '{case.title}' makes 3D meshes; its geometry must be a 3D geometry.")
+        if document.blocking:                       # a structured blocking replaces the tetrahedra + prism layers
+            return blocked_mesh(document, ReplayContext(case, params, folder))
         return mesh_3d(document, ReplayContext(case, params, folder),
                        lambda built: case.workspace_settings_3d(params, built))
     if document is not None and document.dimension == 3:
@@ -87,6 +89,23 @@ def mesh_for(case, params, document=None, folder=None):
                          "workspace. Set the mesh type to Unstructured (Gmsh), or remove the workspace edits.")
     return workspace_mesh(document, ReplayContext(case, params, folder),
                           lambda built: case.workspace_settings(params, built))
+
+
+def blocked_mesh(document, context=None, progress=None):
+    """The structured multi-block mesh of a 3D document that has a blocking (aeroflowsim/blocking/): the blocking
+    history is replayed with the document's CAD faces open, so block sides tied to them (also by "Tie faces
+    automatically") are projected onto the real surfaces, and the boundary names come from the document.
+    A replay error of the blocking becomes a ValueError in plain words (never a half-made mesh)."""
+    from aeroflowsim.blocking.mesher import mesh_blocking
+    from aeroflowsim.geometry_model.document import open_cad
+    with open_cad(document, context) as cad:
+        blocking, messages, failed = document.blocking.replay(cad)
+        if failed:
+            raise ValueError(" ".join(text for level, text in messages if level == "error"))
+        mesh = mesh_blocking(blocking, cad, progress=progress)
+    if messages:
+        mesh.info["blocking_messages"] = [text for level, text in messages]
+    return mesh
 
 
 def estimate_cells(built, settings) -> int:

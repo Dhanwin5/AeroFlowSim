@@ -126,6 +126,8 @@ class Blocking:
         self.vertex_assoc = {}      # {vertex id: {"point": [x, y, z]} or {"curve": id, "s": parameter or None}}
         self.fills = {}             # {block id: how its inside is filled (mesher.py); missing = transfinite}
         self.zones = {}             # {block id: cell zone name}; missing = "fluid"
+        self.helpers = {}           # {id: shape spec (shapes.from_spec)}: helper surfaces that are not CAD, e.g. the
+                                    # sphere the inner faces of a split O-grid shell are tied to
         self.default_count = DEFAULT_COUNT
         self._auto = 0              # counter of the automatic operation labels "a1", "a2" ... (scripts)
 
@@ -140,12 +142,13 @@ class Blocking:
                 "blocks": {k: list(v) for k, v in sorted(self.blocks.items())},
                 "counts": plain(self.counts), "laws": plain(self.laws), "side_assoc": plain(self.side_assoc),
                 "edge_assoc": plain(self.edge_assoc), "vertex_assoc": plain(self.vertex_assoc),
-                "fills": plain(self.fills), "zones": plain(self.zones)}
+                "fills": plain(self.fills), "zones": plain(self.zones),
+                **({"helpers": plain(self.helpers)} if self.helpers else {})}
 
     def copy(self) -> "Blocking":
         other = Blocking(self.dim, self.axisymmetric)
         for name in ("vertices", "blocks", "counts", "laws", "side_assoc", "edge_assoc", "vertex_assoc", "fills",
-                     "zones"):
+                     "zones", "helpers"):
             setattr(other, name, copy.deepcopy(getattr(self, name)))
         other.default_count, other._auto = self.default_count, self._auto
         return other

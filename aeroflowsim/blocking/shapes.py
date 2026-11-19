@@ -181,3 +181,49 @@ class Geometry:
     def curve(self, shape_id):
         shape = self.shapes.get(shape_id)
         return shape if hasattr(shape, "evaluate") else None
+
+
+# =============================================================================================
+# Helper surfaces of a blocking (not part of the CAD) and a geometry that layers them over the CAD
+# =============================================================================================
+HELPER_SHAPES = ("sphere", "cylinder", "plane")
+
+
+def from_spec(spec):
+    """The shape of a helper spec: {"shape": "sphere", "centre": [..], "radius": r} [m],
+    {"shape": "cylinder", "point": [..], "axis": [..], "radius": r} or {"shape": "plane", "point": [..], "normal": [..]}."""
+    kind = spec.get("shape")
+    if kind == "sphere":
+        if not float(spec["radius"]) > 0.0:
+            raise ValueError("a helper sphere needs a radius > 0")
+        return Sphere(spec["centre"], spec["radius"])
+    if kind == "cylinder":
+        return Cylinder(spec["point"], spec["axis"], spec["radius"])
+    if kind == "plane":
+        return Plane(spec["point"], spec["normal"])
+    raise ValueError(f"unknown helper surface '{kind}'; use one of {', '.join(HELPER_SHAPES)}")
+
+
+class Layered:
+    """The blocking's helper surfaces on top of a geometry (CAD or analytic; None = helpers only). Helpers are not
+    offered to the automatic association (they are not boundaries); everything else is passed to the geometry."""
+
+    def __init__(self, base, helpers):
+        self.base = base
+        self.helpers = {k: from_spec(v) for k, v in helpers.items()}
+
+    def surfaces(self) -> dict:
+        return self.base.surfaces() if self.base is not None else {}
+
+    def project(self, shape_id, points):
+        if shape_id in self.helpers:
+            return self.helpers[shape_id].project(np.atleast_2d(np.asarray(points, dtype=float)))
+        if self.base is None:
+            raise ValueError(f"surface '{shape_id}' is not available here")
+        return self.base.project(shape_id, points)
+
+    def curve(self, shape_id):
+        if shape_id in self.helpers:
+            shape = self.helpers[shape_id]
+            return shape if hasattr(shape, "evaluate") else None
+        return self.base.curve(shape_id) if self.base is not None else None

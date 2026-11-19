@@ -1,0 +1,316 @@
+# AeroFlowSim - open-source CFD for nozzle aerodynamics and propulsion
+# Copyright (C) 2026 Dhanwin Mehta
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+"""The logic of the Blocking panel of the 3D geometry workspace, without any Qt (so it is tested without a window).
+
+A blocking (aeroflowsim/blocking/) is a set of hexahedral blocks laid over the geometry; the mesher fills every block
+with a structured grid. The blocking is stored as a history of small operations inside the geometry document
+(document.blocking), so every edit here returns a NEW document and the window turns "old -> new" into one undoable
+command, exactly like the geometry edits.
+
+    TEMPLATES, suggest_template()  ready block layouts with the reason they fit (smart rule; applied only by the user)
+    with_template()                the document with a template blocking (replaces an existing blocking)
+    without_blocking()             the document without blocking (the mesh goes back to tetrahedra + prism layers)
+    View                           the replayed blocking for drawing: wireframe edges with their state, vertices,
+                                   picking of the nearest edge / vertex, the cell count and the checks
+    with_split(), with_count(), with_law(), with_delete()   the edits, each one history operation
+    edge_rows(), summary_rows()    texts for the Properties panel
+
+Lengths in the texts are in mm (like the rest of the workspace); everything stored is in metres.
+"""
+
+from dataclasses import dataclass, field
+
+import numpy as np
+
+from aeroflowsim.blocking import spacing
+from aeroflowsim.blocking.operations import TITLES
+from aeroflowsim.geometry_model import FLUID
+
+MM = 1e-3                   # one millimetre [m]
+SHELL = "shell"             # name of the helper sphere of the O-grid shell (the bow shock sits inside it)
+
+# edge states (colours of the wireframe): tied to the body / a boundary, inside the fluid, or a free outer edge
+TIED, INNER, FREE, SELECTED = "tied", "inner", "free", "selected"
+
+TEMPLATES = {
+    "sphere_ogrid": {
+        "title": "O-grid around a round body",
+        "text": ("Six blocks wrap the body like the skin of a ball; every grid line leaves the wall at right angles, "
+                 "and a shell of blocks round the body holds the bow shock in shock-aligned cells. Best for spheres, "
+                 "capsules and blunt noses in a free stream."),
+    },
+}
+
+
+# =============================================================================================
+# Templates (smart rule: which layout fits this geometry, with the numbers it would use)
+# =============================================================================================
+@dataclass
+class Suggestion:
+    name: str                       # template name (TEMPLATES)
+    settings: dict                  # template settings [m]
+    shell_radius: float             # radius of the shell split [m]
+    n_shell: int                    # cells across the inner shell (body to shell)
+    n_outer: int                    # cells from the shell to the far field
+    reasons: list = field(default_factory=list)
+
+
+def _wall_faces(built):
+    return [f for f, b in built.names.items() if b.type == "wall" and f in set(built.boundary_faces())]
+
+
+def suggest_template(built, level="medium") -> Suggestion:
+    """The O-grid template for the round body of a 3D geometry, with reasons; ValueError in plain words when the
+    geometry does not suit it (no wall, or a body that is not roughly as wide as it is long).
+
+    The body's centre and radius come from its wall faces; a side of the domain that runs through the body (a
+    symmetry plane of a half or quarter domain) is recognised because the wall touches it. level: "coarse",
+    "medium" or "fine" (the cell numbers of the blocked sphere study, tools/blocked_sphere_study.py)."""
+    if built is None or built.empty:
+        raise ValueError("There is no geometry yet: add a body and an enclosure first.")
+    walls = _wall_faces(built)
+    if not walls:
+        raise ValueError("The geometry has no wall to wrap the blocks around: name the body's faces as a wall.")
+    if not built.bodies_with_role(FLUID):
+        raise ValueError("The geometry has no fluid region: add an enclosure round the body first.")
+    pts = np.vstack([built.faces[f].box.reshape(2, 3) for f in walls if built.faces[f].box is not None])
+    lo_b, hi_b = pts.min(axis=0), pts.max(axis=0)
+    box = built.bbox()
+    lo, hi = np.array(box[:3]), np.array(box[3:])
+    size = float(np.linalg.norm(hi - lo))
+    tol = 1e-6 * size
+    centre = 0.5 * (lo_b + hi_b)
+    radius = 0.5 * float(hi_b[0] - lo_b[0])            # the extent along the flow (x) is never cut by a symmetry plane
+    reasons = []
+    for axis, name in ((1, "y"), (2, "z")):
+        if abs(lo_b[axis] - lo[axis]) < tol:            # the wall touches the low side: that side is a symmetry plane
+            centre[axis] = lo[axis]
+            lo[axis] = centre[axis]
+            reasons.append(f"The {name} = {lo[axis] / MM:.4g} mm side cuts through the body, so it is treated as a "
+                           f"symmetry plane the blocks pass through.")
+    extent = np.where(np.abs(lo_b - lo) < tol, (hi_b - centre), 0.5 * (hi_b - lo_b))
+    if np.max(extent) > 1.25 * np.min(extent[extent > 0]):
+        raise ValueError("The body is much longer in one direction than another; the O-grid around a round body "
+                         "fits spheres and blunt bodies. Use the tetrahedral mesh (no blocking) for this shape.")
+    radius = float(np.max(extent))
+    if np.any(hi - centre <= 1.5 * radius) or lo[0] >= centre[0] - 1.5 * radius:
+        raise ValueError("The enclosure is too close to the body for a shell of blocks: make it at least two body "
+                         "radii away on every side.")
+    n_around, n_shell, n_outer = {"coarse": (12, 28, 20), "medium": (18, 42, 30), "fine": (27, 63, 45)}[level]
+    shell = 1.5 * radius
+    reasons += [
+        f"Body radius {radius / MM:.4g} mm at ({', '.join(f'{c / MM:.4g}' for c in centre)}) mm.",
+        f"A shell at 1.5 radii ({shell / MM:.4g} mm) holds the bow shock (at about 1.2 radii for Mach 2 and above) "
+        f"in {n_shell} evenly spaced cells, so the shock lies in shock-aligned cells.",
+        f"{n_outer} cells from the shell to the far field, growing smoothly from the shell's cell size.",
+        f"{n_around} cells along a quarter of the body's circumference ({level} level of the blocked sphere study).",
+    ]
+    settings = {"radius": radius, "centre": [float(c) for c in centre], "box": [lo.tolist(), hi.tolist()],
+                "far_radius": size, "n_around": n_around, "n_radial": n_shell + n_outer}
+    return Suggestion("sphere_ogrid", settings, shell, n_shell, n_outer, reasons)
+
+
+def _radial_edge(blocking, centre, radius):
+    """(inner vertex, outer vertex) of one radial edge of the sphere O-grid."""
+    c = np.asarray(centre, dtype=float)
+    for a, b in blocking.edges():
+        ra, rb = (float(np.linalg.norm(blocking.vertices[v] - c)) for v in (a, b))
+        if abs(ra - radius) < 1e-9 * radius and rb > 1.01 * radius:
+            return a, b
+        if abs(rb - radius) < 1e-9 * radius and ra > 1.01 * radius:
+            return b, a
+    raise ValueError("the O-grid has no edge from the body outwards")
+
+
+def with_template(document, suggestion: Suggestion):
+    """A new document whose blocking is the suggested template: the O-grid, every outer face tied to the nearest
+    CAD face (so it takes that face's boundary name), and the shell split tied to its helper sphere with the cell
+    counts and spacing of the suggestion. An existing blocking is replaced."""
+    from aeroflowsim.blocking.operations import BlockingHistory
+    new = document.copy()
+    history = BlockingHistory(dim=3)
+    s = suggestion.settings
+    history.add("template", name=suggestion.name, settings=s)
+    history.add("auto_associate", replace=True)
+    blocking, messages, failed = history.replay()
+    if failed:
+        raise ValueError(" ".join(t for _, t in messages))
+    inner, outer = _radial_edge(blocking, s["centre"], s["radius"])
+    d = np.linalg.norm(blocking.vertices[outer] - np.asarray(s["centre"]))
+    fraction = (suggestion.shell_radius - s["radius"]) / (d - s["radius"])
+    history.add("helper", name=SHELL, spec={"shape": "sphere", "centre": s["centre"], "radius": suggestion.shell_radius})
+    split = history.add("split", edge=[inner, outer], fraction=float(fraction), onto=SHELL)
+    blocking, messages, failed = history.replay()
+    if failed:
+        raise ValueError(" ".join(t for _, t in messages))
+    mid = next(v for v in blocking.vertices if v.startswith(split["id"] + ".") and
+               {tuple(sorted((inner, v))), tuple(sorted((v, outer)))} <= set(blocking.edges()))
+    history.add("count", edge=[inner, mid], n=suggestion.n_shell)
+    history.add("count", edge=[mid, outer], n=suggestion.n_outer)
+    history.add("law", edge=[mid, outer], law={"kind": "geometric",
+                                               "h1": (suggestion.shell_radius - s["radius"]) / suggestion.n_shell})
+    new.blocking = history
+    return new
+
+
+def without_blocking(document):
+    """A new document with no blocking (meshes go back to tetrahedra + prism layers)."""
+    from aeroflowsim.blocking.operations import BlockingHistory
+    new = document.copy()
+    new.blocking = BlockingHistory(dim=document.dimension)
+    return new
+
+
+# =============================================================================================
+# Edits (each one history operation; return a NEW document)
+# =============================================================================================
+def _edit(document, kind, **settings):
+    new = document.copy()
+    new.blocking = document.blocking.copy()
+    new.blocking.add(kind, **settings)
+    blocking, messages, failed = new.blocking.replay()
+    if failed:
+        raise ValueError(" ".join(t for level, t in messages if level == "error"))
+    return new
+
+
+def with_split(document, edge, fraction=0.5):
+    """Split the blocks crossed by the edge (and its parallel edges) at `fraction` of its length from edge[0]."""
+    return _edit(document, "split", edge=list(edge), fraction=float(fraction))
+
+
+def with_count(document, edge, n):
+    """n cells along the edge and every edge linked to it (parallel edges must agree)."""
+    if int(n) < 1:
+        raise ValueError("an edge needs at least one cell")
+    return _edit(document, "count", edge=list(edge), n=int(n))
+
+
+def with_law(document, edge, law):
+    """The spacing law of the edge (spacing.py), starting at edge[0]; None = uniform. Linked edges follow."""
+    if law is not None:
+        spacing.check_law(law)
+    return _edit(document, "law", edge=list(edge), law=law, linked=True)
+
+
+def with_delete(document, blocks):
+    """Delete blocks (for example the ones inside a solid body)."""
+    if not blocks:
+        raise ValueError("select a block to delete")
+    return _edit(document, "delete", blocks=sorted(blocks))
+
+
+# =============================================================================================
+# The replayed blocking for drawing and picking
+# =============================================================================================
+class View:
+    """The blocking of a document as the view needs it (replayed without the CAD: the vertices are where the
+    operations put them; the mesher later projects edge and face nodes onto the tied surfaces)."""
+
+    def __init__(self, document):
+        self.blocking, messages, self.failed = document.blocking.replay()
+        # without the CAD the automatic ties cannot be redone here; the mesher does them (not a problem to show)
+        self.messages = [(level, text) for level, text in messages if "geometry is not available" not in text]
+        b = self.blocking
+        self.vertex_ids = sorted(b.vertices)
+        self.points = np.array([b.vertices[v] for v in self.vertex_ids]).reshape(-1, 3)
+        index = {v: i for i, v in enumerate(self.vertex_ids)}
+        self.edges = b.edges()
+        self.lines = np.array([[index[a], index[c]] for a, c in self.edges], dtype=int).reshape(-1, 2)
+        tied_edges, outer_edges = set(), set()
+        boundary = b.boundary_sides()
+        for key in b.sides():
+            ring = list(b.side_vertices(key))
+            ring_edges = {tuple(sorted((ring[i], ring[(i + 1) % len(ring)]))) for i in range(len(ring))}
+            if key in boundary:
+                outer_edges |= ring_edges
+            if b.side_assoc.get(key, {}).get("surface"):
+                tied_edges |= ring_edges
+        self.states = [TIED if e in tied_edges else FREE if e in outer_edges else INNER for e in self.edges]
+
+    @property
+    def empty(self) -> bool:
+        return not self.blocking.blocks
+
+    def cell_count(self) -> int:
+        return int(self.blocking.cell_count()) if self.blocking.blocks else 0
+
+    def nearest_edge(self, point, ray=None) -> tuple:
+        """The edge (a, b) nearest to a picked point [m] (distance to the segment), or None."""
+        if not self.edges:
+            return None
+        p = np.asarray(point, dtype=float)
+        a, c = self.points[self.lines[:, 0]], self.points[self.lines[:, 1]]
+        d = c - a
+        t = np.clip(np.einsum("ij,ij->i", p - a, d) / np.maximum(np.einsum("ij,ij->i", d, d), 1e-300), 0.0, 1.0)
+        dist = np.linalg.norm(a + t[:, None] * d - p, axis=1)
+        return self.edges[int(np.argmin(dist))]
+
+    def blocks_at(self, point) -> list:
+        """Ids of the blocks whose corner box contains the point (picking a block)."""
+        p = np.asarray(point, dtype=float)
+        out = []
+        for block, ids in self.blocking.blocks.items():
+            corners = np.array([self.blocking.vertices[v] for v in ids])
+            if np.all(p >= corners.min(axis=0) - 1e-12) and np.all(p <= corners.max(axis=0) + 1e-12):
+                out.append(block)
+        return sorted(out)
+
+    def check_rows(self) -> list:
+        """[(level, text)]: replay messages, then the blocking's own checks (folded blocks, linked counts)."""
+        rows = list(self.messages)
+        if self.blocking.blocks:
+            rows += self.blocking.check()
+        free = sum(1 for s in self.states if s == FREE)
+        if free:
+            rows.append(("warning", f"{free} outer block edge(s) belong to faces that are not tied to any surface: "
+                                    "their cells keep straight block faces there."))
+        return rows
+
+    def edge_rows(self, edge) -> list:
+        """(label, value) rows of one edge for the Properties panel."""
+        b = self.blocking
+        a, c = edge
+        length = float(np.linalg.norm(b.vertices[a] - b.vertices[c]))
+        n = b.count(a, c)
+        record = b.laws.get(tuple(sorted(edge)))
+        rows = [("Edge", f"{a} - {c}"), ("Length (straight)", f"{length / MM:.4g} mm"), ("Cells", str(n)),
+                ("Linked edges", str(len(b.edge_class(a, c))))]
+        if record is None:
+            rows.append(("Spacing", "uniform"))
+        else:
+            info = spacing.describe(record["law"], n, length)
+            rows.append(("Spacing", f"{record['law']['kind']} from {record['start']}"))
+            for key, value in info.items():
+                if isinstance(value, float):
+                    rows.append((key.replace("_", " "), f"{value:.4g}"))
+        return rows
+
+    def summary_rows(self) -> list:
+        b = self.blocking
+        tied = sum(1 for k in b.boundary_sides() if b.side_assoc.get(k, {}).get("surface"))
+        return [("Blocks", str(len(b.blocks))), ("Cells", f"{self.cell_count():,}"),
+                ("Outer faces tied", f"{tied} of {len(b.boundary_sides())}"),
+                ("Helper surfaces", ", ".join(sorted(b.helpers)) or "none")]
+
+
+def history_rows(document) -> list:
+    """(id, title) of every blocking operation, for the list in the panel."""
+    return [(op["id"], TITLES[op["type"]]) for op in document.blocking.operations]
+
+
+def law_from_inputs(kind, first_mm=None, last_mm=None, ratio=None):
+    """A spacing law dict from the panel's fields (lengths in mm); None for uniform."""
+    if kind == "uniform":
+        return None
+    law = {"kind": kind}
+    if first_mm:
+        law["h1"] = float(first_mm) * MM
+    if last_mm:
+        law["h2"] = float(last_mm) * MM
+    if ratio and kind == "geometric" and not first_mm:
+        law["ratio"] = float(ratio)
+    spacing.check_law(law)
+    return law

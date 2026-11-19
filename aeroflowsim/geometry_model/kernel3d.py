@@ -496,11 +496,52 @@ class CadGeometry:
     def surfaces(self) -> dict:
         return dict(self.names)
 
+    SAMPLES = 41                    # samples per parameter direction of the start search [-]
+
     def project(self, face_id, points) -> np.ndarray:
-        """The closest points on the face's surface for points (n, 3) [m] (OpenCASCADE closest-point search)."""
+        """The closest points on the face for points (n, 3) [m].
+
+        OpenCASCADE's closest-point search is a local Newton iteration: started badly (a point on the seam or the
+        trimmed edge of a quarter sphere) it can return a point on the far side of the surface, a whole diameter
+        away. So every answer is checked against the nearest of a grid of samples over the face's parameter range,
+        and when the grid is nearer, a Gauss-Newton iteration from that sample (on the face's own parametrisation,
+        parameters kept inside their bounds) finds the closest point instead."""
         tag = self.tags[face_id]
         points = np.atleast_2d(np.asarray(points, dtype=float))
-        return np.array([self.model.getClosestPoint(2, tag, [float(x) for x in p])[0] for p in points]).reshape(-1, 3)
+        grid = self._samples(tag)
+        out = np.empty_like(points)
+        for i, p in enumerate(points):
+            q = np.asarray(self.model.getClosestPoint(2, tag, [float(x) for x in p])[0], dtype=float)
+            d = np.linalg.norm(grid[1] - p, axis=1)
+            k = int(np.argmin(d))
+            if d[k] < np.linalg.norm(q - p) * (1.0 - 1e-9):
+                q = self._newton(tag, p, grid[0][k], grid[2])
+            out[i] = q
+        return out
+
+    def _samples(self, tag):
+        """(parameters (m, 2), points (m, 3), bounds) of a grid over the face's parameter range (cached)."""
+        cache = self.__dict__.setdefault("_grid", {})
+        if tag not in cache:
+            lo, hi = (np.asarray(b, dtype=float) for b in self.model.getParametrizationBounds(2, tag))
+            u, v = np.meshgrid(np.linspace(lo[0], hi[0], self.SAMPLES), np.linspace(lo[1], hi[1], self.SAMPLES))
+            uv = np.column_stack([u.ravel(), v.ravel()])
+            xyz = np.asarray(self.model.getValue(2, tag, uv.ravel().tolist()), dtype=float).reshape(-1, 3)
+            cache[tag] = (uv, xyz, (lo, hi))
+        return cache[tag]
+
+    def _newton(self, tag, p, uv, bounds):
+        """The closest point to p near the parameters uv (Gauss-Newton on |S(u, v) - p|^2, at most 50 steps)."""
+        lo, hi = bounds
+        uv = np.array(uv, dtype=float)
+        for _ in range(50):
+            x = np.asarray(self.model.getValue(2, tag, uv.tolist()), dtype=float)
+            J = np.asarray(self.model.getDerivative(2, tag, uv.tolist()), dtype=float).reshape(2, 3).T
+            step = np.linalg.lstsq(J, p - x, rcond=None)[0]
+            uv = np.clip(uv + step, lo, hi)
+            if np.linalg.norm(J @ step) < 1e-14 * max(1.0, float(np.linalg.norm(x))):
+                break
+        return np.asarray(self.model.getValue(2, tag, uv.tolist()), dtype=float)
 
     def curve(self, face_id):
         return None                     # CAD faces have no single parameter; edges are projected onto them

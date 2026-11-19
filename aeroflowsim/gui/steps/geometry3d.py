@@ -20,13 +20,14 @@ section plane only change the view (they are not undone). The decisions are in g
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QAction, QActionGroup, QKeySequence, QShortcut
-from PySide6.QtWidgets import (QComboBox, QFileDialog, QGridLayout, QInputDialog, QLabel, QListWidget, QListWidgetItem,
+from PySide6.QtWidgets import (QComboBox, QDoubleSpinBox, QSpinBox, QFileDialog, QGridLayout, QInputDialog, QLabel, QListWidget, QListWidgetItem,
                                QMenu, QMessageBox, QPushButton, QScrollArea, QSlider, QSplitter, QTabWidget, QToolBar,
                                QToolButton, QVBoxLayout, QWidget, QHBoxLayout)
 
 from aeroflowsim.geometry_model import replay
 from aeroflowsim.geometry_model.boundaries import BOUNDARY_TYPES
 from aeroflowsim.geometry_model.operations3d import TEMPLATE_TYPES_3D, ImportSolid
+from aeroflowsim.gui import blocking_logic as blocks
 from aeroflowsim.gui import geometry_logic as logic
 from aeroflowsim.gui.geometry3d_view import Geometry3DView
 from aeroflowsim.gui.geometry_forms import OperationDialog, OperationForm
@@ -93,10 +94,13 @@ class Geometry3DPage(QWidget):
         b.addLayout(grid)
 
         self.summary = ValueTable(["Quantity", "Value", "Unit"])
+        self.blocking_tab = self._build_blocking_tab()
         self.tabs = QTabWidget()
         self.tabs.addTab(history_tab, "History")
         self.tabs.addTab(boundary_tab, "Boundaries")
         self.tabs.addTab(self.summary, "Dimensions")
+        self.tabs.addTab(self.blocking_tab, "Blocking")
+        self.tabs.currentChanged.connect(lambda _: self._blocking_mode())
         self.tabs.setMinimumWidth(360)
         splitter = QSplitter()
         splitter.addWidget(self.view)
@@ -235,6 +239,7 @@ class Geometry3DPage(QWidget):
             self.redraw(keep_camera=not first)
         self._update_banner()
         self._update_lists()
+        self._update_blocking()
 
     def forget(self):
         """Drop the shown geometry (another project was opened)."""
@@ -249,6 +254,7 @@ class Geometry3DPage(QWidget):
         if self.built is None:
             return
         self.view.show_geometry(self.built, self.selection, self.visibility.hidden, self.section(), keep_camera)
+        self._draw_blocks()
 
     def _exists(self, item):
         kind, entity = item
@@ -296,6 +302,11 @@ class Geometry3DPage(QWidget):
         self.set_selection([])
 
     def on_picked(self, kind, entity, add):
+        if self.view.pick_kind == "block":
+            self.block_edge = None if not kind else self.block_view.edges[int(entity)]
+            self._draw_blocks()
+            self._show_block_edge()
+            return
         self.set_selection(logic.toggle_selection(self.selection, (kind, entity) if kind else None, add))
 
     def on_box_selected(self, faces, add):
@@ -555,3 +566,156 @@ class Geometry3DPage(QWidget):
         on = not any(self.built.names[f].inflation for f in faces)
         self.commit(logic.set_boundary_type_3d(self.document, self.built, name, kind, inflation=on),
                     f"prism layers {'on' if on else 'off'} for {name}")
+
+    # ---- Blocking tab (structured multi-block hexahedral mesh; decisions in gui/blocking_logic.py) ------------
+
+    def _build_blocking_tab(self):
+        self.block_view = None            # blocks.View of the current document
+        self.block_edge = None            # the picked block edge (a, b)
+        tab = QWidget()
+        v = QVBoxLayout(tab)
+        v.addWidget(QLabel("Blocks give a structured mesh of hexahedra whose grid lines follow the body. Without a "
+                           "blocking the mesh is made of tetrahedra and prism layers.", wordWrap=True))
+        row = QHBoxLayout()
+        self.block_level = QComboBox()
+        self.block_level.addItems(["coarse", "medium", "fine"])
+        self.block_level.setCurrentText("medium")
+        self.block_level.setToolTip("Cell numbers of the blocked sphere study (coarse 12/28/20, medium 18/42/30, "
+                                    "fine 27/63/45 cells around / in the shell / outside it)")
+        make = QPushButton(icon("body"), "O-grid around the body")
+        make.setToolTip(blocks.TEMPLATES["sphere_ogrid"]["text"])
+        make.clicked.connect(self.make_blocking)
+        self.block_make_button = make
+        row.addWidget(make, 1)
+        row.addWidget(self.block_level)
+        v.addLayout(row)
+        self.block_reasons = QLabel(wordWrap=True)
+        v.addWidget(self.block_reasons)
+        self.block_summary = ValueTable(["Quantity", "Value"])
+        v.addWidget(self.block_summary, 1)
+        self.block_checks = QLabel(wordWrap=True)
+        v.addWidget(self.block_checks)
+        v.addWidget(QLabel("<b>Edge</b> (click a block edge in the view; green = on a surface, grey = inside, "
+                           "purple = an outer edge on no surface)", wordWrap=True))
+        self.block_edge_rows = ValueTable(["Property", "Value"])
+        v.addWidget(self.block_edge_rows, 1)
+        grid = QGridLayout()
+        self.block_cells = QSpinBox(minimum=1, maximum=2000, value=10)
+        cells = QPushButton("Set cells")
+        cells.setToolTip("Cells along this edge and every edge parallel to it")
+        cells.clicked.connect(self.set_block_cells)
+        grid.addWidget(QLabel("Cells"), 0, 0)
+        grid.addWidget(self.block_cells, 0, 1)
+        grid.addWidget(cells, 0, 2)
+        self.block_law = QComboBox()
+        self.block_law.addItems(["uniform", "geometric", "tanh"])
+        self.block_first = QDoubleSpinBox(decimals=4, minimum=0.0001, maximum=1e6, value=1.0, suffix=" mm")
+        self.block_first.setToolTip("First cell at the start of the edge (geometric / tanh)")
+        law = QPushButton("Set spacing")
+        law.clicked.connect(self.set_block_law)
+        grid.addWidget(self.block_law, 1, 0)
+        grid.addWidget(self.block_first, 1, 1)
+        grid.addWidget(law, 1, 2)
+        self.block_fraction = QDoubleSpinBox(decimals=3, minimum=0.01, maximum=0.99, value=0.5, singleStep=0.05)
+        split = QPushButton("Split here")
+        split.setToolTip("Cut every block this edge runs through, at this fraction of its length")
+        split.clicked.connect(self.split_blocks)
+        grid.addWidget(QLabel("Split at"), 2, 0)
+        grid.addWidget(self.block_fraction, 2, 1)
+        grid.addWidget(split, 2, 2)
+        v.addLayout(grid)
+        remove = QPushButton("Remove blocking")
+        remove.setToolTip("Go back to tetrahedra and prism layers (Edit > Undo brings the blocks back)")
+        remove.clicked.connect(self.remove_blocking)
+        v.addWidget(remove)
+        return tab
+
+    def _blocking_mode(self):
+        """Clicks pick block edges while the Blocking tab is open, faces otherwise."""
+        on = self.tabs.currentWidget() is self.blocking_tab
+        if on:
+            self.view.pick_kind = "block"
+        elif self.view.pick_kind == "block":
+            self.view.pick_kind = "face"
+
+    def _update_blocking(self):
+        document = self.document
+        if document is None:
+            return
+        self.block_view = blocks.View(document) if document.blocking else None
+        bv = self.block_view
+        if self.block_edge is not None and (bv is None or self.block_edge not in bv.edges):
+            self.block_edge = None
+        if bv is None:
+            self.block_summary.set_rows([("Blocks", "none (the mesh is tetrahedra + prism layers)")])
+            self.block_checks.setText("")
+        else:
+            self.block_summary.set_rows(bv.summary_rows())
+            rows = bv.check_rows()
+            self.block_checks.setText("<br>".join(("&#9888; " if level != "info" else "") + text
+                                                  for level, text in rows) or "Checks: no problems.")
+        self._draw_blocks()
+        self._show_block_edge()
+
+    def _draw_blocks(self):
+        bv = getattr(self, "block_view", None)
+        if bv is None or bv.empty or self.built is None:
+            return
+        selected = [bv.edges.index(self.block_edge)] if self.block_edge in bv.edges else []
+        self.view.show_blocks(bv.points, bv.lines, bv.states, selected)
+
+    def _show_block_edge(self):
+        bv, edge = self.block_view, self.block_edge
+        if bv is None or edge is None:
+            self.block_edge_rows.set_rows([("Edge", "none picked")])
+            return
+        self.block_edge_rows.set_rows(bv.edge_rows(edge))
+        self.block_cells.setValue(bv.blocking.count(*edge))
+
+    def _block_commit(self, make, text):
+        try:
+            document = make()
+        except ValueError as error:
+            QMessageBox.warning(self, "Blocking", str(error))
+            return False
+        self.commit(document, text)
+        return True
+
+    def make_blocking(self):
+        if self.built is None or self.document is None:
+            return
+        try:
+            suggestion = blocks.suggest_template(self.built, self.block_level.currentText())
+        except ValueError as error:
+            QMessageBox.information(self, "Blocking", str(error))
+            return
+        self.block_reasons.setText("<br>".join(suggestion.reasons))
+        self._block_commit(lambda: blocks.with_template(self.document, suggestion), "O-grid blocks around the body")
+        self.tabs.setCurrentWidget(self.blocking_tab)
+
+    def _need_edge(self):
+        if self.block_edge is None:
+            QMessageBox.information(self, "Blocking", "Click a block edge in the view first.")
+            return False
+        return True
+
+    def set_block_cells(self):
+        if self._need_edge():
+            n = self.block_cells.value()
+            self._block_commit(lambda: blocks.with_count(self.document, self.block_edge, n), f"{n} cells on an edge")
+
+    def set_block_law(self):
+        if self._need_edge():
+            kind, first = self.block_law.currentText(), self.block_first.value()
+            self._block_commit(lambda: blocks.with_law(self.document, self.block_edge,
+                                                       blocks.law_from_inputs(kind, first_mm=first)),
+                               f"{kind} spacing on an edge")
+
+    def split_blocks(self):
+        if self._need_edge():
+            f = self.block_fraction.value()
+            self._block_commit(lambda: blocks.with_split(self.document, self.block_edge, f), "Split blocks")
+
+    def remove_blocking(self):
+        if self.document is not None and self.document.blocking:
+            self._block_commit(lambda: blocks.without_blocking(self.document), "Remove blocking")

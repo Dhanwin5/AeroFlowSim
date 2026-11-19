@@ -187,6 +187,43 @@ class Geometry3DView(QWidget):
         else:
             self.set_view("iso")
 
+    BLOCK_COLOURS = {"tied": "#2e9e5b", "inner": "#8a8f98", "free": "#9b59d0"}
+
+    def show_blocks(self, points, lines, states, selected=()):
+        """Draw a blocking as a wireframe over the geometry: points (n, 3) [m], lines (m, 2) vertex indices,
+        states per line ("tied" green: on a surface, "inner" grey, "free" amber: an outer edge on no surface),
+        selected: indices of picked lines (accent colour, thicker). Block edges are picked with pick_kind "block"."""
+        self.block_actor, self.block_poly = None, None
+        if self.closed or not len(lines):
+            return
+        cells = np.column_stack([np.full(len(lines), 2), np.asarray(lines)]).ravel()
+        poly = pv.PolyData(np.asarray(points, dtype=float), lines=cells)
+        selected = set(selected)
+        colours = [SELECTED_COLOUR if k in selected else self.BLOCK_COLOURS.get(state, "#8a8f98")
+                   for k, state in enumerate(states)]
+        poly.cell_data["rgb"] = np.array([pv.Color(c).int_rgb for c in colours], dtype=np.uint8)
+        poly.cell_data["line"] = np.arange(len(lines), dtype=np.int32)
+        self.block_poly = poly
+        self.block_actor = self.plotter.add_mesh(poly, scalars="rgb", rgb=True, line_width=2.5, pickable=True,
+                                                 reset_camera=False, render_lines_as_tubes=False)
+        dots = pv.PolyData(np.asarray(points, dtype=float))
+        self.plotter.add_mesh(dots, color="#3a3f47" if not self.dark else "#e8e8e8", point_size=6,
+                              render_points_as_spheres=True, pickable=False, reset_camera=False)
+        self.plotter.render()
+
+    def block_line_at(self, x, y):
+        """Index of the block edge nearest the VTK display pixel (x, y), or None."""
+        if getattr(self, "block_actor", None) is None:
+            return None
+        picker = vtkCellPicker()
+        picker.SetTolerance(0.006)
+        picker.PickFromListOn()
+        picker.AddPickList(self.block_actor)
+        if not picker.Pick(x, y, 0, self.plotter.renderer):
+            return None
+        cell = picker.GetCellId()
+        return None if cell < 0 else int(self.block_poly.cell_data["line"][cell])
+
     def set_dark(self, dark):
         self.dark = dark
         if not self.closed:
@@ -267,6 +304,10 @@ class Geometry3DView(QWidget):
 
     def pick_at(self, x, y, add=False):
         """A click at VTK display pixel (x, y) (origin bottom left): emits picked."""
+        if self.pick_kind == "block":                 # the Blocking tab: pick block edges
+            line = self.block_line_at(x, y)
+            self.picked.emit("block" if line is not None else "", "" if line is None else str(line), bool(add))
+            return
         if self.pick_kind == "edge":                  # the Edges selection filter (edge operations)
             edge = self.edge_at(x, y)
             self.picked.emit("edge" if edge else "", edge or "", bool(add))
