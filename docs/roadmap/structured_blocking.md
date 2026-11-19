@@ -458,3 +458,16 @@ this stage opens unchanged.
     prisms along the plane; (c) the symmetry plane's tetrahedral part meshed as a discrete surface built from the
     footprint edges. Test cases: the quarter-sphere O-grid inside a larger tetrahedral far field, and the butterfly
     nozzle joined to a tetrahedral plume region (both with symmetry planes).
+* **19. Fine time-accurate point and the nozzle pre-study** (20 Nov 2026):
+  * Fine (472k) time-accurate, 2 ms = 20 D/U (window after the first 30 %: 14 D/U, St resolution 0.07): rear-surface
+    p rms / mean 0.188 (coarse 0.002, medium 0.119): the amplitude grows monotonically with refinement; peaks at St
+    0.28-0.35 and lower (0.07-0.21), a broader spectrum; the mean 1 D behind still drifted 4 % between the halves, so
+    the record is NOT yet statistically stationary. Nose steady (rms 1.8e-4 of a slow drift). Honest reading: the
+    wake is unsteady on every mesh finer than coarse and the forebody is steady; the dominant frequency agrees within
+    the resolution on coarse / medium (0.37), and on fine only roughly (0.28-0.35). A longer fine record (> 40 D/U)
+    would be needed to claim a mesh-independent Strouhal number; it is not needed for the forebody quantities.
+  * Butterfly nozzle pre-study (NOT a validation; quarter `nozzle_3d` defaults, blocks from the template, all three
+    converged; reference `nozzle_axi` Medium, 8,000 cells): mass flow ratio 3D / axi = 1.0056 (coarse 6,656 cells),
+    0.9988 (medium 24,180), 0.9905 (fine 81,783); thrust ratio 1.0012, 0.9959, 0.9887. The ratio moves AWAY from 1
+    with refinement: not explained yet. First controlled check running: the axisymmetric reference on four grids
+    (100x20 ... 800x160), to see whether the reference itself is mesh-dependent (sharp throat, Rcu = Rcd = 0).
