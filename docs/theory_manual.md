@@ -2013,6 +2013,90 @@ the next node of the face lies. Test: the file is read back, every node of every
 compared with the donor's node: the coordinates agree to 1e-12 m (two boxes, the sphere O-grid, and a full butterfly
 duct whose neighbouring blocks are turned against each other).
 
+### 13o.12 Re-meshing only what an edit changed (`mesher.MeshCache`, `workspace_mesh.geometry_key`)
+
+The mesher builds a blocked mesh piece by piece in a fixed order: vertices, edges, faces, blocks. Each piece's nodes
+depend only on a small set of inputs:
+
+    vertex: its position, its tie (point / curve / surface) and the geometry;
+    edge:   the coordinates of its two end nodes, its cell count, spacing law and tie, and the geometry;
+    face:   the coordinates of its rim nodes (the four edges), its tied surface, and the geometry;
+    block:  the coordinates of its boundary nodes and the number of smoothing sweeps.
+
+Each piece is stored under a FINGERPRINT (a BLAKE2 hash of exactly these inputs, coordinates by their bytes). After an
+edit the mesher walks the pieces in the same order; a piece whose fingerprint is stored takes its nodes from the
+store, any other is projected and interpolated again. Because the order and every node coordinate are the same, the
+mesh is identical bit for bit to one made from scratch, and an edit recomputes only the pieces it touches and the
+pieces downstream of them (moving one vertex changes its edges, so their faces, so their blocks). The geometry enters
+as a key: the document's operations without the blocking, the template and its inputs, and the contents of every
+imported file (SHA-256); a changed key recomputes everything projected. The store lives in the warm helper process
+and holds one mesh (memory: about one mesh's nodes). Tests: no edit recomputes nothing; moving one far-field vertex
+recomputes fewer than half of the pieces and equals the mesh from scratch; a spacing-law edit on the nozzle the same;
+a changed template input changes the key. Measured: a repeated mesh 2.4 -> 0.4 s (nozzle), 2.6 -> 1.3 s (sphere; the
+rest is the CAD replay and building the faces of the mesh).
+
+### 13o.13 Smart spacing rules (`blocking/smart_spacing.py`) and safe spacing laws
+
+Three rules, each a small function returning suggestions with reasons; nothing changes until the user applies one
+(one undo step), as for every smart rule:
+
+1. **Size jumps along a grid line.** Two edges at a vertex continue one grid line when they lie in NO common block
+   (two edges of one block are different index directions; +x and -x of a regular grid share no block) and point
+   more than 120 degrees apart (the grid line of an O-grid bends where it crosses the shell). If the cells on the
+   two sides differ by more than 1.3 (truncation error of a stretched grid grows with the size ratio; Thompson,
+   Soni & Weatherill, Handbook of Grid Generation, 1999, ch. 2), the edge with the larger cells gets a geometric law
+   starting with the smaller cell at that vertex (keeping a clustered far end), with more cells until its growth is
+   at most 1.25.
+2. **Steep growth along an edge.** Cells growing by more than 1.4 from one to the next (for example a clustered law
+   kept while the cell count was lowered): more cells, the same law, growth at most 1.25.
+3. **First cell for y+ = 1 (viscous runs).** Edges leaving the wall start with the flat-plate height for y+ = 1
+   (smart_rules.first_layer_height) and grow by at most 1.2; the cell count needed is
+   n = ceil(ln(1 + L (r - 1) / h) / ln r). Wall vertices are found by their distance to the wall's triangles
+   (closest point on a triangle, Ericson 2005, 5.1.5), within 2 % of the wall size (above the chord error of the
+   drawing triangles, 1.4 % of R on a sphere).
+
+The built-in templates pass rules 1 and 2 at every level (tested). Applying rule 1 to the first butterfly template
+found two real defects, fixed in the template: a jump of 7 at the end of the inlet (each segment had equal cells
+sized from its smallest radius) and of 2 at the core corners. Now the core half-width is c = h / (h + n_radial)
+(h = cells along a core side), which makes the core cells c R / h equal to the ring cells (1 - c) R / n_radial; and
+along the axis each segment grows geometrically from its smaller end: with end cells s < S and length L the ratio is
+exactly r = (L - s) / (L - S) and n = 1 + ln(S / s) / ln r (capped at growth 1.2), so the size is the same on both
+sides of every cut.
+
+**Laws never give a negative or vanishing cell.** A random test of 3000 laws found two defects of `spacing.py`: a
+two-sided geometric law whose end cells are too different for the cell number (the cells grow from both ends, so
+the larger end cell is out of reach; forcing it made the next cell negative, e.g. -0.5 m), and a one-sided tanh law
+whose first cell is larger than the average (the far cells shrank to round-off, i.e. zero). Every law result now has
+strictly increasing nodes with no cell below 1e-10 of the edge, or the law is refused in plain words.
+
+**The shell holds the bow shock.** The sphere template places the shell of shock-aligned cells at
+max(1.5 R, R + 1.4 Delta) with Billig's stand-off Delta = 0.143 R exp(3.24 / M^2) (Billig 1967) for the case's Mach
+number; a shell that does not fit in the enclosure with margin is refused with the enclosure size needed, and a
+blocking made for another Mach number is reported as stale.
+
+### 13o.14 The cone O-grid (`templates.cone_blocks`, `blocking_logic.suggest_cone`)
+
+A pointed cone has two difficulties: the tip (a point of infinite curvature) and the axis upstream of it. A polar
+grid puts a singular line on the axis; mapping one flat block face over the tip folds it (the nodes of the face
+crowd round the ring instead of covering the cap: determinant -0.87 measured in the full domain). The template
+therefore wraps an elongated CORE block that lies inside the body with one ring of blocks out to the enclosure:
+
+    front face of the core: on the cone between the tip and a ring at x1, with the TIP AS A CORNER of the face;
+    side faces: on the cone from x1 to the base;  back face: on the base (or passed through when the domain ends there).
+
+In half and full domains the enclosure is first cut at y = 0 and z = 0, so the tip is a corner of every front face
+in every domain. x1 makes the cells from the tip as long as those along the body: x1 = L h / (h + n_axial) with h
+= n_around / 2 cells on every 45-degree arc. Where three faces meet on the cone at the diagonal corner of the front
+face, the corner is placed 30 % further along the cone (smallest determinant 0.11 -> 0.23). The radial cells start
+at a tenth of the axial cell length and grow smoothly to the enclosure; the three levels are one refinement family.
+Tests: hexahedra only; determinant > 0.2 in the quarter, open-end, half and full domains and at all levels of the
+real CAD cone (0.24 - 0.45); wall nodes on the cone to 1e-9 L (inside the base disk on the base plane); the mesh
+volume converges at second order to the exact box - cone volume; the template passes its own spacing rules.
+
+The drawing triangulation of the 3D workspace sized triangles by curvature with no smallest size; at the cone's tip
+it asked for zero-size triangles, Gmsh failed and every face of the geometry was left undrawn. The smallest drawing
+size is now 1/1000 of the largest.
+
 ## 14. New shapes, nozzle contours and intakes (Shapes, grids and mesh import stage, part 1)
 
 Code: `aeroflowsim/shapes/` (one `.toml` + `.py` per shape), `aeroflowsim/nozzle_contours.py`,

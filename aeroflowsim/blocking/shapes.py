@@ -35,6 +35,26 @@ class Plane:
         return points - ((points - self.point) @ self.normal)[:, None] * self.normal
 
 
+class BoxSurface:
+    """The six faces of the box from corner lo to corner hi [m]: the closest point on its surface (a point outside is
+    clamped onto the box; a point inside moves to the nearest face)."""
+
+    def __init__(self, lo, hi):
+        self.lo, self.hi = np.asarray(lo, dtype=float), np.asarray(hi, dtype=float)
+
+    def project(self, points):
+        q = np.clip(np.asarray(points, dtype=float), self.lo, self.hi)
+        gaps = np.concatenate([q - self.lo, self.hi - q], axis=1)          # distance to each face (inside)
+        inside = np.all(gaps > 0.0, axis=1)
+        if np.any(inside):
+            k = np.argmin(gaps[inside], axis=1)
+            rows = q[inside]
+            axis = k % 3
+            rows[np.arange(len(rows)), axis] = np.where(k < 3, self.lo[axis], self.hi[axis])
+            q[inside] = rows
+        return q
+
+
 class Sphere:
     def __init__(self, centre, radius):
         self.centre, self.radius = np.asarray(centre, dtype=float), float(radius)

@@ -372,6 +372,12 @@ def stale_template(document, built, mach=None) -> str:
     if fresh.name != ops[0]["name"]:
         return "The geometry is now of another kind (a body in a free stream or a duct): remake the blocks."
     now = fresh.settings
+    if fresh.name == "cone_ogrid":
+        scale = max(float(np.linalg.norm(np.subtract(*now["box"]))), 1e-300)
+        same = all(abs(now[k] - old.get(k, now[k])) < 1e-6 * scale for k in ("length", "radius", "apex_x")) and \
+            np.abs(np.subtract(now["box"], old.get("box", now["box"]))).max() < 1e-6 * scale
+        return "" if same else ("The geometry changed after the blocks were made (cone or enclosure size): remake the "
+                                "blocks.")
     if fresh.name == "duct_butterfly":
         same = (len(now["stations"]) == len(old["stations"]) and
                 np.allclose(now["stations"], old["stations"], atol=1e-6 * max(map(abs, now["stations"] + [1e-3]))) and
@@ -397,6 +403,7 @@ def remade(document, built, mach=None):
     """The template blocking made again for the current geometry, keeping the template's level (cells)."""
     op = next(op for op in document.blocking.operations if op["type"] == "template")
     table = ({k: v[0] for k, v in LEVELS_DUCT.items()} if op["name"] == "duct_butterfly"
+             else {k: v[0] for k, v in LEVELS_CONE.items()} if op["name"] == "cone_ogrid"
              else {"coarse": 12, "medium": 18, "fine": 27})
     level = next((name for name, n in table.items() if n == op["settings"].get("n_around")), "medium")
     return with_template(document, suggest(built, level, mach))
@@ -604,10 +611,81 @@ def suggest_duct(built, level="medium") -> Suggestion:
     return Suggestion("duct_butterfly", settings, 0.0, 0, 0, reasons)
 
 
+TEMPLATES["cone_ogrid"] = {
+    "title": "O-grid around a pointed cone",
+    "text": ("A core block inside the body, its front face on the cone near the tip (the tip is a block corner, so "
+             "no cell collapses there) and its sides along the cone, wrapped by one ring of blocks out to the "
+             "enclosure: grid lines leave the body at right angles and there is no singular line on the axis."),
+}
+# cells: quarter circumference, along the body, body to enclosure (one refinement family: 1.5 x per direction)
+LEVELS_CONE = {"coarse": (8, 16, 24), "medium": (12, 24, 36), "fine": (18, 36, 54)}
+CONE_FIRST = 0.1         # first cell off the body, as a share of the cell length along the body [-]
+
+
+def cone_shape(built):
+    """(x_tip, length, base radius) [m] of a pointed cone about the x axis with its tip upstream, or None when the
+    walls are not one: the wall radius must grow linearly from zero at the upstream end (within 2 % of the base
+    radius) and the walls must lie well inside the enclosure (a body in a free stream)."""
+    if built is None or built.empty or is_duct(built):
+        return None
+    x, r = _wall_profile(built)
+    if len(x) < 3:
+        return None
+    x_tip, x_end = float(x.min()), float(x.max())
+    length, rb = x_end - x_tip, float(r.max())
+    if not (length > 0.0 and rb > 0.0):
+        return None
+    tip = r[np.abs(x - x_tip) < 1e-6 * length]
+    side = np.abs(x - x_end) > 1e-6 * length          # the base disk is flat: left out of the straight-line test
+    if tip.max(initial=0.0) > 0.02 * rb or not side.any():
+        return None
+    if np.abs(r[side] - rb * (x[side] - x_tip) / length).max() > 0.02 * rb:
+        return None
+    return x_tip, length, rb
+
+
+def suggest_cone(built, level="medium") -> Suggestion:
+    """The cone O-grid for a pointed cone about the x axis, with reasons (ValueError in plain words otherwise)."""
+    shape = cone_shape(built)
+    if shape is None:
+        raise ValueError("The body is not a pointed cone about the x axis with its tip upstream.")
+    x_tip, length, rb = shape
+    box = built.bbox()
+    lo, hi = np.array(box[:3]), np.array(box[3:])
+    size = float(np.linalg.norm(hi - lo))
+    tol = 1e-6 * size
+    lo[np.abs(lo) < tol] = 0.0                          # (OpenCASCADE pads boxes by ~1e-7 m)
+    x_base = x_tip + length
+    if abs(hi[0] - x_base) < tol:
+        hi[0] = x_base
+    n_around, n_axial, n_radial = LEVELS_CONE[level]
+    first = CONE_FIRST * length / n_axial              # [m]: thin cells along the body, refined with the level
+    domain = {(True, True): "Quarter", (True, False): "Half", (False, False): "Full", (False, True): "Half"}[
+        (lo[1] == 0.0, lo[2] == 0.0)]
+    reasons = [f"Pointed cone: tip at x = {x_tip / MM:.4g} mm, length {length / MM:.4g} mm, base radius "
+               f"{rb / MM:.4g} mm (half angle {math.degrees(math.atan2(rb, length)):.3g} degrees). {domain} domain.",
+               "The tip is a corner of the core's front face, so no cell collapses at the tip and there is no "
+               "singular line on the axis.",
+               ("The domain ends at the base: the blocks pass through the outflow side." if hi[0] <= x_base + tol else
+                "The base is a wall; the ring of blocks closes behind it."),
+               f"{n_around} cells round a quarter of the circumference, {n_axial} along the body, {n_radial} from the "
+               f"body to the enclosure, the first {first / MM:.3g} mm thick (a tenth of the cells along the body) "
+               f"and growing smoothly ({level} level; the three levels are one refinement family, 1.5 times the "
+               f"cells per direction)."]
+    settings = {"length": length, "radius": rb, "apex_x": x_tip, "box": [lo.tolist(), hi.tolist()],
+                "n_around": n_around, "n_axial": n_axial, "n_radial": n_radial,
+                "law": {"kind": "geometric", "h1": float(first)}}
+    return Suggestion("cone_ogrid", settings, 0.0, 0, 0, reasons)
+
+
 def suggest(built, level="medium", mach=None) -> Suggestion:
     """The template that fits the geometry: the butterfly O-grid for a duct or nozzle, else the O-grid around a
     round body (mach: the free-stream Mach number, if the template has one, to place the shell outside the shock)."""
-    return suggest_duct(built, level) if is_duct(built) else suggest_template(built, level, mach)
+    if is_duct(built):
+        return suggest_duct(built, level)
+    if cone_shape(built) is not None:
+        return suggest_cone(built, level)
+    return suggest_template(built, level, mach)
 
 
 # =============================================================================================

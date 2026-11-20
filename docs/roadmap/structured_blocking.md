@@ -481,3 +481,21 @@ this stage opens unchanged.
   three-mesh study of the 3D blocks by a constant refinement factor (here the levels were not geometric: 8 / 12 / 18
   round, axial counts from the cell length), and the faceting factor stated. Tolerances to be agreed with the user
   before the runs.
+* **21. Sphere convergence decided; Part B: re-meshing, smart spacing, cone template** (20 Nov 2026):
+  * USER DECISION: the sphere is judged converged on the FOREBODY ("Monitors only": Cd_front + Cp_max settled and
+    the residual down 2 orders) with the new "Unsteady wake" validity check; the wake (not physical in Euler) is
+    validated later with viscous unsteady runs (gap register, unsteady-flow row). Check on the coarse mesh: stopped at
+    998 iterations, stand-off 0.2174690 R = the fully converged run (3,329 iterations, residual 1e-6) to 7 digits;
+    Cd_front 0.84661723 vs 0.84661722; Cp_max 1.754009 vs 1.754011. The sphere's registered (fine) run with the new
+    rule is still to be made and read (after the full validation run ends).
+  * Re-meshing only what changed (MeshCache): identical to a fresh mesh, bit for bit (tests); repeated nozzle mesh
+    2.4 -> 0.4 s.
+  * Smart spacing (three rules) found two defects of the butterfly template (axial jump 7, core jump 2), fixed in the
+    template; a random test of 3000 laws found two defects of spacing.py (negative / vanishing cells), fixed. The
+    templates now pass their own rules at every level (tested).
+  * Cone O-grid template (tip a block corner; half / full domains cut at the axis first; diagonal front corner 30 %
+    further along): determinant 0.24 - 0.45 on the real CAD at every level and domain; volume converges at second
+    order on the analytic cone. Found on the way: the 3D workspace drew nothing for a cone (drawing triangulation
+    without a smallest size failed at the tip), fixed.
+  * Open in Part B: mixed meshes (part 7, design at symmetry planes, see entry 18), wing C-grid template, part 8
+    registrations (tolerances with the user; the butterfly levels are now graded, so the pre-study must be redone).

@@ -534,3 +534,41 @@ def test_no_law_ever_gives_a_negative_cell():
     assert 0 < refused < 3000
     with pytest.raises(ValueError, match="too different"):
         spacing.fractions({"kind": "geometric", "h1": 2.0, "h2": 0.3}, 20, 10.0)
+
+
+# ---- cone O-grid template ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("box, rings, open_end", [
+    (([-0.5, 0, 0], [1.2, 0.5, 0.5]), 4, False),           # quarter domain, the base is a wall
+    (([-0.5, 0, 0], [0.2, 0.5, 0.5]), 3, True),            # quarter domain ending at the base (supersonic cone)
+    (([-0.5, 0, -0.5], [1.2, 0.5, 0.5]), 8, False),        # half domain (cut at z = 0 first)
+    (([-0.5, -0.5, -0.5], [1.2, 0.5, 0.5]), 16, False),    # full domain (cut at y = 0 and z = 0 first)
+])
+def test_cone_template(box, rings, open_end):
+    """Hexahedra only, no folded or squashed cell (determinant > 0.2), the tip a block corner in every domain, wall
+    nodes on the cone or the base, and the volume converging at second order to box - cone (exact)."""
+    from aeroflowsim.blocking.templates import cone_geometry
+    length, rb = 0.2, 0.05
+    lo, hi = (np.array(c, dtype=float) for c in box)
+    errors = []
+    for n in (8, 16, 32):
+        b, g = cone_geometry({"box": [lo.tolist(), hi.tolist()], "n_around": n, "n_axial": 2 * n,
+                              "n_radial": 2 * n, "law": {"kind": "geometric", "h1": 1e-3 * 8 / n}})
+        assert len(b.blocks) == rings and not b.check() and not association.report(b)
+        assert any(np.allclose(p, 0.0) for p in b.vertices.values())              # the tip is a vertex
+        mesh = mesh_blocking(b, g)
+        assert np.all(mesh.cell_types == HEXAHEDRON) and mesh.cell_volumes.min() > 0.0
+        assert np.nanmin(mesh_quality.determinant(mesh)) > 0.2
+        wall = np.unique(mesh.face_nodes[mesh.patch("wall").faces])
+        p = mesh.nodes[wall[wall >= 0]]
+        r = np.hypot(p[:, 1], p[:, 2])
+        on_base = (np.abs(p[:, 0] - length) < 1e-12) & (r < rb * (1 - 1e-9))     # inside the base disk (not its rim)
+        assert np.abs(r - rb * p[:, 0] / length)[~on_base].max() < 1e-9 * length  # every other wall node: on the cone
+        assert open_end == (not on_base.any())                                    # an open end has no base wall
+        share = np.prod([0.5 if lo[a] == 0.0 else 1.0 for a in (1, 2)])
+        cone = share * np.pi * rb**2 * length / 3.0
+        exact = np.prod(hi - lo) - cone
+        errors.append(abs(mesh.cell_volumes.sum() - exact) / exact)
+        names = {pt.name for pt in mesh.patches}
+        assert names == ({"wall", "farfield", "symmetry"} if share < 1 else {"wall", "farfield"})
+    assert errors[1] < errors[0] / 3.0 and errors[2] < errors[1] / 3.0

@@ -21,6 +21,12 @@
                       concentric shells: the bow shock of a blunt body lies INSIDE layers that are parallel to it
                       (theory manual 13m: why this matters). Quarter domain: 4 ring blocks, half: 5, full: 6.
                       There is no pole: the stagnation point is an ordinary block corner.
+    cone_ogrid        a pointed cone (tip upstream on the x axis) in a free stream: the same idea round an elongated
+                      core block that lies inside the body: its FRONT face lies on the cone between the tip and a ring
+                      at x1 (the tip is a corner of that face, so no cell collapses there), its side faces on the cone
+                      from x1 to the base, its back face on the base (or the core passes through the outflow side when
+                      the domain ends at the base). One ring of blocks reaches from the body to the enclosure box;
+                      grid lines leave the body at about right angles and there is no singular axis line.
 """
 
 import math
@@ -290,6 +296,136 @@ def sphere_ogrid(**settings) -> tuple:
     return blocking, geometry
 
 
+CONE_DEFAULTS = {"length": 0.2, "radius": 0.05, "apex_x": 0.0, "box": None, "x1": None, "n_around": 12,
+                 "n_axial": 24, "n_radial": 30, "law": None, "cone": "cone", "base": "base", "far": "far",
+                 "outlet": "outlet", "symmetry_y": "symmetry_y", "symmetry_z": "symmetry_z", "wall_patch": "wall",
+                 "far_patch": "farfield", "outlet_patch": "farfield"}
+
+
+DIAGONAL_REACH = 1.3     # the front face's diagonal corners lie this many times further from the tip than x1 [-]
+
+
+def cone_blocks(blocking, op=None, **settings) -> dict:
+    """Add the O-grid blocks of a pointed cone to a 3D blocking (see the module docstring).
+
+    length, radius: the cone's length and base radius [m], its tip at x = apex_x on the x axis, the base at
+    apex_x + length. box: [lo, hi] corners of the enclosure box [m] (required); a side on y = 0 / z = 0 through the
+    axis is a symmetry side the O-grid passes through (half / quarter domain), and a downstream side at the base
+    (the domain ends there) is passed through too. x1: where the front face of the core meets the cone (default:
+    the cells along the front face as long as those along the body). n_around: cells along a quarter of the
+    circumference (even); n_axial: cells from x1 to the base; n_radial: cells from the body to the box; law: the
+    radial spacing law from the body (None = uniform). Returns {"blocks": ring block ids, "inner": {outer: inner}}."""
+    unknown = sorted(set(settings) - set(CONE_DEFAULTS))
+    if unknown:
+        raise ValueError(f"cone O-grid: unknown setting(s) {', '.join(unknown)}")
+    p = {**CONE_DEFAULTS, **settings}
+    length, rb, x0 = float(p["length"]), float(p["radius"]), float(p["apex_x"])
+    if not (length > 0.0 and rb > 0.0):
+        raise ValueError("the cone needs a length and a base radius > 0")
+    if p["box"] is None:
+        raise ValueError("the cone O-grid needs the enclosure box")
+    n_around = int(p["n_around"])
+    if n_around < 2 or n_around % 2:
+        raise ValueError("the cells along a quarter of the circumference must be an even number")
+    lo, hi = (np.asarray(c, dtype=float) for c in p["box"])
+    size = float(np.linalg.norm(hi - lo))
+    tol = 1e-9 * size
+    x_base = x0 + length
+    y_sym, z_sym = abs(lo[1]) < tol, abs(lo[2]) < tol
+    open_end = hi[0] <= x_base + tol                     # the domain ends at the base: the core passes through
+    if lo[0] >= x0 - tol or (not open_end and hi[0] <= x_base) or hi[1] <= rb or hi[2] <= rb or             (not y_sym and lo[1] >= -rb) or (not z_sym and lo[2] >= -rb):
+        raise ValueError("the box must enclose the cone (a side may run through its axis or end at its base)")
+    n_j = n_around // 2                                  # cells along every 45-degree arc of the ring
+    n_ax = int(p["n_axial"])
+    x1 = p["x1"]
+    if x1 is None:                                       # cells from the tip as long as the cells along the body
+        x1 = x0 + length * n_j / (n_j + n_ax)
+    x1 = float(x1)
+    if not x0 < x0 + DIAGONAL_REACH * (x1 - x0) < x_base:
+        raise ValueError("the front face must meet the cone well before its base (x1 too far back)")
+    r1 = rb * (x1 - x0) / length
+    label = blocking._label(op)
+    before = set(blocking.blocks)
+    block = blocking.add_block(lo, hi, op=f"{label}.box")
+    outer = blocking.blocks[block]
+    blocking.set_count(outer[0], outer[1], n_ax)
+    # without a symmetry plane through the axis the box is cut there first (y = 0, z = 0), so the tip is a corner of
+    # the core's front faces in every domain (a tip inside a face would fold its cells when it is projected)
+    for axis, sym, end in ((1, y_sym, outer[3]), (2, z_sym, outer[4])):
+        if not sym:
+            blocking.split(outer[0], end, (0.0 - lo[axis]) / (hi[axis] - lo[axis]), op=f"{label}.cut{axis}")
+    core = sorted(set(blocking.blocks) - before)
+    for a, c in blocking.edges():                        # every 45-degree arc of the ring: n_around / 2 cells
+        d = np.abs(blocking.vertices[c] - blocking.vertices[a])
+        if d[0] < tol and (d[1] > tol) != (d[2] > tol):
+            blocking.set_count(a, c, n_around // 2)
+    through = []                                         # symmetry sides and the open end: the O-grid passes through
+    for key in blocking.boundary_sides():
+        pts = np.array([blocking.vertices[v] for v in key])
+        if (y_sym and np.all(np.abs(pts[:, 1] - lo[1]) < tol)) or (z_sym and np.all(np.abs(pts[:, 2] - lo[2]) < tol)) \
+                or (open_end and np.all(np.abs(pts[:, 0] - hi[0]) < tol)):
+            through.append(list(key))
+    made = blocking.ogrid(core, through=through, offset=0.25, n_radial=int(p["n_radial"]), op=f"{label}.o")
+    mid = 0.5 * (lo + hi)
+    for v, inner in made["vertices"].items():
+        q = blocking.vertices[v]
+        back = q[0] > mid[0]
+        sy = 0.0 if abs(q[1]) < tol else float(np.sign(q[1]))      # 0 on a plane through the axis
+        sz = 0.0 if abs(q[2]) < tol else float(np.sign(q[2]))
+        x, r = (x_base, rb) if back else (x1, r1)
+        if sy == 0.0 and sz == 0.0:                       # the corner on the axis: the tip, or the base centre
+            point = (x_base if back else x0, 0.0, 0.0)
+        else:
+            d = np.array([sy, sz]) / math.hypot(sy, sz)
+            if not back and sy and sz:
+                # a diagonal corner of the front face, where three faces meet on the cone: 30 % further along the
+                # cone than the side corners, so the cells there are not squashed (smallest determinant 0.11 -> 0.23
+                # with 8 and 16 cells round a quarter; tests/test_blocking.py)
+                x = x0 + DIAGONAL_REACH * (x1 - x0)
+                r = rb * (x - x0) / length
+            point = (x, r * d[0], r * d[1])
+        blocking.move_vertex(inner, point)
+    blocking.delete(core)
+    inner_ids = set(made["vertices"].values())
+    for key in blocking.boundary_sides():
+        ids = set(key)
+        pts = np.array([blocking.vertices[v] for v in ids])
+        if ids <= inner_ids:
+            if np.all(np.abs(pts[:, 0] - x_base) < tol):
+                blocking.associate(key, p["base"], p["wall_patch"], "wall")
+            else:
+                blocking.associate(key, p["cone"], p["wall_patch"], "wall")
+        elif open_end and np.all(np.abs(pts[:, 0] - x_base) < tol):
+            blocking.associate(key, p["outlet"], p["outlet_patch"], "farfield")
+        elif y_sym and np.all(np.abs(pts[:, 1]) < tol):
+            blocking.associate(key, p["symmetry_y"], "symmetry", "symmetry")
+        elif z_sym and np.all(np.abs(pts[:, 2]) < tol):
+            blocking.associate(key, p["symmetry_z"], "symmetry", "symmetry")
+        else:
+            blocking.associate(key, p["far"], p["far_patch"], "farfield")
+    if p["law"]:
+        v, inner = next((v, i) for v, i in sorted(made["vertices"].items()))
+        blocking.set_law(inner, v, p["law"])
+    return {"blocks": made["blocks"], "inner": made["vertices"]}
+
+
+def cone_geometry(settings=None):
+    """(Blocking, Geometry) of a cone in a box with analytic surfaces (see cone_blocks for the settings)."""
+    p = {**CONE_DEFAULTS, **(settings or {})}
+    length, rb, x0 = float(p["length"]), float(p["radius"]), float(p["apex_x"])
+    lo, hi = (np.asarray(c, dtype=float) for c in p["box"])
+    g = shapes.Geometry()
+    g.add(p["cone"], shapes.Cone((x0, 0, 0), (1, 0, 0), math.degrees(math.atan2(rb, length))), p["wall_patch"], "wall")
+    g.add(p["base"], shapes.Plane((x0 + length, 0, 0), (1, 0, 0)), p["wall_patch"], "wall")
+    g.add(p["outlet"], shapes.Plane((hi[0], 0, 0), (1, 0, 0)), p["outlet_patch"], "farfield")
+    g.add(p["symmetry_y"], shapes.Plane((0, 0, 0), (0, 1, 0)), "symmetry", "symmetry")
+    g.add(p["symmetry_z"], shapes.Plane((0, 0, 0), (0, 0, 1)), "symmetry", "symmetry")
+    g.add(p["far"], shapes.BoxSurface(lo, hi), p["far_patch"], "farfield")
+    b = Blocking(3)
+    cone_blocks(b, op="t", **p)
+    return b, g
+
+
 DUCT_DEFAULTS = {"stations": [], "radii": [], "domain": "quarter", "n_around": 8, "n_radial": 8, "n_axial": [],
                  "axial_laws": [],
                  "core": 0.55, "wall": "wall", "inlet": "inlet", "outlet": "outlet", "symmetry_y": "symmetry_y",
@@ -407,7 +543,7 @@ def duct_geometry(profile, stations, settings=None):
     return blocking, geometry
 
 
-TEMPLATES = {"sphere_ogrid": sphere_blocks, "duct_butterfly": duct_butterfly}
+TEMPLATES = {"sphere_ogrid": sphere_blocks, "duct_butterfly": duct_butterfly, "cone_ogrid": cone_blocks}
 
 
 def apply(blocking, name, settings, op=None):

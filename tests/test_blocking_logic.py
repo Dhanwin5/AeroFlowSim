@@ -405,3 +405,47 @@ def test_spacing_suggestions_and_apply(sphere):
                                                              for f in BL._wall_faces(built)]), 0.03 * radius)
     assert walls and all(abs(np.linalg.norm(b.vertices[v]) - radius) < 1e-6 * radius for v in walls)
     assert len(walls) == sum(abs(np.linalg.norm(p) - radius) < 1e-6 * radius for p in b.vertices.values())
+
+
+@pytest.fixture(scope="module", params=[{}, {"downstream": 0.0}, {"half_domain": False}],
+                ids=["quarter", "quarter-open-end", "full"])
+def cone(request):
+    case = Case.load("cases/external_3d")
+    params = {p.name: p.default for p in case.schema.inputs}
+    params.update({"body_shape": "Nose cone", "half_domain": True, "quarter_domain": True, **request.param})
+    ctx = ReplayContext(case, params)
+    doc = template_document(case)
+    return case, params, ctx, doc, replay(doc, ctx)
+
+
+def test_cone_geometry_is_drawn(cone):
+    """Every face of the cone geometry has drawing triangles (the tip's infinite curvature once made the drawing
+    triangulation fail and left every face undrawn)."""
+    built = cone[4]
+    assert all(built.faces[f].triangles is not None and len(built.faces[f].triangles) for f in built.faces)
+
+
+def test_cone_suggestion_and_blocked_mesh(cone, sphere, nozzle):
+    """A cone is recognised (not a sphere or a duct); every level gives hexahedra with no squashed cell
+    (determinant > 0.2), the right boundaries, and passes its own spacing rules; a changed cone is stale."""
+    from aeroflowsim.blocking import smart_spacing
+    from aeroflowsim import mesh_quality
+    case, params, ctx, doc, built = cone
+    x_tip, length, rb = BL.cone_shape(built)
+    assert abs(x_tip) < 1e-9 and length == pytest.approx(params["length"]) and rb == pytest.approx(params["diameter"] / 2)
+    assert BL.cone_shape(sphere[4]) is None and BL.cone_shape(nozzle[4]) is None
+    for level in ("coarse", "medium"):
+        s = BL.suggest(built, level)
+        assert s.name == "cone_ogrid" and any("tip" in r for r in s.reasons)
+        new = BL.with_template(doc, s)
+        b = BL.View(new).blocking
+        assert smart_spacing.smooth_transitions(b) == [] and smart_spacing.steep_growth(b) == []
+        mesh = mesh_for(case, params, new)
+        assert np.all(mesh.cell_types == HEXAHEDRON) and mesh.cell_volumes.min() > 0.0
+        assert np.nanmin(mesh_quality.determinant(mesh)) > 0.2
+        names = {p.name for p in mesh.patches}
+        assert names == ({"wall", "farfield"} if not params["half_domain"] else {"wall", "farfield", "symmetry"})
+        assert BL.stale_template(new, built) == ""
+    longer = replay(doc, ReplayContext(case, {**params, "length": params["length"] * 1.2}))
+    assert "remake" in BL.stale_template(new, longer)
+    assert BL.stale_template(BL.remade(new, longer), longer) == ""

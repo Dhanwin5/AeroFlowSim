@@ -259,15 +259,23 @@ a structured grid of hexahedra instead of tetrahedra and prism layers. For a rou
 
 1. Open the **Blocking** tab, choose **coarse**, **medium** or **fine** and click **Blocks from a template**. The
    template that fits the geometry is chosen for you: an **O-grid around a round body** (sphere, capsule, blunt nose
-   in a free stream) or a **butterfly O-grid** in a duct or nozzle (a square core along the axis with a ring of blocks
-   out to the wall, cut at the inlet, the start of the convergence, the throat and the exit). The reasons are shown
-   under the button (body radius, symmetry planes found, where the shock shell or the throat is). Edges in green
+   in a free stream), an **O-grid around a pointed cone** (the tip is a block corner, so no cell collapses there), or
+   a **butterfly O-grid** in a duct or nozzle (a square core along the axis with a ring of blocks out to the wall, cut
+   at the inlet, the start of the convergence, the throat and the exit; the cells grow smoothly with the radius). The
+   reasons are shown under the button (body radius, symmetry planes found, where the shock shell or the throat is).
+   For a round body the shell of shock-aligned cells is placed outside the bow shock estimated for the Mach number
+   of the Setup step; if you change the Mach number later, the tab offers to remake the blocks. Edges in green
    lie on a surface, grey ones are inside the fluid, purple ones are outer edges that follow no surface.
 2. Click a block edge in the view to see its length, cells and spacing; change the **cells** (the parallel edges
    follow), the **spacing** (geometric or tanh with the first cell in mm) or **split** the blocks it runs through.
 3. Select blocks in the list to highlight them; **Wrap with an O-grid** puts a ring of blocks round them (it passes
    through symmetry planes by itself), **Delete blocks** removes them.
-4. Go to the Mesh step and click Generate. Every action above is one Edit > Undo step and is saved with the project.
+4. **Suggested spacing** lists what the smart rules would change, each with its reason: a jump in cell size where two
+   edges continue one grid line, cells that grow too fast along an edge, and for a viscous run the first cell at the
+   wall for y+ = 1. Select one and click **Apply the selected suggestion**; nothing changes until you do.
+5. Go to the Mesh step and click Generate. Every action above is one Edit > Undo step and is saved with the project.
+   After an edit only the blocks it touched are recomputed, so a re-mesh is quick, and the mesh is exactly the one a
+   fresh mesh would give.
 
 If you change the body or the enclosure afterwards, the tab says so and offers **Remake the blocks for the new
 geometry** (the level is kept). **Remove blocking** goes back to tetrahedra and prism layers.

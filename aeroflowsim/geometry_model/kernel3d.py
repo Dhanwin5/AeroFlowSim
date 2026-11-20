@@ -473,7 +473,10 @@ class Kernel3D:
         if not face_ids:
             return
         try:
-            for option, value in (("Mesh.MeshSizeMax", built.size / DRAW_ELEMENTS), ("Mesh.MeshSizeMin", 0.0),
+            # a smallest size: curvature sizing alone asks for zero-size triangles at a pointed tip (a cone's apex
+            # has infinite curvature), which made Gmsh fail and left EVERY face undrawn
+            for option, value in (("Mesh.MeshSizeMax", built.size / DRAW_ELEMENTS),
+                                  ("Mesh.MeshSizeMin", 1e-3 * built.size / DRAW_ELEMENTS),
                                   ("Mesh.MeshSizeFromCurvature", 16), ("Mesh.MeshSizeExtendFromBoundary", 1),
                                   ("Mesh.MeshSizeFromPoints", 0), ("Mesh.Algorithm", 6), ("Mesh.RecombineAll", 0)):
                 gmsh.option.setNumber(option, value)
