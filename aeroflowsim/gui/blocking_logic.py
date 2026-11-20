@@ -372,6 +372,16 @@ def stale_template(document, built, mach=None) -> str:
     if fresh.name != ops[0]["name"]:
         return "The geometry is now of another kind (a body in a free stream or a duct): remake the blocks."
     now = fresh.settings
+    if fresh.name == "wing_cgrid":
+        scale = max(float(np.linalg.norm(np.subtract(*now["box"]))), 1e-300)
+
+        def flat(st):
+            return np.array([st["y"]] + [x for k in ("le", "te", "up", "lo") for x in st[k]])
+        same = all(k in old for k in ("root", "tip", "box")) and \
+            np.abs(flat(now["root"]) - flat(old["root"])).max() < 1e-6 * scale and \
+            np.abs(flat(now["tip"]) - flat(old["tip"])).max() < 1e-6 * scale and \
+            np.abs(np.subtract(now["box"], old["box"])).max() < 1e-6 * scale
+        return "" if same else "The geometry changed after the blocks were made (wing or enclosure): remake the blocks."
     if fresh.name == "cone_ogrid":
         scale = max(float(np.linalg.norm(np.subtract(*now["box"]))), 1e-300)
         same = all(abs(now[k] - old.get(k, now[k])) < 1e-6 * scale for k in ("length", "radius", "apex_x")) and \
@@ -402,6 +412,9 @@ def stale_template(document, built, mach=None) -> str:
 def remade(document, built, mach=None):
     """The template blocking made again for the current geometry, keeping the template's level (cells)."""
     op = next(op for op in document.blocking.operations if op["type"] == "template")
+    if op["name"] == "wing_cgrid":
+        level = next((name for name, n in LEVELS_WING.items() if n[1] == op["settings"].get("n_rear")), "medium")
+        return with_template(document, suggest(built, level, mach))
     table = ({k: v[0] for k, v in LEVELS_DUCT.items()} if op["name"] == "duct_butterfly"
              else {k: v[0] for k, v in LEVELS_CONE.items()} if op["name"] == "cone_ogrid"
              else {"coarse": 12, "medium": 18, "fine": 27})
@@ -678,6 +691,137 @@ def suggest_cone(built, level="medium") -> Suggestion:
     return Suggestion("cone_ogrid", settings, 0.0, 0, 0, reasons)
 
 
+TEMPLATES["wing_cgrid"] = {
+    "title": "C-grid around a wing",
+    "text": ("Six blocks in every cross-section: two over the upper surface, two under the lower surface and two "
+             "along the wake, swept from the root (on the symmetry plane) to the tip and on to the far side, where "
+             "a cap block fills the wing's outline beyond the tip. Grid lines wrap the leading edge, leave the sharp "
+             "trailing edge along the wake, and cluster at the wall and at the tip."),
+}
+# cells: front (leading edge to the up / lo point), rear (to the trailing edge), wake, wing to box, root to tip
+LEVELS_WING = {"coarse": (8, 32, 20, 24, 20), "medium": (12, 48, 30, 36, 30), "fine": (18, 72, 45, 54, 45)}
+WING_SLENDER = 0.3       # a wing's thickness is less than this times its chord [-]
+
+
+def _section(triangles, y):
+    """Points (n, 2) of (x, z) where the plane through y cuts the triangles (T, 3, 3) [m]."""
+    d = triangles[:, :, 1] - y
+    out = []
+    for a, b in ((0, 1), (1, 2), (2, 0)):
+        da, db = d[:, a], d[:, b]
+        cut = (da * db < 0.0)
+        t = da[cut] / (da[cut] - db[cut])
+        pa, pb = triangles[cut, a], triangles[cut, b]
+        q = pa + t[:, None] * (pb - pa)
+        out.append(q[:, [0, 2]])
+    return np.vstack(out) if out else np.zeros((0, 2))
+
+
+def _wing_section(points, corner):
+    """{"le", "te", "up", "lo"} of a section (n, 2) of (x, z) points: leading edge = smallest x, trailing edge =
+    largest x; up / lo = the point near the leading edge (within 15 % of the chord) on the upper / lower side whose
+    outward normal points most nearly at the front corner of the box above / below (the C-grid's block edge from it
+    to that corner then leaves the wall at about right angles)."""
+    le = points[np.argmin(points[:, 0])]
+    te = points[np.argmax(points[:, 0])]
+    c = te[0] - le[0]
+    chord_z = le[1] + (points[:, 0] - le[0]) * (te[1] - le[1]) / c
+    result = {"le": le.tolist(), "te": te.tolist()}
+    for key, side, target in (("up", points[:, 1] > chord_z, corner[0]), ("lo", points[:, 1] < chord_z, corner[1])):
+        pts = points[side & (points[:, 0] > le[0] + 0.01 * c) & (points[:, 0] < le[0] + 0.15 * c)]
+        if not len(pts):
+            raise ValueError("The wing section has no points near its leading edge: the wing is too coarsely drawn.")
+        pts = pts[np.argsort(pts[:, 0])]
+        # outward normal from the line leading edge -> point (a smooth nose: close to the surface normal there)
+        best, score = None, -np.inf
+        for k in range(len(pts)):
+            q = pts[k]
+            prev = pts[k - 1] if k else le
+            nxt = pts[k + 1] if k + 1 < len(pts) else q + (q - prev)
+            t = nxt - prev
+            n = np.array([-t[1], t[0]]) if key == "up" else np.array([t[1], -t[0]])
+            n /= max(np.linalg.norm(n), 1e-300)
+            to = np.asarray(target) - q
+            s = float(n @ to / np.linalg.norm(to))
+            if s > score:
+                best, score = q, s
+        result[key] = best.tolist()
+    return result
+
+
+def wing_shape(built):
+    """(root section, tip section, box lo, box hi) of a wing in a half domain, or None: the walls touch the box's low
+    y side (the symmetry plane through the root), stay inside the box elsewhere, are thin (thickness < 0.3 chord)
+    and longer along y than a fifth of their chord; sections are cut just inside the root and the tip."""
+    if built is None or built.empty or is_duct(built):
+        return None
+    walls = [built.faces[f].triangles for f in _wall_faces(built) if built.faces[f].triangles is not None]
+    if not walls:
+        return None
+    tri = np.concatenate([np.asarray(t, dtype=float).reshape(-1, 3, 3) for t in walls])
+    pts = tri.reshape(-1, 3)
+    w_lo, w_hi = pts.min(axis=0), pts.max(axis=0)
+    box = built.bbox()
+    lo, hi = np.array(box[:3]), np.array(box[3:])
+    size = float(np.linalg.norm(hi - lo))
+    tol = 1e-6 * size
+    if abs(w_lo[1] - lo[1]) > 1e-3 * size:
+        return None
+    chord = w_hi[0] - w_lo[0]
+    span = w_hi[1] - w_lo[1]
+    if not (chord > 0 and span > 0.2 * chord and (w_hi[2] - w_lo[2]) < WING_SLENDER * chord + span * 0.1):
+        return None
+    lo[np.abs(lo) < tol] = 0.0
+    y_root = lo[1]
+    y_tip = float(w_hi[1])
+    if abs(hi[1] - y_tip) < tol:
+        hi[1] = y_tip
+    corners = ((lo[0], hi[2]), (lo[0], lo[2]))
+    eps = 1e-4 * span
+    try:
+        root = _wing_section(_section(tri, y_root + eps), corners)
+        tip = _wing_section(_section(tri, y_tip - eps), corners)
+    except ValueError:
+        return None
+    for st in (root, tip):
+        c = st["te"][0] - st["le"][0]
+        thick = max(st["up"][1], st["te"][1]) - min(st["lo"][1], st["te"][1])
+        if not c > 0 or thick > WING_SLENDER * c:
+            return None
+    root["y"], tip["y"] = float(y_root), y_tip
+    return root, tip, lo, hi
+
+
+def suggest_wing(built, level="medium") -> Suggestion:
+    """The wing C-grid for a wing in a half domain, with reasons (ValueError in plain words otherwise)."""
+    shape = wing_shape(built)
+    if shape is None:
+        raise ValueError("The body is not a wing in a half domain (root on the low y side, span along +y).")
+    root, tip, lo, hi = shape
+    n_front, n_rear, n_wake, n_normal, n_span = LEVELS_WING[level]
+    c_root = root["te"][0] - root["le"][0]
+    c_tip = tip["te"][0] - tip["le"][0]
+    span = tip["y"] - root["y"]
+    open_tip = hi[1] > tip["y"] + 1e-6 * float(np.linalg.norm(hi - lo))
+    sweep = math.degrees(math.atan2(tip["le"][0] - root["le"][0], span))
+    reasons = [f"Wing: root chord {c_root / MM:.4g} mm on the symmetry plane, tip chord {c_tip / MM:.4g} mm, span "
+               f"{span / MM:.4g} mm, leading-edge sweep {sweep:.3g} degrees.",
+               "A C-grid of six blocks per cross-section: the leading edge is a corner of only two blocks (each "
+               "takes a right angle of the fluid round it), the sharp trailing edge of four, and the wake line runs "
+               "downstream from it, so cells stay aligned with the flow and the wake.",
+               "The front blocks end on the upper and lower surface where the wall normal points at the box's front "
+               "corners, so the block edges leave the wall at about right angles.",
+               ("Beyond the tip the six blocks go on to the far side of the box and a cap block fills the wing's "
+                "outline there; the span cells shrink towards the tip from both sides." if open_tip else
+                "The wing reaches the far side of the box: blocks fill the whole domain."),
+               f"{n_front} + {n_rear} cells round each surface, {n_wake} along the wake, {n_normal} from the wing to "
+               f"the box (first cell a tenth of the even size, growing smoothly), {n_span} along the span ({level} "
+               f"level; the three levels are one refinement family, 1.5 times the cells per direction)."]
+    settings = {"root": root, "tip": tip, "box": [lo.tolist(), hi.tolist()], "n_front": n_front, "n_rear": n_rear,
+                "n_wake": n_wake, "n_normal": n_normal, "n_span": n_span}
+    return Suggestion("wing_cgrid", settings, 0.0, 0, 0, reasons)
+
+
 def suggest(built, level="medium", mach=None) -> Suggestion:
     """The template that fits the geometry: the butterfly O-grid for a duct or nozzle, else the O-grid around a
     round body (mach: the free-stream Mach number, if the template has one, to place the shell outside the shock)."""
@@ -685,6 +829,8 @@ def suggest(built, level="medium", mach=None) -> Suggestion:
         return suggest_duct(built, level)
     if cone_shape(built) is not None:
         return suggest_cone(built, level)
+    if wing_shape(built) is not None:
+        return suggest_wing(built, level)
     return suggest_template(built, level, mach)
 
 

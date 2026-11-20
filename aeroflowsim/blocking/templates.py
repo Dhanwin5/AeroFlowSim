@@ -27,6 +27,9 @@
                       from x1 to the base, its back face on the base (or the core passes through the outflow side when
                       the domain ends at the base). One ring of blocks reaches from the body to the enclosure box;
                       grid lines leave the body at about right angles and there is no singular axis line.
+    wing_cgrid        a wing in a half domain (root on the symmetry plane y = lo, span along +y, chord along x): a
+                      C-grid of six blocks in every cross-section, swept from the root to the tip and on to the far
+                      side of the box, with a CAP block filling the wing's outline beyond the tip (see wing_blocks).
 """
 
 import math
@@ -426,6 +429,129 @@ def cone_geometry(settings=None):
     return b, g
 
 
+WING_DEFAULTS = {"root": None, "tip": None, "box": None, "n_front": 12, "n_rear": 48, "n_wake": 32, "n_normal": 32,
+                 "n_span": 32, "n_beyond": None, "h_wall": None, "h_le": None, "h_te": None, "h_tip": None}
+WING_POINTS = ("le", "te", "up", "lo")
+
+
+def wing_blocks(blocking, op=None, **settings) -> dict:
+    """Add the C-grid blocks of a wing to a 3D blocking.
+
+    root, tip: the wing's sections where the blocks start and end: {"y": y [m], "le": [x, z], "te": [x, z],
+        "up": [x, z], "lo": [x, z]}: leading edge, (sharp) trailing edge and one point on the upper and on the lower
+        surface near the leading edge, where the C-grid's front blocks end (best where the surface normal points to
+        the domain's front corner, so the block edge leaves the wall at about right angles). The points are moved onto
+        the CAD surfaces by the association.
+    box: [lo, hi] corners of the enclosure box [m]; its low y side is the symmetry plane through the root
+        (root["y"] = lo[1]). If hi[1] > tip["y"] the six blocks go on from the tip to the far side, and three CAP
+        blocks fill the wing's outline there (their faces at the tip lie on the tip face). Going round the outline the
+        cell counts are front, rear, rear, front, so one block cannot fill it (its opposite sides would need
+        front = rear); with two inner points X (just behind the nose on the chord line) and Z (in the nose) they are
+            rear cap   UP - TE - LO - X     (rear, rear, rear, rear cells)
+            nose caps  LE - UP - X - Z  and  LE - Z - X - LO   (front and rear cells on opposite sides).
+    n_front: cells from the leading edge to the up / lo point; n_rear: from there to the trailing edge; n_wake: from
+        the trailing edge to the outflow side; n_normal: from the wing (and the wake line) to the box; n_span: root to
+        tip; n_beyond: tip to the far side (None: n_span / 2). h_wall: first cell off the wing [m]; h_le: cell size at
+        the up / lo point; h_te: at the trailing edge; h_tip: span cell at the tip, on both sides of it (None: from
+        the cell counts).
+
+    In every cross-section (x right, z up) the six blocks are
+        front upper  A - LE - UP - U0        rear upper  UP - TE - UT - U0        wake upper  TE - W - UW - UT
+        front lower  A - D0 - LO - LE        rear lower  LO - D0 - DT - TE        wake lower  TE - DT - DW - W
+    with A on the front side level with the leading edge, U0 / D0 the front corners of the box, UT / DT above /
+    below the trailing edge, W on the outflow side level with it: the leading edge is a corner of two blocks only
+    (each takes 90 degrees of the fluid round it), the trailing edge of four (the wake line runs downstream from it).
+    Returns {"blocks": block ids, "vertices": {(name, station): vertex id}}."""
+    unknown = sorted(set(settings) - set(WING_DEFAULTS))
+    if unknown:
+        raise ValueError(f"wing C-grid: unknown setting(s) {', '.join(unknown)}")
+    p = {**WING_DEFAULTS, **settings}
+    if p["root"] is None or p["tip"] is None or p["box"] is None:
+        raise ValueError("the wing C-grid needs the root and tip sections and the enclosure box")
+    lo, hi = (np.asarray(c, dtype=float) for c in p["box"])
+    size = float(np.linalg.norm(hi - lo))
+    tol = 1e-9 * size
+    stations = [p["root"], p["tip"]]
+    for st in stations:
+        if any(k not in st for k in ("y",) + WING_POINTS):
+            raise ValueError("a wing section needs y, le, te, up and lo")
+    y0, y1 = float(p["root"]["y"]), float(p["tip"]["y"])
+    if abs(y0 - lo[1]) > tol:
+        raise ValueError("the wing's root must lie on the symmetry side of the box (its low y side)")
+    if not y0 < y1 <= hi[1] + tol:
+        raise ValueError("the wing's tip must lie between its root and the far side of the box")
+    open_tip = y1 < hi[1] - tol
+    ys = [y0, y1] + ([float(hi[1])] if open_tip else [])
+    chords = []
+    for st in stations:
+        le, te = np.asarray(st["le"], float), np.asarray(st["te"], float)
+        c = te[0] - le[0]
+        if not c > 0.0:
+            raise ValueError("the trailing edge must lie downstream (larger x) of the leading edge")
+        if not (lo[0] < le[0] and te[0] < hi[0] and lo[2] < min(st["lo"][1], te[1]) and
+                max(st["up"][1], te[1]) < hi[2]):
+            raise ValueError("the box must enclose the wing section (front, back, top and bottom)")
+        if not (le[0] < st["up"][0] < te[0] and le[0] < st["lo"][0] < te[0]):
+            raise ValueError("the up / lo points must lie between the leading and the trailing edge")
+        chords.append(c)
+    label = blocking._label(op)
+    v = {}
+    for k, y in enumerate(ys):
+        st = stations[min(k, 1)]                     # beyond the tip: the tip section carried to the far side
+        le, te = st["le"], st["te"]
+        pts = {"LE": le, "TE": te, "UP": st["up"], "LO": st["lo"], "A": (lo[0], le[1]), "U0": (lo[0], hi[2]),
+               "D0": (lo[0], lo[2]), "UT": (te[0], hi[2]), "DT": (te[0], lo[2]), "W": (hi[0], te[1]),
+               "UW": (hi[0], hi[2]), "DW": (hi[0], lo[2])}
+        if k >= 1 and open_tip:               # the inner points of the cap (at the tip and on the far side)
+            up, lo_ = np.asarray(st["up"], float), np.asarray(st["lo"], float)
+            half = 0.5 * (up[1] - lo_[1])
+            # X in front of the line UP - LO, so the rear cap has 120 degrees at X and the nose caps 120 each
+            x_x = max(0.5 * (up[0] + lo_[0]) - half * math.tan(math.radians(30.0)), le[0] + 0.25 * (up[0] - le[0]))
+            pts["X"] = (x_x, le[1] + (x_x - le[0]) * (te[1] - le[1]) / (te[0] - le[0]))
+            x_z = le[0] + 0.5 * (x_x - le[0])
+            pts["Z"] = (x_z, le[1] + (x_z - le[0]) * (te[1] - le[1]) / (te[0] - le[0]))
+        for name, (x, z) in pts.items():
+            v[(name, k)] = blocking.add_vertex((float(x), y, float(z)), f"{label}.{name}{k}")
+    quads = {"fu": ("A", "LE", "UP", "U0"), "ru": ("UP", "TE", "UT", "U0"), "wu": ("TE", "W", "UW", "UT"),
+             "fl": ("A", "D0", "LO", "LE"), "rl": ("LO", "D0", "DT", "TE"), "wl": ("TE", "DT", "DW", "W")}
+    made = []
+    for seg in range(len(ys) - 1):
+        layer = dict(quads)
+        if seg == 1:                          # the wing's outline beyond the tip
+            layer.update({"cr": ("UP", "TE", "LO", "X"), "cu": ("LE", "UP", "X", "Z"), "cl": ("LE", "Z", "X", "LO")})
+        for name, quad in layer.items():
+            xz = np.array([[blocking.vertices[v[(n, seg)]][0], blocking.vertices[v[(n, seg)]][2]] for n in quad])
+            area = 0.5 * np.sum(xz[:, 0] * np.roll(xz[:, 1], -1) - np.roll(xz[:, 0], -1) * xz[:, 1])
+            if area > 0.0:                   # counter-clockwise in (x, z) points to -y: turn it for +y
+                quad = quad[::-1]
+            q = [v[(n, seg)] for n in quad] + [v[(n, seg + 1)] for n in quad]
+            made.append(blocking.add_block_from_vertices(q, f"{label}.{name}{seg}"))
+    c = float(np.mean(chords))
+    n_normal = int(p["n_normal"])
+    blocking.set_count(v[("LE", 0)], v[("UP", 0)], int(p["n_front"]))
+    blocking.set_count(v[("UP", 0)], v[("TE", 0)], int(p["n_rear"]))
+    blocking.set_count(v[("TE", 0)], v[("W", 0)], int(p["n_wake"]))
+    blocking.set_count(v[("LE", 0)], v[("A", 0)], n_normal)
+    blocking.set_count(v[("LE", 0)], v[("LE", 1)], int(p["n_span"]))
+    h_wall = float(p["h_wall"] or 0.1 * c / n_normal)
+    h_le = float(p["h_le"] or 0.05 * c / int(p["n_front"]))
+    h_te = float(p["h_te"] or 0.5 * h_le)
+    blocking.set_law(v[("LE", 0)], v[("A", 0)], {"kind": "geometric", "h1": h_wall})       # all normal edges
+    if open_tip:
+        n_beyond = int(p["n_beyond"] or max(2, int(p["n_span"]) // 2))
+        blocking.set_count(v[("LE", 1)], v[("LE", 2)], n_beyond)
+        # span cells shrink to h_tip at the tip from both sides (the tip vortex and the tip's edge)
+        h_tip = float(p["h_tip"] or 0.25 * (y1 - y0) / int(p["n_span"]))
+        blocking.set_law(v[("LE", 0)], v[("LE", 1)], {"kind": "geometric", "h1": h_tip})
+        blocking.set_law(v[("LE", 1)], v[("LE", 0)], {"kind": "geometric", "h1": h_tip})
+        blocking.set_law(v[("LE", 1)], v[("LE", 2)], {"kind": "geometric", "h1": h_tip})
+    for k in (0, 1):                          # along the wing only (the box sides keep even cells)
+        for mid in ("UP", "LO"):
+            blocking.set_law(v[(mid, k)], v[("TE", k)], {"kind": "tanh", "h1": h_le, "h2": h_te}, linked=False)
+        blocking.set_law(v[("TE", k)], v[("W", k)], {"kind": "geometric", "h1": h_te}, linked=False)
+    return {"blocks": made, "vertices": v}
+
+
 DUCT_DEFAULTS = {"stations": [], "radii": [], "domain": "quarter", "n_around": 8, "n_radial": 8, "n_axial": [],
                  "axial_laws": [],
                  "core": 0.55, "wall": "wall", "inlet": "inlet", "outlet": "outlet", "symmetry_y": "symmetry_y",
@@ -543,7 +669,8 @@ def duct_geometry(profile, stations, settings=None):
     return blocking, geometry
 
 
-TEMPLATES = {"sphere_ogrid": sphere_blocks, "duct_butterfly": duct_butterfly, "cone_ogrid": cone_blocks}
+TEMPLATES = {"sphere_ogrid": sphere_blocks, "duct_butterfly": duct_butterfly, "cone_ogrid": cone_blocks,
+             "wing_cgrid": wing_blocks}
 
 
 def apply(blocking, name, settings, op=None):

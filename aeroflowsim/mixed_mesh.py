@@ -276,18 +276,30 @@ def _remesh_plane(s, m, ids, tris, blocked, block_ids, outline, nodes, size):
     uv = lambda r: np.column_stack([(xyz[r] - origin) @ e1, (xyz[r] - origin) @ e2])      # noqa: E731
     own = [tuple(int(v) for v in e) for e in boundary_edges(tris)]
     # the footprint's boundary edges (used by one footprint face) that are interface edges
-    count = {}
-    for q in foot:
+    count, face_of = {}, {}
+    for i, q in enumerate(foot):
         for k in range(4):
             e = frozenset((int(q[k]), int(q[(k + 1) % 4])))
             count[e] = count.get(e, 0) + 1
+            face_of[e] = i
     rim = [tuple(e) for e, c in count.items() if c == 1 and e in outline]
     if rim:
+        # a rim edge is kept if it lies inside the surface or on its edge: its midpoint within a quarter of its
+        # length of the surface, OR a point half its length across it (away from its block face) inside the
+        # surface. The second test is needed where the CAD drew the surface's edge more coarsely than the blocks
+        # (its chords cut inside a curved edge, e.g. round a wing tip's leading edge); the first where the surface
+        # is too thin for the step (a sharp trailing edge). Edges of the footprint off the surface fail both.
         r = np.array(rim)
-        mid = 0.5 * (uv(r[:, 0]) + uv(r[:, 1]))
-        length = np.linalg.norm(xyz[r[:, 0]] - xyz[r[:, 1]], axis=1)
+        a, b = uv(r[:, 0]), uv(r[:, 1])
+        mid = 0.5 * (a + b)
+        length = np.linalg.norm(b - a, axis=1)
+        across = np.column_stack([-(b - a)[:, 1], (b - a)[:, 0]]) / np.maximum(length, 1e-300)[:, None]
+        centre = uv(foot[[face_of[frozenset(e)] for e in rim]].ravel()).reshape(-1, 4, 2).mean(axis=1)
+        across *= np.sign(np.einsum("ij,ij->i", across, mid - centre))[:, None]       # away from its block face
         own_tri = uv(tris.ravel()).reshape(-1, 3, 2)
-        rim = [e for e, d, h in zip(rim, _distance_to_triangles(mid, own_tri), length) if d <= 0.25 * h]
+        near = _distance_to_triangles(mid, own_tri) <= 0.25 * length
+        inside = _distance_to_triangles(mid + 0.5 * length[:, None] * across, own_tri) == 0.0
+        rim = [e for e, keep in zip(rim, near | inside) if keep]
     if not rim:                                          # no interface here: the blocks cover the whole surface
         foot_tri = uv(foot[:, [0, 1, 2, 0, 2, 3]].ravel()).reshape(-1, 3, 2)
         centres = uv(tris.ravel()).reshape(-1, 3, 2).mean(axis=1)
