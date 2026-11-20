@@ -116,6 +116,24 @@ def body_forces(solver, walls, p_inf, q_inf, angle_deg, A_ref, L_ref, x_ref=(0.0
             "Cd": D / (q_inf * A_ref), "Cl": L / (q_inf * A_ref), "Cm": moment / (q_inf * A_ref * L_ref)}
 
 
+def front_drag(solver, walls, p_inf, q_inf, direction, A_ref, factor=1.0):
+    """Pressure-drag coefficient of the wall faces that FACE the oncoming flow (n . d > 0, n pointing out of the fluid
+    into the body): the forebody drag. A separated, unsteady wake changes only the faces behind the body, so this
+    coefficient settles when the forebody flow is steady even if the total Cd keeps moving (monitor "Cd_front").
+    factor = 2 per symmetry plane (planar half body or 3D quarter domain); axisymmetric meshes: full circle."""
+    g = solver.geom
+    d = np.asarray(direction, dtype=float)[:g.dim]
+    drag = 0.0
+    for name in walls:
+        local = _patch(solver, name)
+        n = solver.boundary_normals[local][:, :g.dim]
+        A = g.flux_areas[g.n_interior + local] * solver.full_circle
+        f = solver.stage0_boundary_flux[1:1 + g.dim, local].T * solver.full_circle - p_inf * n * A[:, None]
+        front = n @ d > 0.0
+        drag += float((f[front] @ d).sum())
+    return factor * drag / (q_inf * A_ref)
+
+
 def wall_pressure(solver, names):
     """(face centres (n, dim) [m], wall pressure (n,) [Pa]) of the named wall patches, from the wall fluxes."""
     g = solver.geom

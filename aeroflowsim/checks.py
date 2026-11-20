@@ -585,7 +585,7 @@ def monitors_settled(case, params, mesh, result):
                                "judged whether the monitors have settled.")
         last = values[-window:]
         size = max(abs(float(last.mean())), 1e-300)
-        if name in ("Cd", "Cl", "Cm"):
+        if name in COEFFICIENTS:
             size = max(size, 0.01)          # coefficients near zero (e.g. Cl at zero incidence)
         change = float(last.max() - last.min()) / size
         if change > worst:
@@ -745,7 +745,58 @@ def slip_walls_in_viscous_flow(case, params, mesh, result):
 
 SETUP_CHECKS = [axisymmetric_incidence, slip_walls_in_viscous_flow]   # checks of the inputs and the mesh, before the solver starts
 
-FLOW_CHECKS = [run_status, monitors_settled, thrust_two_ways, total_pressure_loss, positivity_events, cfl_reductions,
+COEFFICIENTS = ("Cd", "Cl", "Cm", "Cy", "Cd_front", "Cp_max")
+
+
+def _window_change(series, name, window):
+    """Relative change (max - min) / size of monitor `name` over the last `window` iterations, or None."""
+    values = np.asarray(series.get(f"monitor_{name}", ()), dtype=float)
+    if len(values) < window or window < 2:
+        return None
+    last = values[-window:]
+    size = max(abs(float(last.mean())), 0.01 if name in COEFFICIENTS else 1e-300)
+    return float(last.max() - last.min()) / size
+
+
+def unsteady_wake(case, params, mesh, result):
+    """Steady external runs: is the flow behind the body unsteady while the forebody is steady?
+
+    The forebody monitors (Cd_front: pressure drag of the faces facing the flow; Cp_max: largest wall pressure) settle
+    when the bow shock and the stagnation region are steady; the total Cd, Cl also contain the base of the body. If
+    those keep moving while the forebody monitors have settled, the wake is unsteady: a steady run cannot converge
+    there (in inviscid flow the separation itself comes from numerical dissipation, so the wake is not physical)."""
+    info = _info(result)
+    series = getattr(result, "series", None) or {}
+    window = int(info.get("monitor_window", 0))
+    tol = float(info.get("monitor_tol", 0.0))
+    totals = [n for n in (info.get("all_monitors") or []) if n not in ("Cd_front", "Cp_max")]
+    if not window or not totals or "monitor_Cd_front" not in series or not getattr(case, "steady", True):
+        return None
+    front = [c for c in (_window_change(series, n, window) for n in ("Cd_front", "Cp_max")) if c is not None]
+    total = [(c, n) for n, c in ((n, _window_change(series, n, window)) for n in totals) if c is not None]
+    if not front or not total:
+        return None
+    worst, name = max(total)
+    if max(front) > tol or worst <= tol:
+        return None                      # the forebody is not settled either, or everything is settled
+    viscous = str(params.get("flow_model", "Euler") or "Euler") != "Euler"
+    cause = ("" if viscous else " In inviscid (Euler) flow there is no boundary layer, so where the flow separates "
+             "and how the wake moves are set by numerical dissipation and change with the mesh: do not use base "
+             "pressure or other wake quantities from this run (a viscous, time-accurate run is needed for them).")
+    if info.get("convergence", "").startswith("Monitors only"):
+        return CheckResult("Unsteady wake", "warning",
+                           f"Converged on the forebody monitors; the total {name} still moves by {100 * worst:.3g} % "
+                           f"over the last {window} iterations: the flow behind the body is unsteady.{cause} "
+                           f"Forebody quantities (bow shock, stagnation point, forebody pressure) are converged.",
+                           100 * worst, "%")
+    return CheckResult("Unsteady wake", "warning",
+                       f"The forebody monitors have settled but the total {name} still moves by {100 * worst:.3g} % "
+                       f"over the last {window} iterations: the flow behind the body is unsteady, so the residual "
+                       f"cannot fall to the tolerance.{cause} If you need the forebody results, set Numerics > "
+                       f"Convergence judged on: Monitors only.", 100 * worst, "%")
+
+
+FLOW_CHECKS = [run_status, monitors_settled, unsteady_wake, thrust_two_ways, total_pressure_loss, positivity_events, cfl_reductions,
                wall_y_plus]
 
 # Every check, in the order shown. Add new checks here.

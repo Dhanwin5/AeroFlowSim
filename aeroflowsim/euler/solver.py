@@ -80,6 +80,10 @@ class Numerics:
     residual_drop: float = 6.0              # steady convergence: residual drop [orders]
     monitor_tolerance: float = 1e-4         # relative change of the convergence monitors [-]
     monitor_window: int = 200               # ... over this many iterations
+    monitors_only: bool = False             # steady convergence judged on the monitors alone (flows with an
+                                            # unsteady region, e.g. the wake of a blunt body): the residual must
+                                            # only have dropped `monitors_only_drop` orders
+    monitors_only_drop: float = 2.0         # [orders]
     end_time: float | None = None           # time-accurate runs: stop at this time [s]
     carbuncle_fix: bool = True              # HLLE blend near strong shocks
     cfl_max: float = 100.0                  # implicit LU-SGS: the CFL ramp goes from cfl up to this [-]
@@ -760,7 +764,8 @@ class EulerSolver:
                     if t_phys >= num.end_time * (1.0 - 1e-12):
                         status = END_TIME
                         break
-                elif (it > NORM_ITERATIONS and level <= 10.0 ** (-num.residual_drop)
+                elif (it > NORM_ITERATIONS
+                      and level <= 10.0 ** (-(num.monitors_only_drop if num.monitors_only else num.residual_drop))
                       and _settled(mon_hist, converge_on, monitor_scales or {}, num, monitor_rules or {})):
                     status = CONVERGED
                     break

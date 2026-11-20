@@ -1954,6 +1954,28 @@ unsteady recirculation as well); an inviscid computation separates through numer
 amplitude, so the wake numbers of an Euler run are not validated quantities. The validated quantities (stand-off,
 nose pressure, entropy) are forebody quantities and are steady.
 
+### 13o.9a Convergence judged on the forebody ("Monitors only", `euler/forces.front_drag`, `checks.unsteady_wake`)
+
+When part of a steady run is physically unsteady (13o.9), the residual cannot fall to 1e-6 however long the run, but
+the quantities upstream of the unsteady region can be fully converged. Commercial codes let the user judge convergence
+on monitors of the quantities of interest; here: Numerics > Convergence judged on = "Monitors only (unsteady wake)".
+The run is then converged when the residual has dropped 2 orders (it has really started) and the STEADY-PART monitors
+of the template have settled (relative change below the monitor tolerance over the monitor window). External flows
+use two forebody monitors:
+
+    Cd_front = factor * sum over wall faces with n . d > 0 of (p_f - p_inf) (n_f . d) A_f / (q_inf A_ref)
+    Cp_max   = (max_f p_f - p_inf) / q_inf
+
+with n the face normal pointing out of the fluid (into the body), d the free-stream direction and factor = 2 per
+symmetry plane. Only faces that face the flow enter Cd_front, so a moving base pressure does not change it; Cp_max is
+the stagnation pressure. The validity check "Unsteady wake" compares the change of the total Cd, Cl over the window with
+the forebody monitors: forebody settled and total moving = unsteady wake, reported with its amplitude. In inviscid flow
+the separation point and the wake are set by numerical dissipation (no boundary layer), so wake quantities are not
+used; their validation needs viscous, time-accurate runs (unsteady-flow stage).
+Tests (`tests/test_unsteady_wake.py`): uniform wall pressure p0 on a closed polygon gives Cd_front = (p0 - p_inf) 2R /
+(q A_ref) to 1e-12, independent of the base pressure; synthetic monitor histories: steady -> no warning, oscillating
+Cd with steady forebody -> warning with the right amplitude, unsettled forebody -> not called a wake.
+
 ### 13o.10 The butterfly O-grid of a duct or nozzle (`templates.duct_butterfly`, `blocking_logic.suggest_duct`)
 
 A polar grid of a round duct (cells bounded by radii and circles) has a singular line on the axis: the cells there

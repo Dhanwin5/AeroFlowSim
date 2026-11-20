@@ -44,7 +44,10 @@ MONITOR_LABELS = {
     "mdot_in": ("Mass flow in", "kg/s"), "mdot_out": ("Mass flow out", "kg/s"),
     "Cd": ("Drag coefficient Cd", "-"), "Cl": ("Lift coefficient Cl", "-"), "Cm": ("Moment coefficient Cm", "-"),
     "Cy": ("Side-force coefficient Cy", "-"),
+    "Cd_front": ("Forebody pressure-drag coefficient", "-"), "Cp_max": ("Largest wall pressure coefficient", "-"),
 }
+RESIDUAL_AND_MONITORS, MONITORS_ONLY = "Residual and monitors", "Monitors only (unsteady wake)"
+CONVERGENCE_MODES = (RESIDUAL_AND_MONITORS, MONITORS_ONLY)
 EQUATIONS = ("mass", "x-momentum", "y-momentum", "energy")
 EQUATIONS_3D = ("mass", "x-momentum", "y-momentum", "z-momentum", "energy")
 
@@ -129,6 +132,12 @@ def solver_parameters(overrides=None) -> list:
                 "Cd, ...) have settled when they change less than this fraction over the monitor window."),
         _number("monitor_window", "Monitor window", "-", 500, 2, 1_000_000, "Number of iterations over which the "
                 "monitors must have settled.", "int"),
+        _choice("convergence", "Convergence judged on", CONVERGENCE_MODES, RESIDUAL_AND_MONITORS, "Residual and "
+                "monitors (default): the residual has dropped to the tolerance AND the monitors have settled. Monitors "
+                "only: for a flow with an unsteady region that a steady run cannot converge (the separated wake of a "
+                "blunt body in inviscid flow): converged when the residual has dropped 2 orders and the monitors of "
+                "the steady part (external flows: forebody drag and largest wall pressure) have settled; the "
+                "validity checks report how much the unsteady part still moves."),
         _number("update_limit", "Implicit update limit", "-", 0.0, 0.0, 1.0, "Implicit LU-SGS: the largest change of "
                 "density, energy and pressure of a cell in one iteration, as a fraction of its value (0.2 = 20 %); a cell "
                 "whose step would be larger has its whole step scaled down (a positivity guard in strong expansions, "
@@ -166,7 +175,8 @@ def _numerics(params, steady=True) -> Numerics:
                     local_time_stepping=steady, max_iterations=params["max_iter"],
                     residual_drop=-math.log10(params["tol"]), monitor_tolerance=params["monitor_tol"],
                     monitor_window=params["monitor_window"], carbuncle_fix=params["carbuncle_fix"],
-                    update_limit=float(params.get("update_limit", 0.0) or 0.0))
+                    update_limit=float(params.get("update_limit", 0.0) or 0.0),
+                    monitors_only=params.get("convergence", RESIDUAL_AND_MONITORS) == MONITORS_ONLY)
 
 
 def viscous_settings(params):
@@ -254,6 +264,7 @@ class Problem:
     monitor: object = None          # function(solver, W) -> {name: value}
     monitor_labels: dict = field(default_factory=dict)   # name -> (label, unit)
     converge_on: tuple = ()
+    converge_on_steady: tuple = ()  # "Monitors only" convergence: the monitors of the steady part (else converge_on)
     monitor_scales: dict = field(default_factory=dict)
     finish: object = None           # function(solver, W, out) -> key_numbers dict
     series: object = None           # function(solver, W) -> {name: array} (e.g. wall Cp)
@@ -623,7 +634,8 @@ def external_problem(params, mesh, gas, defaults, A_ref, L_ref, x_ref, restart=N
     half = any(p.type == "symmetry" for p in mesh.patches) and not mesh.axisymmetric
     mirror = 2.0 if half else 1.0
     c = float(gas.sound_speed(T_inf))
-    labels = {k: MONITOR_LABELS[k] for k in (("Cd", "Cl", "Cy", "Cm") if three_d else ("Cd", "Cl", "Cm"))}
+    labels = {k: MONITOR_LABELS[k] for k in (("Cd", "Cl", "Cy", "Cm") if three_d else ("Cd", "Cl", "Cm"))
+              + ("Cd_front", "Cp_max")}
     planes = forces.symmetry_planes(mesh, [n for n, bc in bcs.items() if bc.type == "symmetry"]) if three_d else ()
     x_ref3 = tuple(x_ref) + (0.0,) * (3 - len(x_ref))
 
@@ -632,9 +644,15 @@ def external_problem(params, mesh, gas, defaults, A_ref, L_ref, x_ref, restart=N
             return forces.body_forces_3d(solver, walls, p_inf, q_inf, alpha, beta, A_ref, L_ref, x_ref3, planes)
         return forces.body_forces(solver, walls, p_inf, q_inf, alpha, A_ref, L_ref, x_ref, mirror)
 
+    factor = 2.0 ** len(planes) if three_d else mirror
+
     def monitor(solver, W):
         f = coefficients(solver)
-        return {k: f[k] for k in labels}
+        values = {k: f[k] for k in labels if k in f}
+        values["Cd_front"] = forces.front_drag(solver, walls, p_inf, q_inf, direction, A_ref, factor)
+        _x, pw = forces.wall_pressure(solver, walls)
+        values["Cp_max"] = float((pw.max() - p_inf) / q_inf) if len(pw) else 0.0
+        return values
 
     def finish(solver, W, out):
         f = coefficients(solver)
@@ -667,7 +685,8 @@ def external_problem(params, mesh, gas, defaults, A_ref, L_ref, x_ref, restart=N
     scales = (rho, size, size, size, p_inf) if three_d else (rho, size, size, p_inf)
     return Problem("external", gas, bcs, W0, L_ref=L_ref, scales=scales,
                    initialisation=init, monitor=monitor, monitor_labels=labels,
-                   converge_on=("Cd", "Cl"), monitor_scales={"Cd": 0.01, "Cl": 0.01, "Cm": 0.01},
+                   converge_on=("Cd", "Cl"), converge_on_steady=("Cd_front", "Cp_max"),
+                   monitor_scales={"Cd": 0.01, "Cl": 0.01, "Cm": 0.01, "Cd_front": 0.01, "Cp_max": 0.01},
                    finish=finish, series=series, continuation=continuation_of(restart) or interpolated_norm(mesh), restart=restart)
 
 
@@ -768,6 +787,8 @@ def solve(problem, params, mesh, progress=None) -> Result:
         return False
 
     monitor, converge_on, rules = problem.monitor, tuple(problem.converge_on), {}
+    if params.get("convergence", RESIDUAL_AND_MONITORS) == MONITORS_ONLY and problem.converge_on_steady:
+        converge_on = tuple(problem.converge_on_steady)
     labels = dict(problem.monitor_labels)
     user = [d for d in (_extras().get("report_definitions") or []) if d.get("monitor")]
     if user:                                     # the project's report definitions marked "monitor"
@@ -826,7 +847,8 @@ def solve(problem, params, mesh, progress=None) -> Result:
             "L_ref": float(problem.L_ref), "scales": [float(v) for v in problem.scales],
             "initialisation": problem.initialisation, "equations": list(equations(W.shape[0])), "dim": int(mesh.dim),
             "monitor_labels": {k: list(v) for k, v in labels.items()},
-            "converge_on": list(converge_on), "monitor_rules": {k: list(v) for k, v in rules.items()}, "monitor_tol": params["monitor_tol"],
+            "converge_on": list(converge_on), "all_monitors": list(problem.converge_on),
+            "convergence": params.get("convergence", RESIDUAL_AND_MONITORS), "monitor_rules": {k: list(v) for k, v in rules.items()}, "monitor_tol": params["monitor_tol"],
             "monitor_window": params["monitor_window"], "tol": params["tol"], "cfl": params["cfl"],
             "boundaries": {name: bc.to_dict() for name, bc in problem.conditions.items()},
             "gamma": float(problem.gas.gamma(float(np.median(temperature(W, problem.gas)))))}

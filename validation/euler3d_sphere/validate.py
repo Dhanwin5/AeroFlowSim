@@ -18,7 +18,8 @@ Stand-off: in the 3D run the cells within 0.1 R of the x axis upstream of the no
 axis; the shock is where their pressure, ordered by x, crosses half-way between p_inf and the pressure behind a normal
 shock (linear interpolation), and Delta = (x of the nose) - (x of that crossing).
 Carbuncle indicator: the spread of the shock position over the cells near the axis (a carbuncle shows as a bulge that
-moves the shock forward on the axis); and whether the residual converged.
+moves the shock forward on the axis); and whether the run converged (on the forebody monitors: the inviscid wake is
+unsteady, theory manual 13o.9 / 13o.9a; user decision 20 Nov 2026).
 """
 
 import math
@@ -32,7 +33,11 @@ from validation.common import is_quick
 D = 0.1                      # sphere diameter [m]
 R = 0.5 * D
 SPHERE_3D = {"body_shape": "Sphere", "diameter": D, "half_domain": True, "quarter_domain": True, "upstream": 1.0,
-             "downstream": 1.5, "lateral": 1.5, "max_iter": 20000}
+             "downstream": 1.5, "lateral": 1.5, "max_iter": 20000,
+             # the inviscid wake behind the sphere is unsteady (theory manual 13o.9), so a steady run cannot converge
+             # there; convergence is judged on the forebody monitors (Cd_front, Cp_max; 13o.9a) - user decision
+             # 20 Nov 2026. The scored quantities are all on the forebody.
+             "convergence": "Monitors only (unsteady wake)"}
 RUNS = {}
 
 

@@ -22,6 +22,10 @@
 #       nose pressure / pitot  0.98919 / 0.99133 / 0.99405   differences not shrinking     -> 3 x 0.00486 = 1.468 %
 #       nose entropy / exact   1.00160 / 1.00166 / 1.00593   differences not shrinking     -> 3 x 0.00433 = 1.290 %
 #   2D structured 214 / 320 / 480 (calibrated stand-off) 0.21514 / 0.21497 / 0.21513: oscillatory -> 3 x 0.00017 = 0.237 %
+# * USER DECISION 20 Nov 2026: the run is judged converged on the FOREBODY monitors (Numerics: "Monitors only"); the
+#   inviscid wake is unsteady (theory manual 13o.9), not physical, and validated later with viscous unsteady runs.
+#   References and tolerances unchanged. Check on the coarse mesh: stopped at 998 iterations by the new rule, stand-off
+#   0.217469 R = the study's 0.21747 R.
 # Never changed after seeing the result of the registered run.
 
 title = "Sphere at Mach 3 (3D Euler, shock-aligned prism layers): stagnation point and bow-shock stand-off"
