@@ -499,3 +499,32 @@ this stage opens unchanged.
     without a smallest size failed at the tip), fixed.
   * Open in Part B: mixed meshes (part 7, design at symmetry planes, see entry 18), wing C-grid template, part 8
     registrations (tolerances with the user; the butterfly levels are now graded, so the pre-study must be redone).
+* **22. Mixed meshes done; wing C-grid tip unsolved; overnight studies** (20 Nov 2026):
+  * Full validation read (monotone freeze, run started before the forebody rule): 35 of 36 pass, cylinder on triangles
+    fails as before. Moved: NACA 0012 Mach 0.8 Cl 0.3352 -> 0.3436 fine (SHORTFALL -> PASS, all three meshes converge
+    now), ONERA M6 Cp RMS 0.0996 -> 0.0945; details in the CHANGELOG. Sphere rerun with the forebody rule: Mach 3
+    converged in 1,366 iterations (was 20,000 not converged), stand-off 0.215423 R, PASS.
+  * Part 7 mixed meshes DONE (`aeroflowsim/mixed_mesh.py`, theory manual 13o.15). The symmetry-plane design point of
+    entry 18 is settled as option (c): the plane outside the footprint is meshed again from an outline of its own
+    edges (outside the footprint) and the footprint's interface edges (inside or on it); a quad touching the plane
+    gets its apex turned parallel to it. The same rule handles a nozzle exit on its base wall at another spacing.
+    Pyramid height study (0.15 / 0.3 / 0.5 / 0.7 of the quad edge): 0.5 best. Tetrahedra graded from the interface
+    (h0 + 0.2 d): worst neighbour volume ratio 8.1 -> 5.6. Solver check: Mach 3 sphere coarse, mixed (24k hexahedra +
+    0.9k pyramids + 17.6k tetrahedra) vs all-hexahedra: stand-off 0.22140935 vs 0.22140934 R, both converged (~780
+    iterations): test `test_solver_across_the_interface_gives_the_all_hexahedra_answer`.
+  * Wing C-grid template NOT done (branch `wip/wing-cgrid`, not merged). Root -> tip: six blocks per section (front /
+    rear / wake, upper and lower; leading edge a corner of two blocks, the trailing edge of four; the front blocks end
+    where the wall normal points at the box's front corner), ONERA M6 coarse 46,080 hexahedra, all positive,
+    non-orthogonality 47 deg, volume ratio 5.5. Beyond the flat tip, measured failures: (1) tetrahedra beyond the
+    tip: the tip plane cuts the wall-clustered C-grid cells (quads 14 x 0.3 mm): tetrahedra up to 90 deg
+    non-orthogonal, volume ratio 1,189: mixed meshes must not cut wall clustering; (2) one cap block (LE, UP, TE,
+    LO): opposite sides front / rear force n_front = n_rear: 100 negative cells; (3) three caps (rear cap UP-TE-LO-X,
+    nose caps with X, Z): consistent counts, but the rear cap is a thin triangle mapped as a quad (the short side near
+    the nose paired with the whole upper surface): folds at the nose (114 negative cells). The mixed-mesh rim test
+    also needed a second criterion there (a step across the edge into the face): the CAD drew the tip outline more
+    coarsely than the blocks (chords 0.41 mm inside the leading edge); on the branch, to be merged with the tip work.
+  * Overnight (20-21 Nov): `tools/blocked_nozzle_study.py` (axisymmetric 4 grids + butterfly 17,856 / 60,480 /
+    204,120 hexahedra, one refinement family) and the blocked sphere study coarse / medium / fine with the forebody
+    rule (`tools/blocked_sphere_study.py run LEVEL gg '{"convergence": ...}' monitors`). Read both tables before any
+    registration; tolerances with the user first.
+  * Next: `docs/roadmap/wing_tip_blocking.md` (the tip topology), then part 8 registrations.

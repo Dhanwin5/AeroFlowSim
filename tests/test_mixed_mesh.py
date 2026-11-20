@@ -184,3 +184,35 @@ def test_workspace_blocks_near_the_sphere_and_tetrahedra_outside():
     assert _conformal(mesh)
     wall = next(p for p in mesh.patches if p.name == "wall")
     assert np.all(mesh.face_nodes[wall.faces][:, 3] >= 0)        # the wall is all hexahedral quads
+
+
+def test_solver_across_the_interface_gives_the_all_hexahedra_answer():
+    """Mach 3 sphere, coarse quarter O-grid: the shock layer lies in the blocks; the mixed mesh (outer ring of blocks
+    replaced by tetrahedra) and the all-hexahedra mesh give the same stand-off distance (measured 20 Nov 2026:
+    0.22140935 vs 0.22140934 R, both converged in about 780 iterations): nothing is reflected from the interface and
+    the flow crosses it cleanly. ~40 s."""
+    import aeroflowsim
+    from aeroflowsim.case import Case
+    from aeroflowsim.geometry_model.document import open_cad, replay
+    from aeroflowsim.gui import blocking_logic as BL
+    from aeroflowsim.workspace_mesh import ReplayContext, mesh_for, template_document
+    from validation.euler3d_sphere import validate as V
+    case = Case.load("cases/external_3d")
+    params = {p.name: p.default for p in case.schema.inputs}
+    params.update({**V.SPHERE_3D, "mach": 3.0})
+    ctx = ReplayContext(case, params)
+    doc = template_document(case)
+    s = BL.suggest_template(replay(doc, ctx, triangulate=False), "coarse", 3.0)
+    new = BL.with_template(doc, s)
+    with open_cad(new, ctx) as cad:
+        blocking, _, _ = new.blocking.replay(cad)
+    R, c = s.settings["radius"], np.array(s.settings["centre"])
+    outer = [b for b, verts in blocking.blocks.items()
+             if max(np.linalg.norm(np.asarray(blocking.vertices[v]) - c) for v in verts) > 2.2 * R]
+    standoff = {}
+    for name, document in (("mixed", BL.with_delete(new, outer)), ("hexahedra", new)):
+        mesh = mesh_for(case, params, document)
+        out = aeroflowsim.run_case("cases/external_3d", params, mesh=mesh)
+        assert out.result.converged, name
+        standoff[name] = V.standoff_3d(out, 3.0)
+    assert standoff["mixed"] == pytest.approx(standoff["hexahedra"], rel=1e-5)
