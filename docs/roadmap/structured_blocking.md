@@ -528,3 +528,14 @@ this stage opens unchanged.
     rule (`tools/blocked_sphere_study.py run LEVEL gg '{"convergence": ...}' monitors`). Read both tables before any
     registration; tolerances with the user first.
   * Next: `docs/roadmap/wing_tip_blocking.md` (the tip topology), then part 8 registrations.
+* **23. Overnight studies read** (20 Nov 2026):
+  * Axisymmetric reference converged on all four grids (400x80: 20,762 iterations, 800x160: 25,743; values equal to
+    the unconverged ones to 1e-7): mdot extrapolated 6.6774e-5 kg/s (observed order 0.94, GCI fine 0.22 %).
+  * Butterfly family (17,856 / 60,480 / 204,120, all converged): 3D / extrapolated axi mass flow 0.9955, 0.9921,
+    0.9873 (extrapolated 0.975), thrust 0.9929, 0.9903, 0.9862, Isp 0.9973, 0.9982, 0.9988 (extrapolated 1.0003).
+    Mass flow and thrust move AWAY from 1 with refinement; faceting explains 0.03 %. Contradicts ledger 20 (old
+    template: +1.2, +0.5, -0.3 %). NOT explained: diagnose with controlled runs (one change at a time: axial law near
+    the throat, core size, mass-flow measurement plane, the faceting of the throat section) before any registration.
+  * Blocked sphere with the forebody rule: coarse / medium / fine converged in 845 / 1,126 / 1,478 iterations (21 /
+    85 / 433 s; fine was 20,000 not converged, 7,968 s); stand-off and nose values unchanged (calibrated 0.21856 /
+    0.21732 / 0.21643 R, order 0.81, GCI fine 1.3 %, extrapolated 0.2141). Not yet the target (order ~1, GCI < 0.5 %).
