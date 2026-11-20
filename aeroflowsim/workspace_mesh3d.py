@@ -194,6 +194,53 @@ def mesh_3d(document, context, settings) -> Mesh:
     return exclude(with_zones(mesh, [zone_of_volume[v] for v in fluid], tet_counts), excluded)
 
 
+def outer_surfaces(document, context, settings):
+    """The boundary faces of the fluid as triangles, for a mixed mesh (mixed_mesh.join_tetrahedra): a list of
+    OuterSurface (one per CAD face; flat faces marked flat) and the exact fluid volume [m^3]. The surfaces are meshed
+    with the same size fields as a tetrahedral mesh (finer near the walls)."""
+    from aeroflowsim.mixed_mesh import OuterSurface
+    with gmsh_session() as gmsh:
+        kernel = Kernel3D(gmsh)
+        run_operations(kernel, document, context)
+        built = kernel.extract(triangulate=False)
+        check_3d(built)
+        if callable(settings):
+            settings = settings(built)
+        settings.check()
+        fluid = kernel.bodies_with_role(FLUID)
+        _drop_solids(kernel, fluid)
+        boundary_ids = set(built.boundary_faces())
+        surfaces = {}
+        for tag in kernel.face_tags():
+            face_id = kernel.face_meta[tag].id if tag in kernel.face_meta else None
+            if face_id in boundary_ids:
+                surfaces[tag] = (face_id, built.names[face_id])
+        walls = [t for t, (_, b) in surfaces.items() if b.type == "wall"]
+        _size_fields(gmsh, kernel, built, settings, walls)
+        _options(gmsh, settings, min([settings.surface_size] + [r.size for r in built.regions]))
+        try:
+            gmsh.model.mesh.generate(2)
+        except Exception as error:
+            raise ValueError(f"Gmsh could not mesh the surfaces: {error}. Try other cell sizes.") from None
+        tags, coords, _ = gmsh.model.mesh.getNodes()
+        tags = np.asarray(tags, dtype=np.int64)
+        xyz = np.asarray(coords, dtype=float).reshape(-1, 3)
+        row = np.full(int(tags.max()) + 1, -1, dtype=np.int64)
+        row[tags] = np.arange(len(tags))
+        out = []
+        for t, (_, b) in surfaces.items():
+            tri = row[_surface_triangles(gmsh, t)]
+            used = np.unique(tri)
+            local = np.full(len(xyz), -1, dtype=np.int64)
+            local[used] = np.arange(len(used))
+            normals = triangle_normals(xyz, tri)
+            flat = bool(np.linalg.norm(np.cross(normals, normals[0]), axis=1).max(initial=0.0) <= PLANAR_TOLERANCE)
+            out.append(OuterSurface(b.name, b.type, xyz[used], local[tri], flat=flat,
+                                    normal=normals[0] if flat else None))
+        volume = float(built.fluid_volume())
+    return out, volume, settings
+
+
 def exclude(mesh, excluded) -> Mesh:
     """The mesh without its excluded ("solid / excluded") zones (mesh.remove_zones, one wall patch per zone)."""
     from aeroflowsim.mesh import remove_zones

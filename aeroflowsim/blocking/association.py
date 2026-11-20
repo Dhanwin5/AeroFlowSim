@@ -136,8 +136,11 @@ def report(blocking) -> list:
             free.append((key, assoc["patch"]))
     if unnamed:
         messages.append(("warning", f"{len(unnamed)} outer block face(s) are tied to no surface and have no boundary "
-                                    "name: they stay flat between their corners and become the boundary 'unnamed' "
-                                    "(a wall). Tie them to a surface or give them a name. First one: "
+                                    "name. If the blocks end inside the fluid, these faces are the INTERFACE: the "
+                                    "rest of the fluid is filled with tetrahedra joined to them through pyramids (a "
+                                    "mixed mesh). Otherwise they stay flat between their corners and become the "
+                                    "boundary 'unnamed' (a wall): tie them to a surface or give them a name. First "
+                                    "one: "
                                     + ", ".join(sorted(set(unnamed[0]))) + "."))
     if free:
         names = sorted({name for _, name in free})

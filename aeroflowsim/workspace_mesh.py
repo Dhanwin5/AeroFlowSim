@@ -75,7 +75,9 @@ def mesh_for(case, params, document=None, folder=None):
         if document.dimension != 3:
             raise ValueError(f"The template '{case.title}' makes 3D meshes; its geometry must be a 3D geometry.")
         if document.blocking:                       # a structured blocking replaces the tetrahedra + prism layers
-            return blocked_mesh(document, ReplayContext(case, params, folder))
+            context = ReplayContext(case, params, folder)
+            mesh = blocked_mesh(document, context)
+            return with_tetrahedra(mesh, document, context, lambda built: case.workspace_settings_3d(params, built))
         return mesh_3d(document, ReplayContext(case, params, folder),
                        lambda built: case.workspace_settings_3d(params, built))
     if document is not None and document.dimension == 3:
@@ -151,6 +153,26 @@ def blocked_mesh(document, context=None, progress=None, grids=None):
     if messages:
         mesh.info["blocking_messages"] = [text for level, text in messages]
     return mesh
+
+
+def with_tetrahedra(mesh, document, context, settings):
+    """A blocked mesh whose blocks end inside the fluid (outer block sides tied to no surface, boundary 'unnamed')
+    joined to tetrahedra that fill the rest of the fluid (aeroflowsim/mixed_mesh.py); the blocked mesh unchanged when
+    the blocks fill the whole fluid. settings: the template's MeshSettings3D (sizes of the tetrahedra)."""
+    from aeroflowsim.blocking.mesher import UNNAMED
+    if not any(p.name == UNNAMED for p in mesh.patches):
+        return mesh
+    from aeroflowsim.mixed_mesh import join_tetrahedra
+    from aeroflowsim.workspace_mesh3d import outer_surfaces
+    surfaces, volume, sizes = outer_surfaces(document, context, settings)
+    if float(mesh.cell_volumes.sum()) >= (1.0 - FILLED) * volume:
+        return mesh                                     # the blocks fill the fluid: 'unnamed' is a real boundary
+    return join_tetrahedra(mesh, surfaces, interface=UNNAMED, max_size=sizes.max_size,
+                           growth=sizes.growth,
+                           info={"fluid_volume_exact": volume})
+
+
+FILLED = 1e-3           # the blocks fill the fluid when their volume is within this fraction of the fluid volume
 
 
 def export_structured_cgns(document, context, path):
