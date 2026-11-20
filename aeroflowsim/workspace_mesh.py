@@ -91,6 +91,44 @@ def mesh_for(case, params, document=None, folder=None):
                           lambda built: case.workspace_settings(params, built))
 
 
+# Pieces of the last blocked mesh made in this process (the warm helper process of the GUI keeps it between jobs):
+# a re-mesh after a blocking edit recomputes only the pieces the edit touched and gives the identical mesh.
+_BLOCK_CACHE = None
+
+
+def geometry_key(document, context=None) -> str:
+    """Text that changes whenever the CAD geometry of a document can change: its operations (without the blocking),
+    the template and its inputs, and the contents of every file the operations name (imported STEP / IGES ...)."""
+    import hashlib
+    import json
+    context = context or ReplayContext()
+    data = document.to_dict()
+    data.pop("blocking", None)
+    h = hashlib.sha256(json.dumps(data, sort_keys=True, default=str).encode())
+    case = getattr(context, "case", None)
+    h.update(json.dumps([getattr(case, "name", None), context.params], sort_keys=True, default=str).encode())
+
+    def files(value):
+        if isinstance(value, dict):
+            for item in value.values():
+                yield from files(item)
+        elif isinstance(value, (list, tuple)):
+            for item in value:
+                yield from files(item)
+        elif isinstance(value, str) and 0 < len(value) < 400 and "." in value:
+            try:
+                path = context.path(value)
+                if path.is_file():
+                    yield path
+            except (OSError, ValueError):
+                return
+
+    for path in files(data):
+        h.update(str(path).encode())
+        h.update(hashlib.sha256(path.read_bytes()).digest())
+    return h.hexdigest()
+
+
 def blocked_mesh(document, context=None, progress=None, grids=None):
     """The structured multi-block mesh of a 3D document that has a blocking (aeroflowsim/blocking/): the blocking
     history is replayed with the document's CAD faces open, so block sides tied to them (also by "Tie faces
@@ -102,7 +140,12 @@ def blocked_mesh(document, context=None, progress=None, grids=None):
         blocking, messages, failed = document.blocking.replay(cad)
         if failed:
             raise ValueError(" ".join(text for level, text in messages if level == "error"))
-        mesh = mesh_blocking(blocking, cad, progress=progress, grids=grids)
+        global _BLOCK_CACHE
+        if _BLOCK_CACHE is None:
+            from aeroflowsim.blocking.mesher import MeshCache
+            _BLOCK_CACHE = MeshCache()
+        mesh = mesh_blocking(blocking, cad, progress=progress, grids=grids, cache=_BLOCK_CACHE,
+                             geometry_key=geometry_key(document, context))
         if grids is not None:
             grids["__blocking__"] = blocking
     if messages:

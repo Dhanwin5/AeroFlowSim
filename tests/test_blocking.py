@@ -475,3 +475,37 @@ def test_determinant_and_warpage_on_known_cells():
     quad = Mesh.from_cells(np.array([[0, 0], [2, 0], [1.5, 1], [0.5, 1.0]]), QUAD, [[0, 1, 2, 3]],
                            {"all": ("wall", [[0, 1], [1, 2], [2, 3], [3, 0]])})
     assert abs(mesh_quality.determinant(quad)[0] - 0.5) < 1e-13
+
+
+# ---- re-meshing only the changed blocks (mesher.MeshCache) ------------------------------------------
+
+def _same_mesh(a, b):
+    return (np.array_equal(a.nodes, b.nodes) and np.array_equal(a.cell_types, b.cell_types)
+            and np.array_equal(a.cell_nodes, b.cell_nodes) and np.array_equal(a.owner, b.owner)
+            and [p.name for p in a.patches] == [p.name for p in b.patches]
+            and all(np.array_equal(p.faces, q.faces) for p, q in zip(a.patches, b.patches)))
+
+
+def test_remesh_reuses_unchanged_pieces_and_gives_the_identical_mesh():
+    """After an edit the cached re-mesh is bit for bit the mesh made from scratch; only the touched pieces are
+    recomputed (a re-mesh without an edit recomputes nothing)."""
+    from aeroflowsim.blocking.mesher import MeshCache
+    b, g = sphere_ogrid(radius=0.05, far_radius=0.25, domain="quarter", n_around=4, n_radial=8,
+                        law={"kind": "geometric", "h1": 5e-4})
+    cache = MeshCache()
+    first = mesh_blocking(b, g, cache=cache, geometry_key="sphere")
+    assert first.info["pieces_reused"] == 0 and _same_mesh(first, mesh_blocking(b, g))
+    again = mesh_blocking(b, g, cache=cache, geometry_key="sphere")
+    assert again.info["pieces_computed"] == 0 and _same_mesh(again, first)
+    total = again.info["pieces_reused"]
+    # move one far-field vertex: the pieces that touch it change, the rest is reused
+    v = max(b.vertices, key=lambda k: np.linalg.norm(b.vertices[k]))
+    b.move_vertex(v, np.asarray(b.vertices[v]) * 1.05)
+    edited = mesh_blocking(b, g, cache=cache, geometry_key="sphere")
+    assert _same_mesh(edited, mesh_blocking(b, g)) and not np.array_equal(edited.nodes, first.nodes)
+    assert 0 < edited.info["pieces_computed"] < total / 2
+    # a different geometry key (the CAD changed) recomputes everything projected
+    other = mesh_blocking(b, g, cache=cache, geometry_key="sphere, edited")
+    assert other.info["pieces_computed"] > total / 2 and _same_mesh(other, edited)
+    # with a geometry but no key nothing is reused (never a stale projection)
+    assert "pieces_reused" not in mesh_blocking(b, g, cache=cache).info

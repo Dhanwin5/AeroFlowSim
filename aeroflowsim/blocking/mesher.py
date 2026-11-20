@@ -44,6 +44,9 @@ its normal with an exact first layer, bending to the far-field point): the 2D O-
 which makes their meshes identical to the ones structured_mesh.py made before blocks existed.
 """
 
+import hashlib
+import json
+
 import numpy as np
 
 from aeroflowsim.blocking import association, spacing
@@ -195,13 +198,72 @@ class _Nodes:
         return ids
 
 
-def mesh_blocking(blocking, geometry=None, smooth=0, info=None, progress=None, grids=None) -> Mesh:
+class MeshCache:
+    """Points of the vertices, edges, faces and blocks of the last mesh, each stored under a FINGERPRINT of everything
+    it depends on (its corner / boundary node coordinates, cell counts, spacing law, ties, smoothing and the geometry
+    key). A re-mesh after an edit takes the points of every unchanged piece from here instead of projecting and
+    interpolating them again, and visits the pieces in the same order, so the mesh is IDENTICAL (node numbers and
+    coordinates, bit for bit) to a mesh made from scratch; only the pieces the edit touched are recomputed.
+    Only the pieces of the latest mesh are kept (memory: about one mesh's nodes)."""
+
+    def __init__(self):
+        self.store = {}
+        self.reused = self.computed = 0
+        self._next = {}
+
+    def begin(self):
+        self.reused = self.computed = 0
+        self._next = {}
+
+    def get(self, key, make):
+        """The points of the piece with fingerprint `key`; make() computes them when they are not stored."""
+        points = self.store.get(key)
+        if points is None:
+            points = np.array(make(), dtype=float, copy=True)
+            self.computed += 1
+        else:
+            self.reused += 1
+        self._next[key] = points
+        return points
+
+    def end(self):
+        self.store, self._next = self._next, {}
+
+
+def _fingerprint(*parts) -> bytes:
+    """Hash of numbers, arrays and plain data (arrays by their exact bytes)."""
+    h = hashlib.blake2b(digest_size=20)
+    for part in parts:
+        if isinstance(part, np.ndarray):
+            h.update(str(part.shape).encode())
+            h.update(np.ascontiguousarray(part, dtype=float).tobytes())
+        else:
+            h.update(json.dumps(part, sort_keys=True, default=str).encode())
+        h.update(b"|")
+    return h.digest()
+
+
+class _NoCache:
+    """mesh_blocking without a cache: every piece is computed."""
+
+    reused = computed = 0
+
+    @staticmethod
+    def get(key, make):
+        return make()
+
+
+def mesh_blocking(blocking, geometry=None, smooth=0, info=None, progress=None, grids=None, cache=None,
+                  geometry_key=None) -> Mesh:
     """The mesh of a blocking (see the module docstring).
 
     geometry: a shapes.Geometry or the CAD geometry of the workspace (kernel3d.CadGeometry); None = no projection.
     smooth:   number of elliptic smoothing sweeps inside each block (0 = plain transfinite interpolation).
     progress: optional function(fraction 0 ... 1, text). ValueError in plain words when the blocking has an error.
     grids:    optional dict, filled with {block id: node numbers (ni, nj[, nk])} (structured CGNS export).
+    cache:    optional MeshCache of the previous mesh: only the pieces an edit changed are recomputed (same result).
+    geometry_key: text that changes whenever the geometry changes (needed for the cache when geometry is given;
+              without it nothing projected is reused).
     """
     b = blocking
     errors = [text for level, text in b.check() if level == "error"]
@@ -217,10 +279,13 @@ def mesh_blocking(blocking, geometry=None, smooth=0, info=None, progress=None, g
     tell = progress or (lambda fraction, text: None)
     edge_targets, vertex_targets = association.targets(b) if geometry is not None else ({}, {})
     nodes = _Nodes()
+    use = cache if cache is not None and (geometry is None or geometry_key is not None) else _NoCache()
+    if use is cache:
+        cache.begin()
+    gkey = [geometry_key if geometry is not None else None, b.helpers]
 
     # ---- 1. vertices ---------------------------------------------------------------------------
-    vertex_node = {}
-    for v in sorted(b.vertices):
+    def vertex_point(v):
         p = np.asarray(b.vertices[v], dtype=float)
         tied = b.vertex_assoc.get(v)
         if tied and "point" in tied:
@@ -233,7 +298,12 @@ def mesh_blocking(blocking, geometry=None, smooth=0, info=None, progress=None, g
                 p = association.project(geometry, [tied["curve"]], p)[0]
         elif geometry is not None and v in vertex_targets:
             p = association.project(geometry, vertex_targets[v], p)[0]
-        vertex_node[v] = int(nodes.new(p)[0])
+        return p
+
+    vertex_node = {}
+    for v in sorted(b.vertices):
+        key = _fingerprint("v", gkey, list(b.vertices[v]), b.vertex_assoc.get(v), vertex_targets.get(v))
+        vertex_node[v] = int(nodes.new(use.get(key, lambda: vertex_point(v)))[0])
 
     # ---- 2. edges ------------------------------------------------------------------------------
     counts = {}
@@ -251,13 +321,7 @@ def mesh_blocking(blocking, geometry=None, smooth=0, info=None, progress=None, g
         t = spacing.fractions(record["law"], n, length)
         return t if record["start"] == key[0] else (1.0 - t[::-1])
 
-    edge_nodes = {}
-    for key in b.edges():
-        a, c = key
-        n = count(a, c)
-        pa, pc = nodes.xyz[vertex_node[a]].copy(), nodes.xyz[vertex_node[c]].copy()
-        tied = b.edge_assoc.get(key) if geometry is not None else None
-        surfaces = [tied["curve"]] if tied else edge_targets.get(key, [])
+    def edge_points(key, n, pa, pc, tied, surfaces):
         curve = geometry.curve(surfaces[0]) if geometry is not None and len(surfaces) == 1 else None
         if curve is not None and (tied or dim == 2):          # a curve with parameters: nodes at exact fractions
             span = (tied or {}).get("span") or [curve.locate(pa), curve.locate(pc)]
@@ -274,9 +338,19 @@ def mesh_blocking(blocking, geometry=None, smooth=0, info=None, progress=None, g
         else:
             t = law_fractions(key, n, float(np.linalg.norm(pc - pa)))
             points = pa + t[:, None] * (pc - pa)
+        return points[1:-1]
+
+    edge_nodes = {}
+    for key in b.edges():
+        a, c = key
+        n = count(a, c)
+        pa, pc = nodes.xyz[vertex_node[a]].copy(), nodes.xyz[vertex_node[c]].copy()
+        tied = b.edge_assoc.get(key) if geometry is not None else None
+        surfaces = [tied["curve"]] if tied else edge_targets.get(key, [])
+        fp = _fingerprint("e", gkey, dim, list(key), n, pa, pc, tied, surfaces, b.laws.get(key))
         ids = np.empty(n + 1, dtype=np.int64)
         ids[0], ids[-1] = vertex_node[a], vertex_node[c]
-        ids[1:-1] = nodes.new(points[1:-1])
+        ids[1:-1] = nodes.new(use.get(fp, lambda: edge_points(key, n, pa, pc, tied, surfaces)))
         edge_nodes[key] = ids
 
     def edge_ids(p, q, n):
@@ -319,12 +393,17 @@ def mesh_blocking(blocking, geometry=None, smooth=0, info=None, progress=None, g
                                 np.array_equal(g[:, 0], grid[:, 0]) and np.array_equal(g[0, :], grid[0, :]):
                             return g
             raise ValueError("two blocks do not fit together on a shared face (different cell counts)")
-        x = tfi_2d(nodes.xyz[grid[:, 0]], nodes.xyz[grid[:, -1]], nodes.xyz[grid[0, :]], nodes.xyz[grid[-1, :]])
-        inside = x[1:-1, 1:-1].reshape(-1, 3)
+        rim = [nodes.xyz[grid[:, 0]], nodes.xyz[grid[:, -1]], nodes.xyz[grid[0, :]], nodes.xyz[grid[-1, :]]]
         surface = (b.side_assoc.get(key) or {}).get("surface")
-        if geometry is not None and surface is not None and len(inside):
-            inside = association.project(geometry, [surface], inside)
-        grid[1:-1, 1:-1] = nodes.new(inside).reshape(nu - 1, nv - 1)
+
+        def face_points():
+            inside = tfi_2d(*rim)[1:-1, 1:-1].reshape(-1, 3)
+            if geometry is not None and surface is not None and len(inside):
+                inside = association.project(geometry, [surface], inside)
+            return inside
+
+        fp = _fingerprint("f", gkey, surface if geometry is not None else None, *rim)
+        grid[1:-1, 1:-1] = nodes.new(use.get(fp, face_points)).reshape(nu - 1, nv - 1)
         face_nodes[key] = grid
         return grid
 
@@ -350,11 +429,19 @@ def mesh_blocking(blocking, geometry=None, smooth=0, info=None, progress=None, g
         if dim == 2 and fill.get("kind") == "wall_normal":
             _fill_wall_normal(b, block, grid, nodes, fill, geometry, edge_targets, n)
         else:
-            x = nodes.xyz[np.maximum(grid, 0)]
-            x = tfi_2d(x[:, 0], x[:, -1], x[0, :], x[-1, :]) if dim == 2 else tfi_3d(x)
-            if smooth:
-                x = winslow(x, smooth)
-            grid[inner] = nodes.new(x[inner]).reshape(grid[inner].shape)
+            x0 = nodes.xyz[np.maximum(grid, 0)]
+
+            def block_points(x=x0):
+                x = tfi_2d(x[:, 0], x[:, -1], x[0, :], x[-1, :]) if dim == 2 else tfi_3d(x)
+                if smooth:
+                    x = winslow(x, smooth)
+                return x[inner].reshape(-1, 3)
+
+            # the fingerprint: the block's boundary nodes (TFI and smoothing read nothing else)
+            rim = x0.copy()
+            rim[inner] = 0.0
+            fp = _fingerprint("b", dim, int(smooth), rim)
+            grid[inner] = nodes.new(use.get(fp, block_points)).reshape(grid[inner].shape)
         block_ids[block] = grid
         if grids is not None:
             grids[block] = grid.copy()
@@ -389,6 +476,9 @@ def mesh_blocking(blocking, geometry=None, smooth=0, info=None, progress=None, g
         zones = {name: np.flatnonzero(zone == name) for name in sorted(set(cell_zone))}
     facts = {"generator": "blocking", "blocks": len(b.blocks), "smoothing_sweeps": int(smooth),
              "axisymmetric": b.axisymmetric, **(info or {})}
+    if use is cache:
+        cache.end()
+        facts["pieces_reused"], facts["pieces_computed"] = cache.reused, cache.computed
     tell(1.0, "Building the mesh")
     return Mesh.from_cells(xyz, kinds, cells, boundary, dim=dim, axisymmetric=b.axisymmetric, info=facts,
                            cell_zones=zones)

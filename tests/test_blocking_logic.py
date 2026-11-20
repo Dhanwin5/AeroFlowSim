@@ -297,3 +297,26 @@ def test_tie_rows_and_a_manual_tie_overrides_the_automatic_one(sphere):
     assert not BL.View(untied).blocking.side_assoc.get(far[0], {}).get("surface")
     with pytest.raises(ValueError):
         BL.with_tie(new, far[0], "nothing", built)
+
+
+def test_remesh_after_an_edit_is_identical_and_partial(nozzle):
+    """The Mesh step re-meshes a blocking edit by recomputing only what it touched (warm helper process), and the
+    mesh is bit for bit the one made from scratch; a changed geometry (a template input) is never reused."""
+    import aeroflowsim.workspace_mesh as WM
+    case, params, ctx, doc, built = nozzle
+    new = BL.with_template(doc, BL.suggest(built, "coarse"))
+    WM._BLOCK_CACHE = None
+    first = WM.blocked_mesh(new, ctx)
+    b = BL.View(new).blocking
+    edge = max(sorted(b.edges()), key=lambda e: b.count(*e))         # an edge along the nozzle axis
+    edited = BL.with_law(new, edge, {"kind": "geometric", "h1": 1e-5})
+    partial = WM.blocked_mesh(edited, ctx)
+    assert 0 < partial.info["pieces_computed"] < first.info["pieces_computed"]
+    WM._BLOCK_CACHE = None
+    scratch = WM.blocked_mesh(edited, ctx)
+    assert np.array_equal(partial.nodes, scratch.nodes) and np.array_equal(partial.cell_nodes, scratch.cell_nodes)
+    assert not np.array_equal(partial.nodes, first.nodes)
+    # a template input that changes the CAD changes the geometry key: everything projected is recomputed
+    other = ReplayContext(case, {**params, "d_exit": params["d_exit"] * 1.01})
+    assert WM.geometry_key(edited, other) != WM.geometry_key(edited, ctx)
+    assert WM.geometry_key(edited, ctx) == WM.geometry_key(new, ctx)       # the blocking is not geometry
