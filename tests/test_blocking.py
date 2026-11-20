@@ -509,3 +509,28 @@ def test_remesh_reuses_unchanged_pieces_and_gives_the_identical_mesh():
     assert other.info["pieces_computed"] > total / 2 and _same_mesh(other, edited)
     # with a geometry but no key nothing is reused (never a stale projection)
     assert "pieces_reused" not in mesh_blocking(b, g, cache=cache).info
+
+
+def test_no_law_ever_gives_a_negative_cell():
+    """Random laws, cell numbers and lengths: the nodes always increase strictly, or the law is refused in plain words
+    (a two-sided geometric law with end cells 2.0 and 0.3 on 10 m once gave a cell of -0.5 m)."""
+    rng = np.random.default_rng(7)
+    refused = 0
+    for _ in range(3000):
+        n, length = int(rng.integers(2, 60)), float(rng.uniform(0.1, 10.0))
+        a, c = (float(x) for x in length * 10.0 ** rng.uniform(-4, 0, 2))
+        kind = rng.choice(["geometric1", "geometric2", "bigeometric", "tanh1", "tanh2"])
+        law = {"geometric1": {"kind": "geometric", "h1": a}, "geometric2": {"kind": "geometric", "h1": a, "h2": c},
+               "bigeometric": {"kind": "bigeometric", "h1": a, "r1": 1.2, "h2": c, "r2": 1.1},
+               "tanh1": {"kind": "tanh", "h1": a}, "tanh2": {"kind": "tanh", "h1": a, "h2": c}}[kind]
+        try:
+            t = spacing.fractions(law, n, length)
+        except ValueError as error:
+            assert "cell" in str(error)
+            refused += 1
+            continue
+        assert np.all(np.diff(t) > 0.0), (law, n, length)
+        assert t[0] == 0.0 and t[-1] == 1.0
+    assert 0 < refused < 3000
+    with pytest.raises(ValueError, match="too different"):
+        spacing.fractions({"kind": "geometric", "h1": 2.0, "h2": 0.3}, 20, 10.0)

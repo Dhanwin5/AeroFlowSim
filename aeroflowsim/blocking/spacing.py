@@ -91,8 +91,32 @@ def _too_thick(h, n, length, what="first"):
                       f"{n * h:g} m, the edge is only {length:g} m long. Lower the height or use fewer cells.")
 
 
+SMALLEST_CELL = 1e-10      # the smallest cell a law may give, as a share of the edge (below it: round-off) [-]
+
+
 def fractions(law, n, length) -> np.ndarray:
-    """Node positions (n + 1,) as fractions of the edge length, from the law's start end (see the module docstring)."""
+    """Node positions (n + 1,) as fractions of the edge length, from the law's start end (see the module docstring).
+
+    Every result has strictly increasing nodes with no cell below SMALLEST_CELL of the edge; a law that cannot give
+    that (cells that would shrink to round-off or below zero) is refused in plain words, never handed to the mesher."""
+    try:
+        t = _fractions(law, n, length)
+    except (ValueError, RuntimeError) as error:
+        if "cell" in str(error) or "law" in str(error) or "edge" in str(error):
+            raise                                    # already in plain words
+        # the root finder found no solution: the end cells and the cell number cannot fill this edge
+        raise ValueError(f"This spacing law cannot fill the edge ({length:g} m) with {int(n)} cells and these end "
+                         f"cells: they are too small to add up to the edge, or too large to fit in it. Change the "
+                         f"number of cells or the end cells.") from None
+    cells = np.diff(t)
+    if len(cells) and not cells.min() > SMALLEST_CELL:
+        raise ValueError(f"This spacing law makes some of the {len(cells)} cells vanishingly small (smaller than "
+                         f"{SMALLEST_CELL:g} of the edge): the end cell asked is too large for this many cells. Use "
+                         f"fewer cells or a smaller end cell.")
+    return t
+
+
+def _fractions(law, n, length) -> np.ndarray:
     n = int(n)
     if n < 1:
         raise ValueError("an edge needs at least one cell")
@@ -142,8 +166,19 @@ def fractions(law, n, length) -> np.ndarray:
 
 
 def _exact_ends(t, first, last):
-    """Set the first (and last) cell to exactly the asked fraction (it is already right to round-off)."""
+    """Set the first (and last) cell to exactly the asked fraction (it is already right to round-off).
+
+    When the law could NOT meet an end (two-sided laws whose end cells are too different for the cell number: the
+    cells grow from both ends, so the larger end cell can be out of reach), setting it anyway would make the next
+    cell negative and fold the mesh; that is refused in plain words instead."""
     if len(t) > 2:
+        for asked, got, which in ((first, t[1], "first"), (last, None if last is None else 1.0 - t[-2], "last")):
+            if asked is not None and abs(got - asked) > 1e-6 * asked:
+                raise ValueError(
+                    f"This spacing law cannot make the {which} cell the size asked with {len(t) - 1} cells: the two end "
+                    f"cells are too different (the cells grow from both ends towards the middle, so the larger end "
+                    f"cell is out of reach). Give only the smaller end cell (one-sided law from that end), or use "
+                    f"fewer cells.")
         t[1] = first
         if last is not None:
             t[-2] = 1.0 - last
