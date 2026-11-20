@@ -599,6 +599,20 @@ class Geometry3DPage(QWidget):
         self.block_remake.clicked.connect(self.remake_blocking)
         self.block_remake.hide()
         v.addWidget(self.block_remake)
+        v.addWidget(QLabel("<b>Suggested spacing</b> (smart rules; nothing changes until you apply one)",
+                           wordWrap=True))
+        self.block_spacing = QListWidget()
+        self.block_spacing.setWordWrap(True)
+        self.block_spacing.setMinimumHeight(80)
+        self.block_spacing.currentRowChanged.connect(
+            lambda row: self.block_spacing_apply.setEnabled(0 <= row < len(self._spacing)))
+        v.addWidget(self.block_spacing)
+        self.block_spacing_apply = QPushButton("Apply the selected suggestion")
+        self.block_spacing_apply.setToolTip("Sets the suggested cells and spacing on the edges (one undo step)")
+        self.block_spacing_apply.setEnabled(False)
+        self.block_spacing_apply.clicked.connect(self.apply_spacing)
+        v.addWidget(self.block_spacing_apply)
+        self._spacing = []
         v.addWidget(QLabel("<b>Edge</b> (click a block edge in the view; green = on a surface, grey = inside, "
                            "purple = an outer edge on no surface)", wordWrap=True))
         self.block_edge_rows = ValueTable(["Property", "Value"])
@@ -718,14 +732,43 @@ class Geometry3DPage(QWidget):
         else:
             self.block_summary.set_rows(bv.summary_rows())
             rows = bv.check_rows()
-            stale = blocks.stale_template(document, self.built)
+            stale = blocks.stale_template(document, self.built, self._mach())
             if stale:
                 rows = [("warning", stale)] + rows
             self.block_remake.setVisible(bool(stale))
             self.block_checks.setText("<br>".join(("&#9888; " if level != "info" else "") + text
                                                   for level, text in rows) or "Checks: no problems.")
+        self._show_spacing()
         self._draw_blocks()
         self._show_block_edge()
+
+    def _show_spacing(self):
+        """Fill the Suggested spacing list for the current blocking."""
+        try:
+            params = self.project.params_for(("geometry", "mesh", "setup"))
+        except (ValueError, AttributeError):
+            params = {}
+        case = getattr(self.project, "case", None)
+        try:
+            self._spacing = blocks.spacing_suggestions(self.block_view, self.built, case, params)
+        except ValueError as error:                 # never let a rule break the page
+            self._spacing = []
+            self.window.log(f"Spacing suggestions: {error}", "warning")
+        self.block_spacing.clear()
+        for s in self._spacing:
+            item = QListWidgetItem(f"{s.title}\n{s.reason}")
+            item.setToolTip(s.reason)
+            self.block_spacing.addItem(item)
+        if not self._spacing:
+            self.block_spacing.addItem("No suggestions: the cell sizes change smoothly along every grid line."
+                                       if self.block_view is not None else "Make blocks first.")
+        self.block_spacing_apply.setEnabled(False)
+
+    def apply_spacing(self):
+        row = self.block_spacing.currentRow()
+        if 0 <= row < len(self._spacing):
+            chosen = self._spacing[row]
+            self._block_commit(lambda: blocks.with_spacing(self.document, chosen), chosen.title)
 
     def _draw_blocks(self):
         bv = getattr(self, "block_view", None)
@@ -752,11 +795,19 @@ class Geometry3DPage(QWidget):
         self.commit(document, text)
         return True
 
+    def _mach(self):
+        """The free-stream Mach number of the project (None if the template has none or it is being typed)."""
+        try:
+            value = self.project.params_for(("setup",)).get("mach")
+        except (ValueError, AttributeError):
+            return None
+        return float(value) if value is not None else None
+
     def make_blocking(self):
         if self.built is None or self.document is None:
             return
         try:
-            suggestion = blocks.suggest(self.built, self.block_level.currentText())
+            suggestion = blocks.suggest(self.built, self.block_level.currentText(), self._mach())
         except ValueError as error:
             QMessageBox.information(self, "Blocking", str(error))
             return
@@ -818,7 +869,7 @@ class Geometry3DPage(QWidget):
 
     def remake_blocking(self):
         if self.document is not None and self.document.blocking and self.built is not None:
-            self._block_commit(lambda: blocks.remade(self.document, self.built), "Remake blocks")
+            self._block_commit(lambda: blocks.remade(self.document, self.built, self._mach()), "Remake blocks")
 
     def remove_blocking(self):
         if self.document is not None and self.document.blocking:

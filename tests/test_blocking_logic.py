@@ -320,3 +320,88 @@ def test_remesh_after_an_edit_is_identical_and_partial(nozzle):
     other = ReplayContext(case, {**params, "d_exit": params["d_exit"] * 1.01})
     assert WM.geometry_key(edited, other) != WM.geometry_key(edited, ctx)
     assert WM.geometry_key(edited, ctx) == WM.geometry_key(new, ctx)       # the blocking is not geometry
+
+
+@pytest.mark.parametrize("level", ["coarse", "medium", "fine"])
+def test_templates_pass_their_own_spacing_rule(sphere, nozzle, level):
+    """The suggested templates have no cell-size jump above 1.3 along any grid line (the butterfly once had 7 at
+    the end of the inlet and 2 at the core corners)."""
+    from aeroflowsim.blocking import smart_spacing
+    for case, params, ctx, doc, built in (sphere, nozzle):
+        b = BL.View(BL.with_template(doc, BL.suggest(built, level))).blocking
+        assert smart_spacing.smooth_transitions(b) == [], (case.name, level)
+
+
+def test_shell_is_placed_outside_the_estimated_bow_shock(sphere):
+    """Billig: Delta / R = 0.143 exp(3.24 / M^2). At Mach 3 (Delta = 0.205 R) the 1.5 R shell already holds the shock
+    with margin; at Mach 1.5 (Delta = 0.603 R) the shell moves out to R + 1.4 Delta; subsonic flow keeps 1.5 R; a
+    Mach number whose shock does not fit in the enclosure is refused in plain words. A blocking made for another Mach
+    number is reported as stale, and Remake fixes it."""
+    import math
+    case, params, ctx, doc, built = sphere
+    R = BL.suggest(built, "coarse").settings["radius"]
+    assert BL.shock_standoff(3.0, R) == pytest.approx(0.143 * math.exp(0.36) * R)
+    assert BL.shock_standoff(0.8, R) is None
+    assert BL.suggest(built, "coarse", 3.0).shell_radius == pytest.approx(1.5 * R)
+    s15 = BL.suggest(built, "coarse", 1.5)
+    assert s15.shell_radius == pytest.approx(R + 1.4 * 0.143 * math.exp(3.24 / 2.25) * R)
+    assert any("Mach 1.5" in r and "Billig" in r for r in s15.reasons)
+    assert BL.suggest(built, "coarse", 0.5).shell_radius == pytest.approx(1.5 * R)
+    box = np.array(BL.suggest(built, "coarse").settings["box"])
+    centre = np.array(BL.suggest(built, "coarse").settings["centre"])
+    room = min(centre[0] - box[0][0], *(box[1] - centre))         # distance to the nearest enclosure side
+    assert BL.suggest(built, "coarse", 1.5).shell_radius < 0.8 * room
+    # the validation's tight enclosure (1 D upstream of the nose = 3 R from the centre): at Mach 1.1 the shock stands
+    # 2.0 R off and the shell (3.8 R) does not fit with margin (0.8 x 3 R): refused in plain words; Mach 1.5 and 3 fit
+    tight = replay(doc, ReplayContext(case, {**params, "upstream": 1.0, "downstream": 1.5, "lateral": 1.5}),
+                   triangulate=False)
+    with pytest.raises(ValueError, match="enclosure"):
+        BL.suggest(tight, "coarse", 1.1)
+    assert BL.suggest(tight, "coarse", 1.5).shell_radius < 2.4 * R
+    assert BL.suggest(tight, "coarse", 3.0).shell_radius == pytest.approx(1.5 * R)
+    made = BL.with_template(doc, BL.suggest(built, "coarse", 3.0))
+    assert BL.stale_template(made, built, 3.0) == ""
+    assert "Mach 1.5" in BL.stale_template(made, built, 1.5)
+    assert BL.stale_template(BL.remade(made, built, 1.5), built, 1.5) == ""
+
+
+def test_spacing_suggestions_and_apply(sphere):
+    """No suggestion on the template; a cell-size jump made by hand is found and applying the suggestion removes it
+    (one operation group, the counts and laws of the suggestion); a viscous run adds the y+ = 1 first cell."""
+    from aeroflowsim import smart_rules
+    from aeroflowsim.blocking import smart_spacing
+    case, params, ctx, doc, _ = sphere
+    built = replay(doc, ctx)                                          # with the wall triangles
+    made = BL.with_template(doc, BL.suggest(built, "coarse"))
+    assert BL.spacing_suggestions(BL.View(made), built, case, params) == []
+    b = BL.View(made).blocking
+    # an edge from the shell (1.5 R) out to the far field with only 3 cells: much coarser than the shell cells it
+    # continues
+    s = BL.suggest(built, "coarse")
+    r = {v: np.linalg.norm(np.asarray(p) - s.settings["centre"]) for v, p in b.vertices.items()}
+    edge = next(e for e in sorted(b.edges()) if min(abs(r[e[0]] - s.shell_radius), abs(r[e[1]] - s.shell_radius))
+                < 1e-6 * s.shell_radius and max(r[e[0]], r[e[1]]) > 1.2 * s.shell_radius)
+    # (a) equal cells on it: 20 times the shell cells at the shell -> a size jump, fixed by its suggestion
+    jumped = BL.with_law(made, edge, None)
+    out = BL.spacing_suggestions(BL.View(jumped), built, case, params)
+    assert out and out[0].rule == "smooth_transitions"
+    fixed = BL.with_spacing(jumped, out[0])
+    assert len(fixed.blocking.operations) == len(jumped.blocking.operations) + len(out[0].edits)
+    assert smart_spacing.smooth_transitions(BL.View(fixed).blocking) == []
+    # (b) its clustered law kept but only 3 cells: no jump at the shell, but the cells grow ~20x each -> more cells
+    steep = BL.with_count(made, edge, 3)
+    out = BL.spacing_suggestions(BL.View(steep), built, case, params)
+    assert [s.rule for s in out] == ["steep_growth"]
+    fixed = BL.View(BL.with_spacing(steep, out[0])).blocking
+    assert max(smart_spacing.growth(smart_spacing.cell_sizes(fixed, *e)) for e in fixed.edges()) <= 1.4
+    viscous = {**params, "flow_model": "Laminar"}
+    rules = [s.rule for s in BL.spacing_suggestions(BL.View(made), built, case, viscous)]
+    assert rules[0] == "first_cell_y_plus"
+    (s,) = [s for s in BL.spacing_suggestions(BL.View(made), built, case, viscous) if s.rule == "first_cell_y_plus"]
+    h = smart_rules.first_layer_height(smart_rules.flow_scales(case, viscous))
+    assert all(e["law"]["h1"] == pytest.approx(h) for e in s.edits if e["kind"] == "law")
+    radius = BL.suggest(built, "coarse").settings["radius"]
+    walls = smart_spacing.wall_vertices(b, np.concatenate([built.faces[f].triangles.reshape(-1, 3, 3)
+                                                             for f in BL._wall_faces(built)]), 0.03 * radius)
+    assert walls and all(abs(np.linalg.norm(b.vertices[v]) - radius) < 1e-6 * radius for v in walls)
+    assert len(walls) == sum(abs(np.linalg.norm(p) - radius) < 1e-6 * radius for p in b.vertices.values())

@@ -200,3 +200,28 @@ def test_tie_a_block_face_by_hand_and_undo(qtbot, window, tmp_path):
     assert page.block_ties.item(0, 2).text() == "op1:surface" and page.block_ties.item(0, 3).text() == "wall"
     window.undo.undo()
     assert page.block_ties.item(0, 2).text() == "automatic"
+
+
+def test_spacing_suggestion_apply_and_undo(qtbot, window, tmp_path):
+    """The Suggested spacing list: empty for the template; a hand-made size jump appears with its reason; Apply
+    removes it in one undo step; Undo brings the jump back."""
+    from aeroflowsim.gui import blocking_logic as blocks
+    page = _page(window, tmp_path)
+    page.block_level.setCurrentText("coarse")
+    page.block_make_button.click()
+    assert page._spacing == [] and "No suggestions" in page.block_spacing.item(0).text()
+    assert not page.block_spacing_apply.isEnabled()
+    b = page.block_view.blocking
+    s = blocks.suggest(page.built, "coarse")
+    r = {v: np.linalg.norm(np.asarray(p) - s.settings["centre"]) for v, p in b.vertices.items()}
+    edge = next(e for e in sorted(b.edges()) if min(abs(r[e[0]] - s.shell_radius), abs(r[e[1]] - s.shell_radius))
+                < 1e-6 * s.shell_radius and max(r[e[0]], r[e[1]]) > 1.2 * s.shell_radius)
+    page._block_commit(lambda: blocks.with_law(page.document, edge, None), "uniform spacing")
+    assert page._spacing and page._spacing[0].rule == "smooth_transitions"
+    assert "times the size" in page.block_spacing.item(0).text()
+    page.block_spacing.setCurrentRow(0)
+    assert page.block_spacing_apply.isEnabled()
+    page.block_spacing_apply.click()
+    assert page._spacing == []
+    window.undo.undo()
+    assert page._spacing and page._spacing[0].rule == "smooth_transitions"

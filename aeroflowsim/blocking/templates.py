@@ -291,6 +291,7 @@ def sphere_ogrid(**settings) -> tuple:
 
 
 DUCT_DEFAULTS = {"stations": [], "radii": [], "domain": "quarter", "n_around": 8, "n_radial": 8, "n_axial": [],
+                 "axial_laws": [],
                  "core": 0.55, "wall": "wall", "inlet": "inlet", "outlet": "outlet", "symmetry_y": "symmetry_y",
                  "symmetry_z": "symmetry_z", "wall_patch": "wall", "inlet_patch": "inlet", "outlet_patch": "outlet"}
 
@@ -305,6 +306,8 @@ def duct_butterfly(blocking, op=None, **settings) -> dict:
     "quarter" (y >= 0, z >= 0: two symmetry planes; core + 2 ring blocks per segment) or "full" (core + 4).
     n_around: cells along a quarter of the circumference (split between two blocks, so it must be even);
     n_radial: cells from the core to the wall; core: the core half-width as a share of the radius.
+    axial_laws: optional, one entry per segment: None (equal cells) or {"law": spacing law, "from": "start" | "end"}
+    (the law starts at the upstream or the downstream station of the segment).
     The vertices on the wall are placed at their station radius; the ring outer faces are tied to `wall`, the
     end faces to `inlet` / `outlet`, the faces on y = 0 / z = 0 to the symmetry planes (quarter)."""
     unknown = sorted(set(settings) - set(DUCT_DEFAULTS))
@@ -359,6 +362,15 @@ def duct_butterfly(blocking, op=None, **settings) -> dict:
     blocking.set_count(first, ids[("w", 0, 0)], int(p["n_radial"]))
     for i, n in enumerate(n_axial):
         blocking.set_count(ids[("c", i, 0)], ids[("c", i + 1, 0)], n)
+    laws = list(p["axial_laws"] or [])
+    if laws and len(laws) != len(xs) - 1:
+        raise ValueError("give one axial law (or None) per segment between stations")
+    for i, entry in enumerate(laws):
+        if entry:
+            a, b = ids[("c", i, 0)], ids[("c", i + 1, 0)]
+            if entry.get("from", "start") == "end":
+                a, b = b, a
+            blocking.set_law(a, b, entry["law"])
     last = len(xs) - 1
     for key in blocking.boundary_sides():
         if not all(v.startswith(label + ".") for v in key):

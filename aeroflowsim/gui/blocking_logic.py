@@ -62,13 +62,26 @@ def _wall_faces(built):
     return [f for f, b in built.names.items() if b.type == "wall" and f in set(built.boundary_faces())]
 
 
-def suggest_template(built, level="medium") -> Suggestion:
+SHOCK_MARGIN = 1.4       # the shell lies this many stand-off distances from the wall (40 % beyond the shock) [-]
+
+
+def shock_standoff(mach, radius):
+    """Estimated bow-shock stand-off distance of a sphere [m] on the stagnation line (Billig 1967:
+    Delta / R = 0.143 exp(3.24 / M^2), a fit to experiments, within a few % of inviscid theory above Mach 2); None
+    for subsonic flow (no shock)."""
+    if mach is None or mach <= 1.0:
+        return None
+    return 0.143 * math.exp(3.24 / mach**2) * radius
+
+
+def suggest_template(built, level="medium", mach=None) -> Suggestion:
     """The O-grid template for the round body of a 3D geometry, with reasons; ValueError in plain words when the
     geometry does not suit it (no wall, or a body that is not roughly as wide as it is long).
 
     The body's centre and radius come from its wall faces; a side of the domain that runs through the body (a
     symmetry plane of a half or quarter domain) is recognised because the wall touches it. level: "coarse",
-    "medium" or "fine" (the cell numbers of the blocked sphere study, tools/blocked_sphere_study.py)."""
+    "medium" or "fine" (the cell numbers of the blocked sphere study, tools/blocked_sphere_study.py). mach: the
+    free-stream Mach number (if known): the shell of shock-aligned cells is placed outside the estimated bow shock."""
     if built is None or built.empty:
         raise ValueError("There is no geometry yet: add a body and an enclosure first.")
     walls = _wall_faces(built)
@@ -101,11 +114,26 @@ def suggest_template(built, level="medium") -> Suggestion:
         raise ValueError("The enclosure is too close to the body for a shell of blocks: make it at least two body "
                          "radii away on every side.")
     n_around, n_shell, n_outer = {"coarse": (12, 28, 20), "medium": (18, 42, 30), "fine": (27, 63, 45)}[level]
-    shell = 1.5 * radius
+    delta = shock_standoff(mach, radius)
+    shell = max(1.5 * radius, radius + SHOCK_MARGIN * delta) if delta else 1.5 * radius
+    upstream = centre[0] - lo[0]
+    if shell >= 0.8 * min(upstream, *(hi - centre)):
+        raise ValueError(f"At Mach {mach:g} the bow shock stands about {delta / MM:.3g} mm in front of the body, so "
+                         f"the shell of blocks must reach {shell / MM:.3g} mm from the centre: make the enclosure at "
+                         f"least {1.25 * shell / MM:.3g} mm away from the centre on every side (or use the "
+                         f"tetrahedral mesh).")
+    if delta:
+        shock_text = (f"At Mach {mach:g} the bow shock stands about {delta / MM:.3g} mm ({delta / radius:.2f} radii) "
+                      f"in front of the body on the stagnation line (Billig's estimate). A shell at "
+                      f"{shell / radius:.2f} radii ({shell / MM:.4g} mm) holds it with a margin")
+    else:
+        shock_text = (f"A shell at 1.5 radii ({shell / MM:.4g} mm) holds the bow shock of a supersonic run (at "
+                      f"about 1.2 radii for Mach 2 and above; Mach number not known here)" if mach is None else
+                      f"Subsonic flow (Mach {mach:g}): no bow shock; a shell at 1.5 radii ({shell / MM:.4g} mm) "
+                      f"keeps the cells near the body fine")
     reasons += [
         f"Body radius {radius / MM:.4g} mm at ({', '.join(f'{c / MM:.4g}' for c in centre)}) mm.",
-        f"A shell at 1.5 radii ({shell / MM:.4g} mm) holds the bow shock (at about 1.2 radii for Mach 2 and above) "
-        f"in {n_shell} evenly spaced cells, so the shock lies in shock-aligned cells.",
+        f"{shock_text}, in {n_shell} evenly spaced cells, so the shock lies in shock-aligned cells.",
         f"{n_outer} cells from the shell to the far field, growing smoothly from the shell's cell size.",
         f"{n_around} cells along a quarter of the body's circumference ({level} level of the blocked sphere study).",
     ]
@@ -329,7 +357,7 @@ def law_from_inputs(kind, first_mm=None, last_mm=None, ratio=None):
     return law
 
 
-def stale_template(document, built) -> str:
+def stale_template(document, built, mach=None) -> str:
     """A plain-word message when the geometry changed after the template blocking was made (another body size, a
     moved enclosure), or "" when it still fits. The blocks are kept (the user's edits are not thrown away); the
     message offers to remake them."""
@@ -337,7 +365,7 @@ def stale_template(document, built) -> str:
     if not ops or built is None or built.empty:
         return ""
     try:
-        fresh = suggest(built, "medium")
+        fresh = suggest(built, "medium", mach)
     except ValueError as error:
         return f"The blocks no longer fit the geometry: {error}"
     old = ops[0]["settings"]
@@ -357,16 +385,58 @@ def stale_template(document, built) -> str:
     if moved:
         return ("The geometry changed after the blocks were made (body or enclosure size). The mesh would still "
                 "follow the surfaces, but the shell and the cell sizes belong to the old shape: remake the blocks.")
+    shell = next((op["spec"]["radius"] for op in document.blocking.operations
+                  if op["type"] == "helper" and op["name"] == SHELL and not op["suppressed"]), None)
+    if mach is not None and shell is not None and abs(shell / fresh.shell_radius - 1.0) > 0.02:
+        return (f"The shell of blocks ({shell / MM:.4g} mm from the centre) does not suit Mach {mach:g}: the bow shock "
+                f"needs it at {fresh.shell_radius / MM:.4g} mm. Remake the blocks.")
     return ""
 
 
-def remade(document, built):
+def remade(document, built, mach=None):
     """The template blocking made again for the current geometry, keeping the template's level (cells)."""
     op = next(op for op in document.blocking.operations if op["type"] == "template")
     table = ({k: v[0] for k, v in LEVELS_DUCT.items()} if op["name"] == "duct_butterfly"
              else {"coarse": 12, "medium": 18, "fine": 27})
     level = next((name for name, n in table.items() if n == op["settings"].get("n_around")), "medium")
-    return with_template(document, suggest(built, level))
+    return with_template(document, suggest(built, level, mach))
+
+
+def spacing_suggestions(view, built, case=None, params=None) -> list:
+    """The smart spacing suggestions (blocking/smart_spacing.py) for the blocking of a View: cell-size jumps along
+    grid lines, and for a viscous run the first cell at the wall for y+ = 1. Each is applied only by the user."""
+    from aeroflowsim import smart_rules
+    from aeroflowsim.blocking import smart_spacing
+    if view is None or view.empty:
+        return []
+    first, triangles, tolerance = None, None, 0.0
+    params = params or {}
+    viscous = str(params.get("flow_model", "Euler") or "Euler") != "Euler"
+    if viscous and case is not None and built is not None and not built.empty:
+        flow = smart_rules.flow_scales(case, params)
+        walls = [built.faces[f].triangles for f in _wall_faces(built) if built.faces[f].triangles is not None]
+        if flow and walls:
+            first = smart_rules.first_layer_height(flow)
+            triangles = np.concatenate([np.asarray(t, dtype=float).reshape(-1, 3, 3) for t in walls])
+            # within 2 % of the wall size: above the chord error of the CAD triangles (1.4 % of R on a sphere),
+            # far below the gap to the next vertices off the wall
+            tolerance = 0.02 * float(np.linalg.norm(np.ptp(triangles.reshape(-1, 3), axis=0)))
+    return smart_spacing.suggestions(view.blocking, triangles, tolerance, first)
+
+
+def with_spacing(document, suggestion):
+    """A new document with every edit of a spacing suggestion (one undo step)."""
+    new = document.copy()
+    new.blocking = document.blocking.copy()
+    for e in suggestion.edits:
+        if e["kind"] == "count":
+            new.blocking.add("count", edge=list(e["edge"]), n=int(e["n"]))
+        else:
+            new.blocking.add("law", edge=list(e["edge"]), law=e["law"], linked=bool(e.get("linked", True)))
+    blocking, messages, failed = new.blocking.replay()
+    if failed:
+        raise ValueError(" ".join(t for level, t in messages if level == "error"))
+    return new
 
 
 def symmetry_sides(document, blocks) -> list:
@@ -454,6 +524,27 @@ def is_duct(built) -> bool:
     return bool(len(r) and r.max() >= min(hi[1], hi[2]) - tol and x.max() >= hi[0] - 0.02 * (hi[0] - lo[0]))
 
 
+AXIAL_GROWTH = 1.2     # largest growth of the axial cells of a suggested butterfly [-]
+
+
+def _axial_cells(length, s_a, s_b):
+    """(cells, axial law entry) for a segment of `length` [m] whose cells should be s_a at its upstream station and
+    s_b at its downstream one [m] (the cell size round the circumference there, so cells are about as long as wide).
+
+    Equal ends: equal cells. Otherwise a geometric law from the SMALLER end: with first cell s, last cell S and sum
+    L, the ratio is exactly r = (L - s) / (L - S) and the number of cells n = 1 + ln(S / s) / ln r; the size is then
+    the same on both sides of every cut (no jump). A ratio above AXIAL_GROWTH (a short segment between very different
+    radii) is capped: more cells, growth AXIAL_GROWTH from the small end."""
+    small, large = min(s_a, s_b), max(s_a, s_b)
+    if large <= 1.05 * small or length <= large:
+        return int(max(4, round(length / (0.5 * (s_a + s_b))))), None
+    r = min((length - small) / (length - large), AXIAL_GROWTH)
+    n = int(max(4, round(1.0 + math.log(large / small) / math.log(r)))) if r > 1.0 else int(round(length / small))
+    if r >= AXIAL_GROWTH:                    # capped: as many cells as growth 1.2 from the small cell needs
+        n = int(max(4, math.ceil(math.log(1.0 + length * (r - 1.0) / small) / math.log(r))))
+    return n, {"law": {"kind": "geometric", "h1": float(small)}, "from": "start" if s_a < s_b else "end"}
+
+
 def suggest_duct(built, level="medium") -> Suggestion:
     """The butterfly template for a duct or nozzle about the x axis, with reasons (ValueError in plain words when the
     geometry is not one)."""
@@ -493,24 +584,30 @@ def suggest_duct(built, level="medium") -> Suggestion:
     stations.append(x1)
     radii = [float(np.interp(s, xr, rr)) for s in stations]
     n_around, n_radial = LEVELS_DUCT[level]
-    n_axial = []
+    half = n_around // 2 if quarter else n_around                  # cells along one side of the core
+    # the core half-width c R: its cells (c R / half) as large as the ring's cells from the core to the wall
+    # ((1 - c) R / n_radial), so the cell size does not jump at the core corners: c = half / (half + n_radial)
+    core = min(0.6, max(0.3, half / (half + n_radial)))
+    n_axial, laws = [], []
     for a, b, ra, rb in zip(stations, stations[1:], radii, radii[1:]):
-        h = 0.5 * math.pi * min(ra, rb) / n_around                 # the cell size round the circumference [m]
-        n_axial.append(int(max(4, round((b - a) / h))))
+        n, law = _axial_cells(b - a, 0.5 * math.pi * ra / n_around, 0.5 * math.pi * rb / n_around)
+        n_axial.append(n)
+        laws.append(law)
     reasons = [f"{'Quarter' if quarter else 'Full'} duct about the x axis from x = {x0 / MM:.4g} to "
                f"{x1 / MM:.4g} mm."] + reasons + [
-        f"{n_around} cells round a quarter of the circumference, {n_radial} from the core to the wall; along the "
-        f"axis {', '.join(map(str, n_axial))} cells between the cuts, about as long as they are wide "
-        f"({level} level)."]
+        f"{n_around} cells round a quarter of the circumference, {n_radial} from the core to the wall; the square core "
+        f"is {core:.2f} of the radius wide, so its cells are as large as the first ring cells.",
+        f"Along the axis {', '.join(map(str, n_axial))} cells between the cuts, about as long as they are wide, "
+        f"growing smoothly with the radius (the same size on both sides of every cut; {level} level)."]
     settings = {"stations": stations, "radii": radii, "domain": "quarter" if quarter else "full",
-                "n_around": n_around, "n_radial": n_radial, "n_axial": n_axial}
+                "n_around": n_around, "n_radial": n_radial, "n_axial": n_axial, "core": core, "axial_laws": laws}
     return Suggestion("duct_butterfly", settings, 0.0, 0, 0, reasons)
 
 
-def suggest(built, level="medium") -> Suggestion:
+def suggest(built, level="medium", mach=None) -> Suggestion:
     """The template that fits the geometry: the butterfly O-grid for a duct or nozzle, else the O-grid around a
-    round body."""
-    return suggest_duct(built, level) if is_duct(built) else suggest_template(built, level)
+    round body (mach: the free-stream Mach number, if the template has one, to place the shell outside the shock)."""
+    return suggest_duct(built, level) if is_duct(built) else suggest_template(built, level, mach)
 
 
 # =============================================================================================
