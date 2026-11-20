@@ -2,7 +2,7 @@
  "name": "euler3d_cone",
  "title": "10 deg cone at Mach 2 (3D Euler, quarter domain) vs Taylor-Maccoll",
  "case": "cases/external_3d",
- "date": "2026-11-11",
+ "date": "2026-11-19",
  "comparisons": [
   {
    "reference": {
@@ -16,7 +16,7 @@
     "pending": "",
     "shortfall": ""
    },
-   "measured": 31.945818016496133
+   "measured": 31.945822109737218
   },
   {
    "reference": {
@@ -30,7 +30,7 @@
     "pending": "",
     "shortfall": ""
    },
-   "measured": 0.10598331523299374
+   "measured": 0.1059837044729159
   }
  ],
  "study": {
@@ -53,7 +53,7 @@
     "129,757",
     "733",
     "yes",
-    "63",
+    "66",
     "6",
     "31.946",
     "31.206",
@@ -65,7 +65,7 @@
     "333,598",
     "871",
     "yes",
-    "287",
+    "428",
     "6",
     "31.636",
     "31.206",

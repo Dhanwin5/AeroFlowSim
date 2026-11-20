@@ -2,7 +2,7 @@
  "name": "euler3d_nozzle",
  "title": "N2 nozzle in 3D (revolved quarter) vs 2D axisymmetric",
  "case": "cases/external_3d",
- "date": "2026-11-11",
+ "date": "2026-11-19",
  "comparisons": [
   {
    "reference": {
@@ -16,7 +16,7 @@
     "pending": "",
     "shortfall": ""
    },
-   "measured": 0.9984786174165537
+   "measured": 0.9984784612201576
   },
   {
    "reference": {
@@ -30,7 +30,7 @@
     "pending": "",
     "shortfall": ""
    },
-   "measured": 0.9984646116145774
+   "measured": 0.9984643430579558
   }
  ],
  "study": {
@@ -52,7 +52,7 @@
     "8,000",
     "13,771",
     "yes",
-    "26",
+    "25",
     "67.2131",
     "47.1116",
     "47.1115",
@@ -63,7 +63,7 @@
     "128,000",
     "30,000",
     "NO",
-    "1680",
+    "1932",
     "67.1108",
     "47.0392",
     "47.0392",

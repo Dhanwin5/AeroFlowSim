@@ -2,7 +2,7 @@
  "name": "viscous_blasius",
  "title": "Laminar flat plate (Blasius), 2D and one-layer 3D extrusion",
  "case": "aeroflowsim/euler (EulerSolver, viscous=Laminar)",
- "date": "2026-11-12",
+ "date": "2026-11-20",
  "comparisons": [
   {
    "reference": {
@@ -62,7 +62,7 @@
     "M0.2 2D",
     "8,960",
     "60,000",
-    "321",
+    "308",
     "max_iterations",
     "1.2e-07"
    ],
@@ -70,7 +70,7 @@
     "M0.2 3D",
     "8,960",
     "60,000",
-    "625",
+    "680",
     "max_iterations",
     "1.9e-07"
    ]

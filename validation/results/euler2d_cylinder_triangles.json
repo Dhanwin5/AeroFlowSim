@@ -2,7 +2,7 @@
  "name": "euler2d_cylinder_triangles",
  "title": "Cylinder at Mach 3 on triangles (2D Euler, node-value gradients) vs Billig",
  "case": "cases/external_2d",
- "date": "2026-11-11",
+ "date": "2026-11-19",
  "comparisons": [
   {
    "reference": {
@@ -16,7 +16,7 @@
     "pending": "",
     "shortfall": ""
    },
-   "measured": 0.7027136988872391
+   "measured": 0.7027790642418209
   }
  ],
  "study": {
@@ -36,15 +36,15 @@
   "rows": [
    [
     "11,435",
-    "20,000",
-    "max_iterations",
-    "1.1e-03",
-    "63",
-    "0.7027",
+    "5,912",
+    "converged",
+    "2.0e-07",
+    "16",
+    "0.7028",
     "0.6485",
-    "1.3449",
-    "0.049 %",
-    "325,560"
+    "1.3452",
+    "0.001 %",
+    "66,203"
    ]
   ],
   "notes": [

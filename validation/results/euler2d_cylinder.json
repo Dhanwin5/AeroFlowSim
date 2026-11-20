@@ -2,7 +2,7 @@
  "name": "euler2d_cylinder",
  "title": "Mach 6 cylinder: bow-shock stand-off and the carbuncle test (2D Euler, external_2d)",
  "case": "cases/external_2d",
- "date": "2026-11-11",
+ "date": "2026-11-19",
  "comparisons": [
   {
    "reference": {
@@ -16,7 +16,7 @@
     "pending": "",
     "shortfall": ""
    },
-   "measured": 0.22485453652035128
+   "measured": 0.22485460545964772
   },
   {
    "reference": {
@@ -51,13 +51,13 @@
    [
     "polar grid, carbuncle fix on",
     "4,800",
-    "2,706",
+    "2,730",
     "yes",
     "9.7e-07",
     "3",
     "0.2249",
     "0.77",
-    "3.06e-06",
+    "2.69e-06",
     "0"
    ],
    [
@@ -66,7 +66,7 @@
     "12,000",
     "NO",
     "3.3e-01",
-    "16",
+    "14",
     "0.2244",
     "1.51",
     "1.05e-03",
@@ -95,21 +95,21 @@
   "runs": {
    "polar grid, carbuncle fix on": {
     "cells": 4800,
-    "iterations": 2706,
+    "iterations": 2730,
     "converged": true,
-    "residual": 9.660831789248839e-07,
-    "time": 3.3164046998135746,
-    "standoff": 0.22485453652035128,
-    "roughness": 0.7701970319865021,
+    "residual": 9.703056445018378e-07,
+    "time": 3.067999399965629,
+    "standoff": 0.22485460545964772,
+    "roughness": 0.7701981589103702,
     "positivity": 0,
-    "carbuncle": 3.0596660749820242e-06
+    "carbuncle": 2.6927271409989575e-06
    },
    "polar grid, carbuncle fix OFF": {
     "cells": 4800,
     "iterations": 12000,
     "converged": false,
     "residual": 0.3315599142684867,
-    "time": 16.266843900084496,
+    "time": 14.217794299998786,
     "standoff": 0.22437610229144744,
     "roughness": 1.513593420507228,
     "positivity": 0,
@@ -120,7 +120,7 @@
     "iterations": 501,
     "converged": false,
     "residual": 0.06423115387215882,
-    "time": 0.299165700096637,
+    "time": 0.2448063000338152,
     "standoff": 0.2296055681484317,
     "roughness": null,
     "positivity": 0,

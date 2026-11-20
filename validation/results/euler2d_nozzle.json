@@ -2,7 +2,7 @@
  "name": "euler2d_nozzle",
  "title": "N2 nozzle, 2D axisymmetric Euler (default nozzle_axi; structured and triangle meshes, three sizes)",
  "case": "cases/nozzle_axi",
- "date": "2026-11-11",
+ "date": "2026-11-19",
  "comparisons": [
   {
    "reference": {
@@ -16,7 +16,7 @@
     "pending": "",
     "shortfall": ""
    },
-   "measured": 1.0000002505790357
+   "measured": 1.0000002505911207
   },
   {
    "reference": {
@@ -30,7 +30,7 @@
     "pending": "",
     "shortfall": ""
    },
-   "measured": 0.9999992239432042
+   "measured": 0.9999992238843497
   },
   {
    "reference": {
@@ -44,7 +44,7 @@
     "pending": "",
     "shortfall": ""
    },
-   "measured": 71.47477836553938
+   "measured": 71.4747733161296
   },
   {
    "reference": {
@@ -58,7 +58,7 @@
     "pending": "",
     "shortfall": ""
    },
-   "measured": 71.47834970653685
+   "measured": 71.47728492552041
   }
  ],
  "study": {
@@ -97,7 +97,7 @@
     "2,000",
     "7,908",
     "yes",
-    "6",
+    "5",
     "67.6312",
     "0.9463",
     "47.3907",
@@ -111,7 +111,7 @@
     "8,000",
     "13,771",
     "yes",
-    "25",
+    "27",
     "67.2131",
     "0.9404",
     "47.1116",
@@ -125,11 +125,11 @@
     "1,098",
     "30,000",
     "NO",
-    "15",
-    "67.5774",
+    "16",
+    "67.5776",
     "0.9455",
-    "47.3359",
-    "47.3604",
+    "47.3361",
+    "47.3615",
     "71.428",
     "0.9849",
     "4.745"
@@ -140,13 +140,13 @@
     "30,000",
     "NO",
     "23",
-    "67.2126",
+    "67.2106",
     "0.9404",
-    "47.0971",
-    "47.0557",
+    "47.0957",
+    "47.0527",
     "71.453",
     "0.9852",
-    "4.052"
+    "4.054"
    ],
    [
     "triangles, wall 0.04 D_t",
@@ -154,13 +154,13 @@
     "30,000",
     "NO",
     "40",
-    "67.0779",
-    "0.9386",
-    "47.0192",
-    "47.2436",
-    "71.478",
-    "0.9856",
-    "3.487"
+    "67.0767",
+    "0.9385",
+    "47.0176",
+    "47.0348",
+    "71.477",
+    "0.9855",
+    "3.485"
    ],
    [
     "rounded throat, structured 100 x 20",
@@ -181,7 +181,7 @@
     "8,000",
     "19,244",
     "yes",
-    "36",
+    "35",
     "71.0594",
     "0.9943",
     "49.7270",
@@ -198,14 +198,14 @@
    "p0 loss: drop of the mass-flux-weighted exit total pressure below the inlet p0 = 5 bar (numerical entropy; an isentropic nozzle loses nothing). Most of it is made at the SHARP throat corner, a singular expansion point of the inviscid flow; it does not fall clearly on these meshes. With a rounded throat (Rcu/Rt = 1.5, Rcd/Rt = 0.4) the coarsest triangle mesh already gives about 1 %.",
    "Triangle meshes: the residual stalls near 1e-4 in a few cells at the sharp throat corner (also slow, but still falling, with a rounded throat), so they do not meet the convergence criterion; the thrust from both methods and the Isp have settled to about 0.1 %. Implicit time stepping (Speed stage) is the planned cure (gap register).",
    "Wall-clock times: plain NumPy on one core (Numba and implicit time stepping follow in the speed stage).",
-   "Structured meshes, Isp (GCI tool, aeroflowsim/gci.py): observed order 0.13, extrapolated value 71.6952 s, GCI fine 0.386 %, GCI coarse 0.422 %, asymptotic ratio 1.000 (oscillatory convergence).",
+   "Structured meshes, Isp (GCI tool, aeroflowsim/gci.py): observed order 0.13, extrapolated value 71.6947 s, GCI fine 0.385 %, GCI coarse 0.421 %, asymptotic ratio 1.000 (oscillatory convergence).",
    "Sharp vs rounded throat (Rcu/Rt = 1.5, Rcd/Rt = 0.4), structured 100 x 20 and 200 x 40: p0 loss 2.902 / 2.542 % (sharp) and 0.046 / 0.100 % (rounded); Cd 0.9463 / 0.9404 (sharp) and 0.9945 / 0.9943 (rounded).",
    "Finding: rounded-throat loss smaller than the sharp one and NOT falling with refinement (see the gap register)."
   ],
   "Isp": [
-   71.4767635518021,
-   71.45385862054965,
-   71.47477836553938
+   71.47676295721494,
+   71.45385298899596,
+   71.4747733161296
   ]
  }
 }

@@ -2,7 +2,7 @@
  "name": "euler3d_ramp",
  "title": "30 deg ramp at Mach 2 on tetrahedra vs hexahedra (detached shock)",
  "case": "aeroflowsim/simple_meshes.py",
- "date": "2026-11-11",
+ "date": "2026-11-19",
  "comparisons": [
   {
    "reference": {
@@ -16,7 +16,7 @@
     "pending": "",
     "shortfall": ""
    },
-   "measured": 1.018225446481872
+   "measured": 1.018228374262332
   },
   {
    "reference": {
@@ -48,16 +48,16 @@
    [
     "tetrahedra",
     "49,152",
-    "6,141",
+    "6,101",
     "yes",
-    "120",
+    "125",
     "0.1426",
     "798"
    ],
    [
     "hexahedra",
     "8,192",
-    "2,090",
+    "2,241",
     "yes",
     "9",
     "0.1401",

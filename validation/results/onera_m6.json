@@ -2,7 +2,7 @@
  "name": "onera_m6",
  "title": "ONERA M6 wing, M 0.8395, 3.06 deg: Cp at six sections (3D Euler)",
  "case": "cases/external_3d",
- "date": "2026-11-11",
+ "date": "2026-11-20",
  "comparisons": [
   {
    "reference": {
@@ -16,7 +16,7 @@
     "pending": "",
     "shortfall": ""
    },
-   "measured": 0.09957596530694839
+   "measured": 0.09447240492347314
   }
  ],
  "study": {
@@ -28,31 +28,31 @@
   "rows": [
    [
     "1 (y/b = 0.20)",
-    "0.1018"
+    "0.0988"
    ],
    [
     "2 (y/b = 0.44)",
-    "0.1073"
+    "0.0926"
    ],
    [
     "3 (y/b = 0.65)",
-    "0.0823"
+    "0.0805"
    ],
    [
     "4 (y/b = 0.80)",
-    "0.0878"
+    "0.0855"
    ],
    [
     "5 (y/b = 0.90)",
-    "0.1245"
+    "0.1224"
    ],
    [
     "6 (y/b = 0.95)",
-    "0.0937"
+    "0.0870"
    ]
   ],
   "notes": [
-   "Euler, 612,023 cells, 7,729 iterations, converged: True, 9445 s; CL (side force) 0.2875, CD 0.0158.",
+   "Euler, 612,023 cells, 7,427 iterations, converged: True, 6102 s; CL (side force) 0.2883, CD 0.0163.",
    "Spalart-Allmaras not run in this stage (time box): SHORTFALL."
   ]
  }
