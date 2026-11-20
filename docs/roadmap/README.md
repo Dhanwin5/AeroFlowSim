@@ -26,6 +26,7 @@ between sessions by hand.
 | 3D Results workspace | `3d_results_workspace.md` | The 3D Results step becomes the 2D Results workspace (every row of audit section 2) | done (15 Nov 2026; see its ledger) |
 | 3D geometry sketching and 3D mesh import | `3d_geometry_sketching_and_mesh_import.md` | Mouse sketch on a plane with the 2D tools and constraints feeding revolve / extrude; shell, pattern, draft; Fluent 3D import; a 3D "start from an existing mesh" template (audit sections 3 and 4) | **next** |
 | Structured blocking | `structured_blocking.md` | Multi-block hexahedral meshes at ICEM CFD Hexa level (blocks, association, O-grids, edge laws, quality) with a beginner-friendly workflow; the sphere on a blocked O-grid | asked for by the user 13 Nov 2026; place in the order = user's decision (suggested: after the 3D Results workspace) |
+| Wing tip blocking | `wing_tip_blocking.md` | Finish the wing C-grid template: blocks beyond a flat tip with a sharp trailing edge (C-O or capped topology chosen by measurement), ONERA M6 three-level study | next in structured blocking (mixed meshes done 20 Nov 2026) |
 | Low-Mach preconditioning | `low_mach_preconditioning.md` | Weiss-Smith preconditioning: accurate, fast steady flows at any Mach number | after 3D reaches the 2D standard |
 
 Earlier stages (desktop GUI, geometry workspace, gas library and units, 2D Euler solver) were planned before this
