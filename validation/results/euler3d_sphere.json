@@ -2,7 +2,7 @@
  "name": "euler3d_sphere",
  "title": "Sphere at Mach 3 (3D Euler, shock-aligned prism layers): stagnation point and bow-shock stand-off",
  "case": "cases/external_3d",
- "date": "2026-11-19",
+ "date": "2026-11-20",
  "comparisons": [
   {
    "reference": {
@@ -16,7 +16,7 @@
     "pending": "",
     "shortfall": ""
    },
-   "measured": 0.9940551823524153
+   "measured": 0.9940546798607901
   },
   {
    "reference": {
@@ -30,7 +30,7 @@
     "pending": "",
     "shortfall": ""
    },
-   "measured": 1.0058442767573452
+   "measured": 1.0058696730198085
   },
   {
    "reference": {
@@ -44,7 +44,7 @@
     "pending": "",
     "shortfall": ""
    },
-   "measured": 0.21542356458036455
+   "measured": 0.2154234367662021
   },
   {
    "reference": {
@@ -58,7 +58,7 @@
     "pending": "",
     "shortfall": ""
    },
-   "measured": 0.21542356458036455
+   "measured": 0.2154234367662021
   }
  ],
  "study": {
@@ -83,16 +83,16 @@
    [
     "3D Mach 3",
     "230,826",
-    "20,000",
-    "NO",
-    "2930",
+    "1,366",
+    "yes",
+    "215",
     "0.2154",
     "0.2134",
     "0.2050",
     "+5.1",
     "0.9941",
-    "1.0058",
-    "0.9719",
+    "1.0059",
+    "0.9718",
     "0",
     "0"
    ],
@@ -115,9 +115,9 @@
    [
     "3D Mach 6",
     "230,826",
-    "20,000",
-    "NO",
-    "4966",
+    "1,243",
+    "yes",
+    "207",
     "0.1503",
     "0.1496",
     "0.1565",

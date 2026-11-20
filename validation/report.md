@@ -384,10 +384,10 @@ Case: `cases/external_3d`, references: `validation/euler3d_sphere/reference.toml
 
 | Quantity | Reference | AeroFlowSim | Error % | Tolerance % | Pass/fail |
 |---|---:|---:|---:|---:|:---:|
-| Pressure at the stagnation point / pitot pressure (normal shock, then isentropic to rest), Mach 3 | 1 | 0.994055 | 0.594 | 1.5 | PASS |
-| Entropy p / rho^gamma at the stagnation point / the value behind a normal shock, Mach 3 | 1 | 1.00584 | 0.584 | 1.3 | PASS |
-| Bow-shock stand-off distance / sphere radius on the stagnation line, Mach 3, vs inviscid theory | 0.213 | 0.215424 | 1.138 | 3.2 | PASS |
-| The same 3D stand-off vs this code's 2D axisymmetric Euler value (fine structured grid, calibrated ruler) | 0.2151 | 0.215424 | 0.150 | 2.5 | PASS |
+| Pressure at the stagnation point / pitot pressure (normal shock, then isentropic to rest), Mach 3 | 1 | 0.994055 | 0.595 | 1.5 | PASS |
+| Entropy p / rho^gamma at the stagnation point / the value behind a normal shock, Mach 3 | 1 | 1.00587 | 0.587 | 1.3 | PASS |
+| Bow-shock stand-off distance / sphere radius on the stagnation line, Mach 3, vs inviscid theory | 0.213 | 0.215423 | 1.138 | 3.2 | PASS |
+| The same 3D stand-off vs this code's 2D axisymmetric Euler value (fine structured grid, calibrated ruler) | 0.2151 | 0.215423 | 0.150 | 2.5 | PASS |
 
 Sources:
 
@@ -400,9 +400,9 @@ Sources:
 
 | Run | Cells | Iterations | Converged | Time [s] | Stand-off / R | Stand-off / R (old cell method) | Billig | vs Billig % | Nose p / pitot | Nose entropy / exact | Cd | Positivity fallbacks | CFL reductions |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 3D Mach 3 | 230,826 | 20,000 | NO | 2930 | 0.2154 | 0.2134 | 0.2050 | +5.1 | 0.9941 | 1.0058 | 0.9719 | 0 | 0 |
+| 3D Mach 3 | 230,826 | 1,366 | yes | 215 | 0.2154 | 0.2134 | 0.2050 | +5.1 | 0.9941 | 1.0059 | 0.9718 | 0 | 0 |
 | 2D axisymmetric Mach 3 | 4,800 | 2,355 | yes | 3 | 0.2143 | nan | 0.2050 | +4.5 | nan | nan | 0.9579 | 0 | 0 |
-| 3D Mach 6 | 230,826 | 20,000 | NO | 4966 | 0.1503 | 0.1496 | 0.1565 | -4.0 | 0.9838 | 1.0101 | 0.8984 | 0 | 0 |
+| 3D Mach 6 | 230,826 | 1,243 | yes | 207 | 0.1503 | 0.1496 | 0.1565 | -4.0 | 0.9838 | 1.0101 | 0.8984 | 0 | 0 |
 
 - Billig (1967) is a correlation of experiments (photographs: several percent of scatter) and lies about 5 % below inviscid theory at Mach 3 (Van Dyke & Gordon 0.2130 R; this code's mesh-converged Euler value ~0.215 R in 2D and in 3D). It is therefore reported here and not scored.
 - The 2D axisymmetric run (structured O-grid, Medium) is reported: its stand-off ruler (cell values on the axis) reads up to 0.001 R low on that grid (known-shock test, theory manual 13m).
