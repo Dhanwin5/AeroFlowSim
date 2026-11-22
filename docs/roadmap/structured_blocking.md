@@ -539,3 +539,15 @@ this stage opens unchanged.
   * Blocked sphere with the forebody rule: coarse / medium / fine converged in 845 / 1,126 / 1,478 iterations (21 /
     85 / 433 s; fine was 20,000 not converged, 7,968 s); stand-off and nose values unchanged (calibrated 0.21856 /
     0.21732 / 0.21643 R, order 0.81, GCI fine 1.3 %, extrapolated 0.2141). Not yet the target (order ~1, GCI < 0.5 %).
+* **24. Butterfly nozzle drift explained and fixed** (22-23 Nov 2026): the cause of entry 23 was the CAD projection:
+  OpenCASCADE's closest point lies on the UNTRIMMED surface, so wall nodes just past the sharp throat landed on the
+  converging cone carried on inward (up to 3.3 % inside the wall: a dip below the throat on every level, more nodes
+  in it on finer meshes). Fixed in kernel3d.CadGeometry.project (the parameters returned by getClosestPoint are
+  checked against the face's bounds; commit 4081af9, regression test). After the fix all wall nodes lie on the
+  contour to 2e-15. Study again (17,856 / 60,480 / 204,120 hexahedra, all converged), 3D / extrapolated axisymmetric:
+  mass flow 1.0208 / 1.0155 / 1.0112 (monotone, asymptotic ratio 0.996, observed order 0.55, extrapolated 0.9940,
+  GCI fine 2.1 %); thrust 1.0184 / 1.0138 / 1.0101 (extrapolated 0.9922, GCI 2.2 %); Isp 0.9976 / 0.9984 / 0.9989
+  (order 1.02, extrapolated 0.99995, GCI 0.13 %). The extrapolated values agree with the axisymmetric ones within
+  their numerical uncertainty. The low order of the mass flow (0.55; the axisymmetric reference shows 0.94) is
+  noted, not explained. Next: propose tolerances to the user, then register. Old (buggy) runs kept in
+  validation/results/blocked_nozzle/before_fix/.
