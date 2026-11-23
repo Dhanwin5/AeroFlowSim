@@ -123,6 +123,8 @@ class Blocking:
         self.laws = {}              # {edge key: {"law": dict (spacing.py), "start": vertex id where the law starts}}
         self.side_assoc = {}        # {side key: {"surface": id or None, "patch": boundary name, "type": patch type}}
         self.edge_assoc = {}        # {edge key: {"curve": id, "span": [s at key[0], s at key[1]] or None}}
+        self.edge_copies = {}       # {edge key: [vertex at key[0], vertex at key[1]] of a source edge}: the edge's
+                                    # nodes are the source edge's nodes moved by the same offset (exact copies)
         self.vertex_assoc = {}      # {vertex id: {"point": [x, y, z]} or {"curve": id, "s": parameter or None}}
         self.fills = {}             # {block id: how its inside is filled (mesher.py); missing = transfinite}
         self.zones = {}             # {block id: cell zone name}; missing = "fluid"
@@ -143,12 +145,13 @@ class Blocking:
                 "counts": plain(self.counts), "laws": plain(self.laws), "side_assoc": plain(self.side_assoc),
                 "edge_assoc": plain(self.edge_assoc), "vertex_assoc": plain(self.vertex_assoc),
                 "fills": plain(self.fills), "zones": plain(self.zones),
-                **({"helpers": plain(self.helpers)} if self.helpers else {})}
+                **({"helpers": plain(self.helpers)} if self.helpers else {}),
+                **({"edge_copies": plain(self.edge_copies)} if self.edge_copies else {})}
 
     def copy(self) -> "Blocking":
         other = Blocking(self.dim, self.axisymmetric)
         for name in ("vertices", "blocks", "counts", "laws", "side_assoc", "edge_assoc", "vertex_assoc", "fills",
-                     "zones", "helpers"):
+                     "zones", "helpers", "edge_copies"):
             setattr(other, name, copy.deepcopy(getattr(self, name)))
         other.default_count, other._auto = self.default_count, self._auto
         return other
@@ -355,6 +358,16 @@ class Blocking:
             span = [float(span[0]), float(span[1])] if key == (a, b) else [float(span[1]), float(span[0])]
         self.edge_assoc[key] = {"curve": curve, "span": span}
 
+    def copy_edge(self, a, b, source_a, source_b):
+        """The edge a - b takes the nodes of the edge source_a - source_b, moved by the offset a - source_a (both
+        edges need the same cell count): e.g. a wing's outline on the far side, an exact copy of the tip's, so the
+        cells between are straight prisms."""
+        key = edge_key(a, b)
+        edges = set(self.edges())
+        if key not in edges or edge_key(source_a, source_b) not in edges:
+            raise ValueError(f"there is no block edge between {a} and {b} (or its source)")
+        self.edge_copies[key] = [source_a, source_b] if key == (a, b) else [source_b, source_a]
+
     # ---- split ---------------------------------------------------------------------------------------
 
     def split(self, a, b, fraction=0.5, op=None) -> dict:
@@ -385,6 +398,7 @@ class Blocking:
                     self.laws[edge_key(start, mid)] = {"law": first, "start": start}
                 if last:
                     self.laws[edge_key(end, mid)] = {"law": last, "start": end}
+            self.edge_copies.pop(key, None)          # a split edge is no longer a copy of its source
             assoc = self.edge_assoc.pop(key, None)
             if assoc:
                 span = assoc.get("span")

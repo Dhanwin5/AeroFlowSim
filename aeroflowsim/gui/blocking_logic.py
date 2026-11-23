@@ -804,6 +804,14 @@ def suggest_wing(built, level="medium") -> Suggestion:
     span = tip["y"] - root["y"]
     open_tip = hi[1] > tip["y"] + 1e-6 * float(np.linalg.norm(hi - lo))
     sweep = math.degrees(math.atan2(tip["le"][0] - root["le"][0], span))
+    # the wake and the cells beyond the tip grow geometrically from the trailing edge / the tip: enough cells that
+    # they grow by at most 1.2 at the coarse level, the same factor 1.5 per level as every other count
+    from aeroflowsim.blocking.templates import beyond_cells
+    scale = n_front / LEVELS_WING["coarse"][0]
+    n0 = LEVELS_WING["coarse"]
+    h_te = min(0.55 * max(np.hypot(*np.subtract(st[k], st["le"])) for k in ("up", "lo")) / n0[0] for st in (root, tip))
+    wake = float(hi[0]) - min(root["te"][0], tip["te"][0])
+    n_wake = max(n_wake, int(math.ceil(beyond_cells(h_te, wake) * scale)))
     reasons = [f"Wing: root chord {c_root / MM:.4g} mm on the symmetry plane, tip chord {c_tip / MM:.4g} mm, span "
                f"{span / MM:.4g} mm, leading-edge sweep {sweep:.3g} degrees.",
                "A C-grid of six blocks per cross-section: the leading edge is a corner of only two blocks (each "
@@ -819,6 +827,8 @@ def suggest_wing(built, level="medium") -> Suggestion:
                f"level; the three levels are one refinement family, 1.5 times the cells per direction)."]
     settings = {"root": root, "tip": tip, "box": [lo.tolist(), hi.tolist()], "n_front": n_front, "n_rear": n_rear,
                 "n_wake": n_wake, "n_normal": n_normal, "n_span": n_span}
+    if open_tip:
+        settings["n_beyond"] = int(math.ceil(beyond_cells(0.25 * span / n0[4], float(hi[1]) - tip["y"]) * scale))
     return Suggestion("wing_cgrid", settings, 0.0, 0, 0, reasons)
 
 

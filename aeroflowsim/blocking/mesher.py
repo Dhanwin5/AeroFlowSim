@@ -340,8 +340,15 @@ def mesh_blocking(blocking, geometry=None, smooth=0, info=None, progress=None, g
             points = pa + t[:, None] * (pc - pa)
         return points[1:-1]
 
+    copies = getattr(b, "edge_copies", {})
+    for key, source in sorted(copies.items()):                # the ends of a copied edge follow their sources
+        for v, sv in zip(key, source):
+            shift = np.asarray(b.vertices[v], dtype=float) - np.asarray(b.vertices[sv], dtype=float)
+            nodes.xyz[vertex_node[v]] = nodes.xyz[vertex_node[sv]] + shift
     edge_nodes = {}
     for key in b.edges():
+        if key in copies:
+            continue
         a, c = key
         n = count(a, c)
         pa, pc = nodes.xyz[vertex_node[a]].copy(), nodes.xyz[vertex_node[c]].copy()
@@ -351,6 +358,18 @@ def mesh_blocking(blocking, geometry=None, smooth=0, info=None, progress=None, g
         ids = np.empty(n + 1, dtype=np.int64)
         ids[0], ids[-1] = vertex_node[a], vertex_node[c]
         ids[1:-1] = nodes.new(use.get(fp, lambda: edge_points(key, n, pa, pc, tied, surfaces)))
+        edge_nodes[key] = ids
+
+    for key, (sa, sc) in sorted(copies.items()):              # exact copies of other edges, moved
+        n = count(*key)
+        if n != count(sa, sc):
+            raise ValueError(f"the edge {key[0]} - {key[1]} copies an edge with another number of cells")
+        source = edge_nodes[edge_key(sa, sc)]
+        source = source if edge_key(sa, sc) == (sa, sc) else source[::-1]
+        shift = nodes.xyz[vertex_node[key[0]]] - nodes.xyz[vertex_node[sa]]
+        ids = np.empty(n + 1, dtype=np.int64)
+        ids[0], ids[-1] = vertex_node[key[0]], vertex_node[key[1]]
+        ids[1:-1] = nodes.new(nodes.xyz[source[1:-1]] + shift)
         edge_nodes[key] = ids
 
     def edge_ids(p, q, n):

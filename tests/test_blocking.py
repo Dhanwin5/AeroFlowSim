@@ -572,3 +572,21 @@ def test_cone_template(box, rings, open_end):
         names = {pt.name for pt in mesh.patches}
         assert names == ({"wall", "farfield", "symmetry"} if share < 1 else {"wall", "farfield"})
     assert errors[1] < errors[0] / 3.0 and errors[2] < errors[1] / 3.0
+
+
+def test_copied_edge_is_the_source_moved():
+    """An edge that copies another (Blocking.copy_edge) gets the source's nodes moved by the same offset, exactly,
+    also when the source edge is curved by its spacing law; the copy survives a copy of the blocking and a split of
+    the copied edge drops it (the halves are ordinary edges again)."""
+    b = Blocking(3)
+    block = b.add_block((0.0, 0.0, 0.0), (1.0, 2.0, 0.5))
+    v = b.blocks[block]
+    b.set_count(v[0], v[1], 7)
+    b.set_law(v[0], v[1], {"kind": "geometric", "h1": 0.02}, linked=False)
+    b.copy_edge(v[3], v[2], v[0], v[1])                       # the edge at y = 2 copies the edge at y = 0
+    mesh = mesh_blocking(b)
+    xs = lambda y: np.sort(mesh.nodes[(np.abs(mesh.nodes[:, 1] - y) < 1e-12) & (mesh.nodes[:, 2] == 0.0), 0])  # noqa: E731
+    assert np.array_equal(xs(0.0), xs(2.0)) and abs(xs(0.0)[1] - 0.02) < 1e-12
+    assert b.copy().edge_copies == b.edge_copies and "edge_copies" in b.to_dict()
+    b.split(v[3], v[2], 0.5)
+    assert not b.edge_copies

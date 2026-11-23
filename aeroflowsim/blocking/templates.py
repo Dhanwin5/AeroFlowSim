@@ -429,9 +429,14 @@ def cone_geometry(settings=None):
     return b, g
 
 
-WING_DEFAULTS = {"root": None, "tip": None, "box": None, "n_front": 12, "n_rear": 48, "n_wake": 32, "n_normal": 32,
+WING_DEFAULTS = {"root": None, "tip": None, "box": None, "n_front": 12, "n_across": None, "n_rear": 48, "n_wake": 32, "n_normal": 32,
                  "n_span": 32, "n_beyond": None, "h_wall": None, "h_le": None, "h_te": None, "h_tip": None}
 WING_POINTS = ("le", "te", "up", "lo")
+
+
+def beyond_cells(h_tip, length, growth=1.2) -> int:
+    """Cells from the tip to the far side [-]: geometric from h_tip [m] over length [m], growing by `growth`."""
+    return max(2, int(math.ceil(math.log(1.0 + length * (growth - 1.0) / h_tip) / math.log(growth))))
 
 
 def wing_blocks(blocking, op=None, **settings) -> dict:
@@ -502,14 +507,9 @@ def wing_blocks(blocking, op=None, **settings) -> dict:
         pts = {"LE": le, "TE": te, "UP": st["up"], "LO": st["lo"], "A": (lo[0], le[1]), "U0": (lo[0], hi[2]),
                "D0": (lo[0], lo[2]), "UT": (te[0], hi[2]), "DT": (te[0], lo[2]), "W": (hi[0], te[1]),
                "UW": (hi[0], hi[2]), "DW": (hi[0], lo[2])}
-        if k >= 1 and open_tip:               # the inner points of the cap (at the tip and on the far side)
-            up, lo_ = np.asarray(st["up"], float), np.asarray(st["lo"], float)
-            half = 0.5 * (up[1] - lo_[1])
-            # X in front of the line UP - LO, so the rear cap has 120 degrees at X and the nose caps 120 each
-            x_x = max(0.5 * (up[0] + lo_[0]) - half * math.tan(math.radians(30.0)), le[0] + 0.25 * (up[0] - le[0]))
+        if k >= 1 and open_tip:               # the cap's inner point X: on the chord line, below the up / lo points
+            x_x = 0.5 * (float(st["up"][0]) + float(st["lo"][0]))
             pts["X"] = (x_x, le[1] + (x_x - le[0]) * (te[1] - le[1]) / (te[0] - le[0]))
-            x_z = le[0] + 0.5 * (x_x - le[0])
-            pts["Z"] = (x_z, le[1] + (x_z - le[0]) * (te[1] - le[1]) / (te[0] - le[0]))
         for name, (x, z) in pts.items():
             v[(name, k)] = blocking.add_vertex((float(x), y, float(z)), f"{label}.{name}{k}")
     quads = {"fu": ("A", "LE", "UP", "U0"), "ru": ("UP", "TE", "UT", "U0"), "wu": ("TE", "W", "UW", "UT"),
@@ -518,7 +518,8 @@ def wing_blocks(blocking, op=None, **settings) -> dict:
     for seg in range(len(ys) - 1):
         layer = dict(quads)
         if seg == 1:                          # the wing's outline beyond the tip
-            layer.update({"cr": ("UP", "TE", "LO", "X"), "cu": ("LE", "UP", "X", "Z"), "cl": ("LE", "Z", "X", "LO")})
+            layer.update({"cu": ("LE", "UP", "X", "X"), "cl": ("LO", "LE", "X", "X"),
+                          "ru_cap": ("UP", "TE", "TE", "X"), "rl_cap": ("X", "TE", "TE", "LO")})
         for name, quad in layer.items():
             xz = np.array([[blocking.vertices[v[(n, seg)]][0], blocking.vertices[v[(n, seg)]][2]] for n in quad])
             area = 0.5 * np.sum(xz[:, 0] * np.roll(xz[:, 1], -1) - np.roll(xz[:, 0], -1) * xz[:, 1])
@@ -526,29 +527,56 @@ def wing_blocks(blocking, op=None, **settings) -> dict:
                 quad = quad[::-1]
             q = [v[(n, seg)] for n in quad] + [v[(n, seg + 1)] for n in quad]
             made.append(blocking.add_block_from_vertices(q, f"{label}.{name}{seg}"))
+    if open_tip:
+        # the outline on the far side is an exact copy of the tip's (moved along y), so the cells beyond the tip
+        # are straight prisms, never twisted between the tip and a straight-sided outline (needles there are long)
+        for a, b_ in (("LE", "UP"), ("UP", "TE"), ("LE", "LO"), ("LO", "TE")):
+            blocking.copy_edge(v[(a, 2)], v[(b_, 2)], v[(a, 1)], v[(b_, 1)])
     c = float(np.mean(chords))
     n_normal = int(p["n_normal"])
     blocking.set_count(v[("LE", 0)], v[("UP", 0)], int(p["n_front"]))
+    blocking.set_count(v[("LE", 0)], v[("LO", 0)], int(p["n_front"]))     # the lower side is its own edge class
     blocking.set_count(v[("UP", 0)], v[("TE", 0)], int(p["n_rear"]))
+    blocking.set_count(v[("LO", 0)], v[("TE", 0)], int(p["n_rear"]))
     blocking.set_count(v[("TE", 0)], v[("W", 0)], int(p["n_wake"]))
     blocking.set_count(v[("LE", 0)], v[("A", 0)], n_normal)
     blocking.set_count(v[("LE", 0)], v[("LE", 1)], int(p["n_span"]))
     h_wall = float(p["h_wall"] or 0.1 * c / n_normal)
-    h_le = float(p["h_le"] or 0.05 * c / int(p["n_front"]))
-    h_te = float(p["h_te"] or 0.5 * h_le)
+    n_front = int(p["n_front"])
+    # h_le: the cell size at the up / lo points, by default the (even) front cells' own size there, so the grid line
+    # round the wing has no jump at the end of the front blocks; h_te at the trailing edge: half of it
+    front = [max(np.hypot(*np.subtract(st[key], st["le"])) for key in ("up", "lo")) for st in stations]
+    h_les = [float(p["h_le"] or 1.1 * f / n_front) for f in front]
     blocking.set_law(v[("LE", 0)], v[("A", 0)], {"kind": "geometric", "h1": h_wall})       # all normal edges
     if open_tip:
-        n_beyond = int(p["n_beyond"] or max(2, int(p["n_span"]) // 2))
-        blocking.set_count(v[("LE", 1)], v[("LE", 2)], n_beyond)
-        # span cells shrink to h_tip at the tip from both sides (the tip vortex and the tip's edge)
+        h_le, h_te = h_les[1], float(p["h_te"] or 0.5 * h_les[1])
+        # span cells shrink to h_tip at the tip from both sides (the tip vortex and the tip's edge); beyond the tip
+        # enough cells that they grow by at most 1.2 from one to the next
         h_tip = float(p["h_tip"] or 0.25 * (y1 - y0) / int(p["n_span"]))
-        blocking.set_law(v[("LE", 0)], v[("LE", 1)], {"kind": "geometric", "h1": h_tip})
+        n_beyond = int(p["n_beyond"] or beyond_cells(h_tip, float(hi[1]) - y1))
+        blocking.set_count(v[("LE", 1)], v[("LE", 2)], n_beyond)
         blocking.set_law(v[("LE", 1)], v[("LE", 0)], {"kind": "geometric", "h1": h_tip})
         blocking.set_law(v[("LE", 1)], v[("LE", 2)], {"kind": "geometric", "h1": h_tip})
-    for k in (0, 1):                          # along the wing only (the box sides keep even cells)
-        for mid in ("UP", "LO"):
+        # across the tip face (the cap's lines from its inner point X to the outline, and on round the nose): h_le
+        # at X, where they continue the chord line X - TE, and h_wall at the outline, where they go on as the wall-
+        # normal lines of the blocks outside it; no jump in cell size along any grid line
+        half = float(np.hypot(*np.subtract(blocking.vertices[v[("UP", 1)]], blocking.vertices[v[("X", 1)]])[[0, 2]]))
+        n_across = int(p["n_across"] or max(2, round(2.0 * half / (h_le + h_wall))))
+        blocking.set_count(v[("UP", 1)], v[("X", 1)], n_across)
+        blocking.set_law(v[("X", 1)], v[("UP", 1)], {"kind": "tanh", "h1": h_le, "h2": h_wall})
+    for k in range(len(ys)):                  # along the wing and its outline beyond the tip
+        h_le = h_les[min(k, 1)]
+        h_te = float(p["h_te"] or 0.5 * h_le)
+        for mid in ("UP", "LO") + (("X",) if k >= 1 and open_tip else ()):
             blocking.set_law(v[(mid, k)], v[("TE", k)], {"kind": "tanh", "h1": h_le, "h2": h_te}, linked=False)
         blocking.set_law(v[("TE", k)], v[("W", k)], {"kind": "geometric", "h1": h_te}, linked=False)
+    # box sides: each starts with the size of the cells of the grid line it continues (no jumps)
+    from aeroflowsim.blocking.smart_spacing import cell_sizes
+    h_a = float(cell_sizes(blocking, v[("LE", 0)], v[("A", 0)])[-1])
+    h_dt = float(cell_sizes(blocking, v[("D0", 0)], v[("DT", 0)])[-1])
+    for k in range(len(ys)):                  # one edge at a time: their linked edges are the wing's own
+        for a, b_, h in (("A", "U0", h_a), ("A", "D0", h_a), ("DT", "DW", h_dt), ("UT", "UW", h_dt)):
+            blocking.set_law(v[(a, k)], v[(b_, k)], {"kind": "geometric", "h1": h}, linked=False)
     return {"blocks": made, "vertices": v}
 
 

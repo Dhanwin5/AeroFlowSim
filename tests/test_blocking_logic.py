@@ -471,3 +471,63 @@ def test_projection_stays_on_the_trimmed_wall_past_a_sharp_throat(nozzle):
                 rq = float(np.hypot(q[1], q[2]))
                 assert rq >= rt * (1.0 - 1e-6)
                 assert rq == pytest.approx(float(np.interp(q[0], x, r)), rel=1e-5)
+
+
+@pytest.fixture(scope="module")
+def wing(tmp_path_factory):
+    """A straight, untapered NACA 0012 wing (chord 0.3 m, span 0.6 m, flat tip, sharp trailing edge) from a STEP file,
+    in a half box (root on the symmetry plane), so the tip is open: blocks go on beyond it to the far side."""
+    from aeroflowsim.geometry_model.kernel import gmsh_session
+    from aeroflowsim.geometry_model.operations3d import Enclosure3D, ImportSolid
+    path = tmp_path_factory.mktemp("wing") / "wing.step"
+    c, span = 0.3, 0.6
+    x = 0.5 * (1.0 - np.cos(np.linspace(0.0, np.pi, 61)))
+    t = 0.6 * (0.2969 * np.sqrt(x) - 0.126 * x - 0.3516 * x**2 + 0.2843 * x**3 - 0.1036 * x**4)
+    t[-1] = 0.0                                                         # a sharp trailing edge
+    with gmsh_session() as gmsh:
+        occ = gmsh.model.occ
+        upper = [occ.addPoint(c * xi, 0.0, c * ti) for xi, ti in zip(x, t)]
+        lower = [upper[0]] + [occ.addPoint(c * xi, 0.0, -c * ti) for xi, ti in zip(x[1:-1], t[1:-1])] + [upper[-1]]
+        loop = occ.addCurveLoop([occ.addSpline(upper), occ.addSpline(lower[::-1])])
+        face = occ.addPlaneSurface([loop])
+        occ.extrude([(2, face)], 0.0, span, 0.0)
+        occ.synchronize()
+        gmsh.write(str(path))
+    doc = GeometryDocument([ImportSolid("op1", file=str(path), unit="m"),
+                            Enclosure3D("op2", kind="box", upstream=5.0, downstream=8.0, lateral=5.0, half=True)],
+                           dimension=3)
+    ctx = ReplayContext(folder=path.parent)
+    return doc, ctx, replay(doc, ctx), c
+
+
+def test_wing_template_meshes_an_open_tip(wing):
+    """The wing C-grid on a straight wing with an open (flat) tip: recognised as a wing, the tip's cap blocks give
+    hexahedra and prisms only (prisms along the tip's trailing edge and the cap's inner line), all with a positive
+    determinant above 0.3, worst non-orthogonality below 50 deg (beyond the tip no worse than root to tip), the wall
+    nodes on the CAD wing, the template passes its own spacing rules; a remade blocking after a change is not stale."""
+    from aeroflowsim import mesh_quality
+    from aeroflowsim.blocking import smart_spacing
+    from aeroflowsim.mesh import WEDGE
+    doc, ctx, built, c = wing
+    root, tip, lo, hi = BL.wing_shape(built)
+    assert root["y"] == pytest.approx(0.0, abs=1e-9) and tip["y"] == pytest.approx(0.6) and hi[1] > tip["y"] + 0.1
+    assert root["te"][0] - root["le"][0] == pytest.approx(c, rel=1e-3)
+    s = BL.suggest(built, "coarse")
+    assert s.name == "wing_cgrid" and any("tip" in r for r in s.reasons)
+    new = BL.with_template(doc, s)
+    b = BL.View(new).blocking
+    assert smart_spacing.smooth_transitions(b) == [] and smart_spacing.steep_growth(b) == []
+    mesh = blocked_mesh(new, ctx)
+    assert set(np.unique(mesh.cell_types)) == {HEXAHEDRON, WEDGE} and mesh.cell_volumes.min() > 0.0
+    assert np.nanmin(mesh_quality.determinant(mesh)) > 0.3
+    no = mesh_quality.non_orthogonality(mesh)
+    beyond = mesh.cell_centres[:, 1] > tip["y"]
+    assert no.max() < 50.0 and no[beyond].max() <= no[~beyond].max() + 0.01
+    with open_cad(new, ctx) as cad:
+        walls = [f for f, (name, kind) in cad.surfaces().items() if name == "wall"]
+        ids = mesh.face_nodes[mesh.patch("wall").faces]
+        nodes = mesh.nodes[np.unique(ids[ids >= 0])]
+        gap = np.min([np.linalg.norm(np.asarray(cad.project(f, nodes)) - nodes, axis=1) for f in walls], axis=0)
+        assert gap.max() < 1e-9 * c                                  # every wall node on the CAD wing
+    assert {p.name for p in mesh.patches} >= {"wall", "farfield", "symmetry"}
+    assert BL.stale_template(new, built) == ""
