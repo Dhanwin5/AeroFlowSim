@@ -551,3 +551,6 @@ this stage opens unchanged.
   their numerical uncertainty. The low order of the mass flow (0.55; the axisymmetric reference shows 0.94) is
   noted, not explained. Next: propose tolerances to the user, then register. Old (buggy) runs kept in
   validation/results/blocked_nozzle/before_fix/.
+* **25. Butterfly nozzle registered** (23 Nov 2026): tolerances agreed with the user (mass flow and thrust 2.5 %, Isp
+  0.5 %); validation/blocked_nozzle (fine level 204,120 hexahedra vs the axisymmetric nozzle extrapolated from 200x40 /
+  400x80 / 800x160): PASS, mass flow 1.01117, thrust 1.0101, Isp 0.998933 (report read). Report: 36 of 37 pass.
