@@ -119,3 +119,15 @@ Final (design 3, 23 Nov 2026), M6 in the validation box:
 Beyond the tip the worst non-orthogonality is 46.8 / 47.2 / 47.4 deg: no worse than root -> tip (gate: within 10 deg).
 Also found: a STEP read as millimetres (a 1.2 mm M6) is not recognised as a wing: the workspace's drawing triangles
 are too coarse at that size to find the nose (gap register).
+
+### 23 Nov 2026: flow study, coarse level (merged into main first: fast-forward, 1,536 fast tests pass)
+
+`tools/blocked_wing_study.py run coarse` (Euler, M 0.8395, 3.06 deg, as validation/onera_m6), 189,440 cells:
+12,000 iterations NOT converged (20 min). Rerun to 30,000 (47 min, history in
+validation/results/blocked_wing/coarse_30k_history.npz): the residual falls 4.6 orders by iteration ~7,500 and then
+stays at 1.6-3.5e-5 (no limit on the CFL, no positivity events, limiter frozen at 1,876); the tolerance is 1e-6.
+Forces have settled to 8-9 digits: CL (side force) 0.28434967, CD 0.01338161, and the Cp RMS per section is the same as
+after 12,000 iterations: 0.0674 / 0.0692 / 0.0703 / 0.0697 / 0.1052 / 0.0732, mean 0.0759 (tetrahedra, 612k cells:
+0.0945). NOT a result yet: the software's verdict is "not converged". Medium and fine not run (stopped, decision with
+the user): either find where the residual stalls (likely the row of thin prisms along the tip's TE, volume ratio 220;
+a controlled test: residual map of the last iterations) or judge convergence on the monitors.

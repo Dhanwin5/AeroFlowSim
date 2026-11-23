@@ -11,7 +11,8 @@ validation case's: external_3d, Euler, M 0.8395, incidence 3.06 deg given as the
 (validate.section_cp), RMS per section and the mean of the six (the tetrahedral mesh of the validation case: 0.0945).
 
 Usage:  python tools/blocked_wing_study.py mesh LEVEL     the mesh only: cells and quality numbers
-        python tools/blocked_wing_study.py run LEVEL      one flow run (JSON in validation/results/blocked_wing/)
+        python tools/blocked_wing_study.py run LEVEL [MAX_ITER TAG]   one flow run (JSON + convergence history in
+                                                          validation/results/blocked_wing/)
         python tools/blocked_wing_study.py table          the table of all finished runs
 """
 
@@ -56,12 +57,12 @@ def blocked_mesh(level):
     return mesh, quality
 
 
-def run(level):
+def run(level, max_iter=12000, tag=""):
     mesh, quality = blocked_mesh(level)
     print(json.dumps(quality), flush=True)
     area = 0.5 * (V.C_ROOT + V.chord_at(V.B)) * V.B
     params = {"mach": V.MACH, "alpha": 0.0, "beta": V.INCIDENCE, "half_domain": True, "reference_area": 2.0 * area,
-              "reference_length": 0.64607, "max_iter": 12000}
+              "reference_length": 0.64607, "max_iter": int(max_iter)}
     out = aeroflowsim.run_case("cases/external_3d", params, mesh=mesh)
     r = out.result
     rms = {}
@@ -79,7 +80,10 @@ def run(level):
            "time": float(r.key_numbers["wall_time"][0]), "rms": rms, "cp_rms": float(np.mean(list(rms.values()))),
            "CL": float(r.key_numbers.get("Cy", (float("nan"),))[0]), "CD": float(r.key_numbers["Cd"][0])}
     OUT.mkdir(parents=True, exist_ok=True)
-    (OUT / f"{level}.json").write_text(json.dumps(row, indent=1))
+    np.savez(OUT / f"{level}{tag}_history.npz", residuals=np.asarray(r.residuals, float),
+             **{k: np.asarray(v) for k, v in r.series.items()})                  # convergence history, monitors
+    row["info"] = {k: v for k, v in r.info.items() if isinstance(v, (int, float, str, bool))}
+    (OUT / f"{level}{tag}.json").write_text(json.dumps(row, indent=1))
     print(json.dumps(row), flush=True)
 
 
@@ -97,6 +101,6 @@ if __name__ == "__main__":
     if command == "mesh":
         print(json.dumps(blocked_mesh(sys.argv[2])[1]))
     elif command == "run":
-        run(sys.argv[2])
+        run(sys.argv[2], *(sys.argv[3:5]))
     else:
         table()
