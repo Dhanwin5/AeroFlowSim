@@ -2157,6 +2157,50 @@ pyramids + 17,560 tetrahedra in 1.8 s, volume = CAD fluid volume to 6e-7).
 wall-normal clustering of a C-grid), the interface quads are long and thin and no pyramid / tetrahedron can follow
 them (tried: non-orthogonality 90 deg). Blocks must then continue past the tip (the wing C-grid template, open).
 
+### 13o.16 The wing C-grid and its open tip (`templates.wing_blocks`, `blocking_logic.suggest_wing`)
+
+**Root to tip.** In every cross-section (x along the chord, z up) six blocks: front upper A-LE-UP-U0, rear upper
+UP-TE-UT-U0, wake upper TE-W-UW-UT and their mirror images below. The leading edge is a corner of two blocks (90 deg of
+fluid each), the sharp trailing edge of four, the wake line runs from the trailing edge to the outflow. UP / LO are the
+surface points within 1-15 % chord whose normal points most nearly at the box's front corner, so the block edge UP-U0
+leaves the wall at about right angles.
+
+**Beyond a flat tip** (the box goes on past the tip, as the enclosure tool always makes it) the six blocks go on to the
+far side and the wing's outline is filled by four cap blocks around an inner point X on the chord line below UP / LO:
+
+    nose:  cu = (LE, UP, X, X)   cl = (LO, LE, X, X)      polar quarter-discs, collapsed at X (prisms along X)
+    rear:  ru_cap = (UP, TE, TE, X)   rl_cap = (X, TE, TE, LO)   collapsed at the sharp trailing edge (prisms along TE)
+
+Counts round the outline are front, rear, rear, front: no single quadrilateral can take them (opposite sides would
+need n_front = n_rear), and a quadrilateral with a corner at the round nose has 180 deg there. Collapsed edges give
+prisms (`mesher._wedge`) where the geometry is a point anyway: X (four 90-deg corners round it) and the sharp trailing
+edge. The tip face is covered by lines over the tip from the upper to the lower outline (the C-O surface grid); the
+wall-normal direction of the tip face is the span direction of the cap blocks (h_tip, geometric).
+
+**Straight prisms beyond the tip.** The outline on the far side is an exact copy of the tip's (`Blocking.copy_edge`:
+the edge's nodes are the source edge's nodes moved by the vertex offset, ends included). Beyond the tip the cells are
+up to 2.6 m long and 0.1 mm thick near the trailing edge (the wall clustering carried to the far side); a difference
+of 10 um between the two ends twists such a needle enough that its centroid moves along y and the face
+non-orthogonality reaches 90 deg (measured, design 2d of the stage log). With exact copies every cell is a right prism.
+
+**Spacing without jumps.** Along each grid line the cell size is continuous (the template passes its own smart
+spacing rules, 13o.13): h_le = the front cells' own size at UP / LO; along the chord h_le -> h_te = h_le / 2 (tanh);
+across the cap h_le at X (where the line continues the chord line X - TE) -> h_wall at the outline (where it continues
+as a wall-normal line); box sides start with the last cell of the line they continue; the wake and the span beyond the
+tip have enough cells for growth <= 1.2 at the coarse level, times 1.5 per level (one refinement family).
+
+**What is left: a volume ratio at the tip's trailing edge.** Next to the sharp trailing edge the tip face is
+h_te tan(theta_TE) thick, the cells outside it h_wall tall: neighbour volume ratio about 2 h_wall n_across /
+(h_te tan theta_TE): 220 / 323 / 521 on the M6 (coarse / medium / fine), in one row of prisms along the tip's trailing
+and leading edge lines (600 cells at coarse). Clustering the outside cells at the trailing edge was measured: it moves
+the defect into 16,000 skewed far-field cells (> 50 deg), so it is not done. Everywhere else: non-orthogonality 47 deg,
+the same beyond the tip as root to tip, determinant >= 0.41, volume ratio 1.8.
+
+Failed designs (measured, ONERA M6 coarse): tetrahedra beyond the tip (interface through wall-clustered cells: 90-deg
+slivers, volume ratio 1,189); one cap block (counts); three caps with a thin rear cap mapped as a quadrilateral (folds,
+179 inverted cells); a cap collapsed at the round leading edge (flat prisms, 89 deg); helper surfaces for the whole
+outline beyond the tip (inverted cells at the nose); Winslow smoothing (90 deg). Details: docs/roadmap/wing_tip_blocking.md.
+
 ## 14. New shapes, nozzle contours and intakes (Shapes, grids and mesh import stage, part 1)
 
 Code: `aeroflowsim/shapes/` (one `.toml` + `.py` per shape), `aeroflowsim/nozzle_contours.py`,

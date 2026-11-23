@@ -261,7 +261,13 @@ a structured grid of hexahedra instead of tetrahedra and prism layers. For a rou
    template that fits the geometry is chosen for you: an **O-grid around a round body** (sphere, capsule, blunt nose
    in a free stream), an **O-grid around a pointed cone** (the tip is a block corner, so no cell collapses there), or
    a **butterfly O-grid** in a duct or nozzle (a square core along the axis with a ring of blocks out to the wall, cut
-   at the inlet, the start of the convergence, the throat and the exit; the cells grow smoothly with the radius). The
+   at the inlet, the start of the convergence, the throat and the exit; the cells grow smoothly with the radius), or a
+   **wing C-grid** for a wing in a half domain (root on the symmetry plane, span along +y; imported from STEP, e.g.
+   the ONERA M6): six blocks per cross-section round the wing and its wake, and beyond a flat tip four cap blocks that
+   fill the wing's outline out to the far side (prisms along the tip's sharp trailing edge and along one inner line;
+   every other cell a hexahedron). The cells beyond the tip are straight copies of the tip's, so the wall spacing
+   carried out there stays well shaped; the only large neighbour-volume ratio is in one row of cells along the tip's
+   trailing edge, where the tip itself is only a fraction of a millimetre thick. The
    reasons are shown under the button (body radius, symmetry planes found, where the shock shell or the throat is).
    For a round body the shell of shock-aligned cells is placed outside the bow shock estimated for the Mach number
    of the Setup step; if you change the Mach number later, the tab offers to remake the blocks. Edges in green

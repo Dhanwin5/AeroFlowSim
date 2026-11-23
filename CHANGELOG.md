@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased - Wing tip blocking (November 2026)
+
+Nothing is released or announced. **No solver code changed; `validation/report.md` is untouched.**
+
+- **Wing C-grid template** (Blocking tab, "Blocks from a template" on a wing in a half domain): six blocks per
+  cross-section from root to tip and, beyond a flat tip, four cap blocks that fill the wing's outline out to the far
+  side (prisms along the tip's sharp trailing edge and along one inner line, every other cell a hexahedron). ONERA M6
+  in the validation box: 189,440 / 644,256 / 2,184,624 cells (coarse / medium / fine), none negative, determinant
+  >= 0.41, worst non-orthogonality 47 deg (the same beyond the tip as root to tip); the largest neighbour-volume ratio
+  (220 / 323 / 521) is in one row of cells along the tip's trailing edge, where the tip is about 0.1 mm thick.
+- Blocking: an edge can be an exact copy of another (`Blocking.copy_edge`, used for the wing's outline on the far
+  side, so the cells beyond the tip are straight prisms).
+- Fixed (wing template, never released): the lower front edge kept 8 cells at every level; cell-size jumps at the box
+  sides, the up / lo points and the wake (the template now passes its own spacing rules at every level).
+- New study tool `tools/blocked_wing_study.py` (ONERA M6 on the blocked C-grid, three levels).
+
 ## Unreleased - Structured blocking, Session B: GUI, templates and export (November 2026)
 
 Nothing is released or announced. **Solver change:** the monotone limiter freeze (a frozen limiter may only fall and is never above the live one; the HLLC/HLLE weight may only rise), which removed the positivity fallbacks of the sphere wake. **Validated numbers that moved** (full run read 20 Nov 2026; 35 of 36 cases pass, the cylinder on triangles fails as before): NACA 0012 Mach 0.8 Cl 0.3352 -> 0.3436 on the fine mesh (SHORTFALL -> PASS, error 4.8 -> 2.4 %, tolerance 3 %; all three meshes now converge, the middle one had a limit cycle), Cd 0.02174 -> 0.02220; ONERA M6 mean Cp RMS 0.0996 -> 0.0945, CL 0.2875 -> 0.2883, CD 0.0158 -> 0.0163; Mach 3 cylinder on triangles converges now (5,912 iterations; was 20,000) with stand-off 0.70271 -> 0.70278 R (still FAIL); 3D quarter nozzle mass-flow ratio 1.00507 -> 1.00522, thrust 1.00222 -> 1.00239; sphere (forebody convergence, rerun) converges in 1,366 iterations (was 20,000, not converged), stand-off 0.215423 R, nose entropy 1.00584 -> 1.00587; other changes in the 6th digit.

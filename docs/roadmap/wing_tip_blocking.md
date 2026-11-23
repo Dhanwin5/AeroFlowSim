@@ -82,4 +82,40 @@ the interface would cut wall clustering) -> undo -> reopen the project.
 
 ## Progress log
 
-(empty)
+### 23 Nov 2026: the tip topology, chosen by experiment (ONERA M6, coarse unless stated)
+
+Measured with the template's own mesh of the M6 STEP in the validation box (upstream 5, downstream 8, lateral 5 L,
+half). Root -> tip on its own (before this stage): non-orthogonality 46.8 deg, volume ratio 3.7, determinant 0.43.
+
+| # | design (one change at a time) | bad cells | min det | max non-orth | max vol. ratio | kept? |
+|---|---|---:|---:|---:|---:|---|
+| 0 | three caps of ledger 22 (UP-TE-LO-X, nose caps with Z) - reproduced | 179 | -26.9 | 180 | 2,562 | no: folds |
+| 1 | C-O tip, two caps collapsed at the tip LE and TE: (LE, UP, LO, LE), (UP, TE, TE, LO) | 0 | 0.27 | 89.3 | 79 | no: the round nose has 180 deg at the tip LE, the LE prisms are flat |
+| 2 | inner point X on the chord line below UP / LO: nose = two polar quarter-discs collapsed at X (cu, cl), rear = two caps collapsed at the sharp TE (ru_cap, rl_cap) | 0 | 0.26 | 89.7 | 128 | topology kept |
+| 2a | + n_beyond = n_span (growth 1.77 -> 1.3) | 0 | 0.40 | 88.8 | 134 | no effect on the cause |
+| 2b | + chord line X - TE and the far-side outline get the wing's tanh law (they had even cells) | 0 | 0.13 | 35 at the tip, 89.7 far out | 249 | kept |
+| 2c | + whole beyond-tip outline sides tied to a helper surface (tip section swept along y) | 121 | -1.6e10 | 180 | 8,526 | no: two surfaces on the nose edge, 7x slower |
+| 2d | + far-side outline edges tied to the tip section as curves | 0 | 0.33 | 90.0 | 125 | no: 10 um differences x needle cells 2.6 m long |
+| 2e | + far-side outline = EXACT copy of the tip's (new `Blocking.copy_edge`, corners included) | 0 | **0.43** | **46.8** | 83 | **kept**: cells beyond the tip are straight prisms |
+| 2f | + across the cap geometric from X (growth 1.3), medium | 0 | 0.44 | 47.2 | 112 (was 124) | replaced by 3 |
+| 3 | spacing without jumps (the template's own smart rules at every level, on a straight NACA wing and the M6): h_le = front cell size, cap lines h_le at X -> h_wall at the outline, box sides start with the size of the line they continue, wake and beyond-tip counts from the geometry (growth <= 1.2 at coarse, x 1.5 per level); bug found: the lower front edge LE-LO never got n_front (8 cells at every level) | 0 | 0.41 | 47.2 | 220 (tip TE); root -> tip 1.8 | **kept** |
+| 3a | wall-normal lines from the TE start at f x h_te (f = 0.25 / 0.5 / 1 / 2) | 0 | 0.40 | 65 / 62 / 59 / 56 | 15 / 30 / 61 / 123 | no: f = 0.5 has 16,508 cells above 50 deg, f = 0 none |
+| 3b | + 20 Winslow sweeps (mesher smooth) | 0 | 0.21 | 89.8 | 24 | no |
+
+Why the high volume ratio stays (design 3): next to the sharp trailing edge the tip face is only h_te x tan(theta_TE)
+thick (about 0.1 mm), while the cells just outside the outline are h_wall tall. It scales as h_wall / h_te, so it
+grows with refinement. It touches 600 prisms at coarse (one row along the tip's TE and LE lines, every span layer
+beyond the tip); no cell is above 50 deg non-orthogonal. Clustering the outside cells at the TE (3a) only moves the
+problem into 16,000 skewed far-field cells. Not tried: a blunt TE (geometry change, the user's decision).
+
+Final (design 3, 23 Nov 2026), M6 in the validation box:
+
+| level | cells (hexahedra + prisms) | negative | min det | max non-orth | max vol. ratio (tip TE) | vol. ratio root -> tip |
+|---|---:|---:|---:|---:|---:|---:|
+| coarse | 189,440 (188,840 + 600) | 0 | 0.41 | 47.2 | 220 | 1.8 |
+| medium | 644,256 | 0 | 0.45 | 47.4 | 323 | 1.8 |
+| fine | 2,184,624 | 0 | 0.47 | 47.6 | 521 | 1.8 |
+
+Beyond the tip the worst non-orthogonality is 46.8 / 47.2 / 47.4 deg: no worse than root -> tip (gate: within 10 deg).
+Also found: a STEP read as millimetres (a 1.2 mm M6) is not recognised as a wing: the workspace's drawing triangles
+are too coarse at that size to find the nose (gap register).
