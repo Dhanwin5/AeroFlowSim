@@ -429,7 +429,7 @@ def cone_geometry(settings=None):
     return b, g
 
 
-WING_DEFAULTS = {"root": None, "tip": None, "box": None, "n_front": 12, "n_across": None, "n_rear": 48, "n_wake": 32, "n_normal": 32,
+WING_DEFAULTS = {"root": None, "tip": None, "box": None, "n_front": 12, "n_across": None, "wake_relax": 10.0, "n_rear": 48, "n_wake": 32, "n_normal": 32,
                  "n_span": 32, "n_beyond": None, "h_wall": None, "h_le": None, "h_te": None, "h_tip": None}
 WING_POINTS = ("le", "te", "up", "lo")
 
@@ -574,6 +574,14 @@ def wing_blocks(blocking, op=None, **settings) -> dict:
     from aeroflowsim.blocking.smart_spacing import cell_sizes
     h_a = float(cell_sizes(blocking, v[("LE", 0)], v[("A", 0)])[-1])
     h_dt = float(cell_sizes(blocking, v[("D0", 0)], v[("DT", 0)])[-1])
+    if p["wake_relax"]:
+        # the wake line's clustering relaxes towards the outflow: there the first cell is wake_relax x h_wall. With
+        # h_wall carried to the outflow the wake-line cells far downstream (metres long, millimetres thick) held the
+        # M6 residual at 2e-5 (79 % of it in 100 such cells); relaxed, it falls to 4e-6 (stage log, 24 Nov 2026)
+        for k in range(len(ys)):
+            for out in ("UW", "DW"):
+                blocking.set_law(v[("W", k)], v[(out, k)], {"kind": "geometric", "h1": float(p["wake_relax"]) * h_wall},
+                                 linked=False)
     for k in range(len(ys)):                  # one edge at a time: their linked edges are the wing's own
         for a, b_, h in (("A", "U0", h_a), ("A", "D0", h_a), ("DT", "DW", h_dt), ("UT", "UW", h_dt)):
             blocking.set_law(v[(a, k)], v[(b_, k)], {"kind": "geometric", "h1": h}, linked=False)

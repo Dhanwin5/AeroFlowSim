@@ -11,7 +11,7 @@ validation case's: external_3d, Euler, M 0.8395, incidence 3.06 deg given as the
 (validate.section_cp), RMS per section and the mean of the six (the tetrahedral mesh of the validation case: 0.0945).
 
 Usage:  python tools/blocked_wing_study.py mesh LEVEL     the mesh only: cells and quality numbers
-        python tools/blocked_wing_study.py run LEVEL [MAX_ITER TAG]   one flow run (JSON + convergence history in
+        python tools/blocked_wing_study.py run LEVEL [MAX_ITER TAG SETTINGS_JSON]   one flow run (JSON + convergence history in
                                                           validation/results/blocked_wing/)
         python tools/blocked_wing_study.py table          the table of all finished runs
 """
@@ -32,7 +32,7 @@ from validation.onera_m6 import validate as V  # noqa: E402
 OUT = ROOT / "validation" / "results" / "blocked_wing"
 
 
-def blocked_mesh(level):
+def blocked_mesh(level, extra=None):
     """The blocked mesh of one level and its quality numbers."""
     from aeroflowsim import mesh_quality as Q
     from aeroflowsim.geometry_model import GeometryDocument, ReplayContext
@@ -40,13 +40,17 @@ def blocked_mesh(level):
     from aeroflowsim.geometry_model.operations3d import Enclosure3D, ImportSolid
     from aeroflowsim.gui import blocking_logic as BL
     from aeroflowsim.workspace_mesh import blocked_mesh as make
-    out_dir = (ROOT / "validation" / "results").resolve()
+    import tempfile
+    out_dir = Path(tempfile.gettempdir()) / "aeroflowsim_blocked_wing"     # its own copy: the tracked file stays
+    out_dir.mkdir(exist_ok=True)
     step = V.write_step((out_dir / "onera_m6.step").resolve())
     doc = GeometryDocument([ImportSolid("wing", file=str(step), unit="m", role="solid"),
                             Enclosure3D("domain", kind="box", upstream=5.0, downstream=8.0, lateral=5.0, half=True)],
                            dimension=3)
     ctx = ReplayContext(folder=out_dir)
-    new = BL.with_template(doc, BL.suggest(replay(doc, ctx), level))
+    suggestion = BL.suggest(replay(doc, ctx), level)
+    suggestion.settings.update(extra or {})                  # template settings of an experiment
+    new = BL.with_template(doc, suggestion)
     t0 = time.time()
     mesh = make(new, ctx)
     det, no, vr = Q.determinant(mesh), Q.non_orthogonality(mesh), Q.volume_ratio(mesh)
@@ -57,8 +61,8 @@ def blocked_mesh(level):
     return mesh, quality
 
 
-def run(level, max_iter=12000, tag=""):
-    mesh, quality = blocked_mesh(level)
+def run(level, max_iter=12000, tag="", extra=None):
+    mesh, quality = blocked_mesh(level, extra)
     print(json.dumps(quality), flush=True)
     area = 0.5 * (V.C_ROOT + V.chord_at(V.B)) * V.B
     params = {"mach": V.MACH, "alpha": 0.0, "beta": V.INCIDENCE, "half_domain": True, "reference_area": 2.0 * area,
@@ -101,6 +105,6 @@ if __name__ == "__main__":
     if command == "mesh":
         print(json.dumps(blocked_mesh(sys.argv[2])[1]))
     elif command == "run":
-        run(sys.argv[2], *(sys.argv[3:5]))
+        run(sys.argv[2], *(sys.argv[3:5]), *([json.loads(sys.argv[5])] if len(sys.argv) > 5 else []))
     else:
         table()

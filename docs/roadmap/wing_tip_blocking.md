@@ -131,3 +131,20 @@ after 12,000 iterations: 0.0674 / 0.0692 / 0.0703 / 0.0697 / 0.1052 / 0.0732, me
 0.0945). NOT a result yet: the software's verdict is "not converged". Medium and fine not run (stopped, decision with
 the user): either find where the residual stalls (likely the row of thin prisms along the tip's TE, volume ratio 220;
 a controlled test: residual map of the last iterations) or judge convergence on the monitors.
+
+### 24 Nov 2026: where the coarse residual stalls (user: "diagnose the stall")
+
+Tool `tools/blocked_wing_residual_map.py` (run 9,000 iterations, rebuild the solver on the final state with its frozen
+limiter, each cell's share of the sum of R^2 that the solver's RMS residual is made of).
+* Baseline: 79 % of the stalled residual in 100 cells. (A) wake-line cells far downstream (x 4-10 m) in the last span
+  layer next to the far side: h_wall (2.6 mm) thick, metres long - the wall clustering carried along the wake to the
+  outflow; (B) about 8 cells on the upper surface near the tip (x 0.77 m, y 1.07-1.12 m, ~17 % local chord), just
+  behind the tip's front block edge, where the forward shock meets the tip. NOT the thin prisms at the tip's TE.
+  (A first map weighted the cells by their time step and pointed at the inflow region: wrong measure, discarded.)
+* One change: wake-line clustering relaxed towards the outflow (first cell 10 h_wall at the outflow side, W - UW /
+  W - DW). Residual at 9,000 iterations 2.6e-5 -> 5.9e-6, (A) gone from the map. Full run 20,000 iterations: falls
+  5.4 orders, then 4-6e-6 (tolerance 1e-6): still "not converged". Forces and Cp unchanged: CL 0.28439, CD 0.01339,
+  mean Cp RMS 0.07586 (was 0.07585). Mesh: non-orthogonality 47.2 -> 51.0 deg (wake blocks), the rest unchanged.
+  Kept as the template default (`wake_relax` = 10).
+* Left: cluster (B). Next controlled tests: is it the block edge UP - U0 crossing the shock (move UP), the span
+  clustering at the tip (h_tip), or the frozen limiter at a shock (a solver question, not the mesh)?
