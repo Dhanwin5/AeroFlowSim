@@ -449,3 +449,25 @@ def test_cone_suggestion_and_blocked_mesh(cone, sphere, nozzle):
     longer = replay(doc, ReplayContext(case, {**params, "length": params["length"] * 1.2}))
     assert "remake" in BL.stale_template(new, longer)
     assert BL.stale_template(BL.remade(new, longer), longer) == ""
+
+
+def test_projection_stays_on_the_trimmed_wall_past_a_sharp_throat(nozzle):
+    """The 3D nozzle wall is one face id made of three OpenCASCADE faces (inlet, converging, diverging cones) that meet
+    at a sharp throat. OCC's closest point lies on the UNTRIMMED surface: a point just downstream of the throat used to
+    land on the converging cone carried on past the throat, up to 3.3 % inside the real wall, which made a dip below
+    the throat in every blocked mesh and lowered the mass flow (found 22 Nov 2026). Points round the throat must land
+    on the wall: radius equal to the contour radius at their x, never below the throat radius."""
+    case, params, ctx, doc, built = nozzle
+    wall = case.module.geometry(params)
+    x, r = np.asarray(wall.x), np.asarray(wall.r)
+    it = int(np.argmin(r))
+    xt, rt = float(x[it]), float(r[it])
+    with open_cad(doc, ctx) as cad:
+        for dx in (-0.02, -0.005, 0.0005, 0.002, 0.005, 0.02):            # in throat radii, both sides
+            for angle in (5.0, 45.0, 85.0):
+                xp = xt + dx * rt
+                pt = np.array([xp, 0.9 * rt * np.cos(np.radians(angle)), 0.9 * rt * np.sin(np.radians(angle))])
+                q = cad.project("op1:wall", pt[None, :])[0]
+                rq = float(np.hypot(q[1], q[2]))
+                assert rq >= rt * (1.0 - 1e-6)
+                assert rq == pytest.approx(float(np.interp(q[0], x, r)), rel=1e-5)

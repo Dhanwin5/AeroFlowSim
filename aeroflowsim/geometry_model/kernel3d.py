@@ -529,10 +529,12 @@ class CadGeometry:
         for tag in self.tags[face_id]:                # the nearest of all OCC faces with this id
             grid = self._samples(tag)
             for i, p in enumerate(points):
-                q = np.asarray(self.model.getClosestPoint(2, tag, [float(x) for x in p])[0], dtype=float)
+                q, uv = (np.asarray(v, dtype=float) for v in self.model.getClosestPoint(2, tag, [float(x) for x in p]))
                 d = np.linalg.norm(grid[1] - p, axis=1)
                 k = int(np.argmin(d))
-                if d[k] < np.linalg.norm(q - p) * (1.0 - 1e-9):
+                if d[k] < np.linalg.norm(q - p) * (1.0 - 1e-9) or not _inside(uv, grid[2]):
+                    # OCC answered on the UNTRIMMED surface beyond the face's edge (e.g. a cone carried on past a
+                    # nozzle throat, inside the real wall), or far away: search again inside the parameter bounds
                     q = self._newton(tag, p, grid[0][k], grid[2])
                 dist = float(np.linalg.norm(q - p))
                 if dist < best[i]:
@@ -565,6 +567,15 @@ class CadGeometry:
 
     def curve(self, face_id):
         return None                     # CAD faces have no single parameter; edges are projected onto them
+
+
+def _inside(uv, bounds) -> bool:
+    """True if surface parameters uv lie inside the face's parameter bounds (to 1e-9 of the range): OpenCASCADE's
+    closest point lies on the face's underlying surface, which runs on past the face's edges."""
+    lo, hi = bounds
+    uv = np.asarray(uv, dtype=float)[:2]
+    tol = 1e-9 * np.maximum(hi - lo, 1e-300)
+    return bool(np.all(uv >= lo - tol) and np.all(uv <= hi + tol))
 
 
 def _unique_ids(meta) -> dict:

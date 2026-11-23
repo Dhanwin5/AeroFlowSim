@@ -1,10 +1,38 @@
 # AeroFlowSim validation report
 
-AeroFlowSim 0.3.3, generated 2026-11-20 by `python validation/run_all.py`.
+AeroFlowSim 0.3.3, generated 2026-11-23 by `python validation/run_all.py`.
 
 **Validation set: full** (all meshes of every case; run weekly and on version tags).
 
-**Overall: FAIL** (35 of 36 cases pass; 6 explained shortfall(s), see the cases marked SHORTFALL)
+**Overall: FAIL** (36 of 37 cases pass; 6 explained shortfall(s), see the cases marked SHORTFALL)
+
+## 3D quarter nozzle on a blocked butterfly O-grid vs the extrapolated axisymmetric nozzle: PASS
+
+Case: `cases/nozzle_3d`, references: `validation/blocked_nozzle/reference.toml`
+
+| Quantity | Reference | AeroFlowSim | Error % | Tolerance % | Pass/fail |
+|---|---:|---:|---:|---:|:---:|
+| Mass flow, blocked 3D quarter (x 4) / extrapolated axisymmetric | 1 | 1.01117 | 1.117 | 2.5 | PASS |
+| Vacuum thrust (exit plane), blocked 3D / extrapolated axisymmetric | 1 | 1.0101 | 1.010 | 2.5 | PASS |
+| Vacuum specific impulse, blocked 3D / extrapolated axisymmetric | 1 | 0.998933 | 0.107 | 0.5 | PASS |
+
+Sources:
+
+- cases/nozzle_axi on the same contour, Richardson-extrapolated (code-to-code consistency); tolerance from the GCI of the blocked three-mesh study (2.1 %) + margin, agreed with the user
+- cases/nozzle_axi on the same contour, Richardson-extrapolated; GCI 2.2 % + margin, agreed with the user
+- cases/nozzle_axi on the same contour, Richardson-extrapolated; GCI 0.13 % + margin, agreed with the user
+
+### Runs
+
+| Run | Cells | Iterations | Converged | Time [s] | Mass flow [kg/s] | Vacuum thrust, exit [N] | Isp vacuum [s] |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| axisymmetric 200 x 40 | 8,000 | 13,771 | yes | 22 | 6.721311e-05 | 4.711156e-02 | 71.475 |
+| axisymmetric 400 x 80 | 32,000 | 20,762 | yes | 143 | 6.700225e-05 | 4.697407e-02 | 71.490 |
+| axisymmetric 800 x 160 | 128,000 | 25,743 | yes | 707 | 6.689265e-05 | 4.690272e-02 | 71.499 |
+| blocked 3D quarter (fine) | 204,120 | 8,592 | yes | 750 | 6.752020e-05 | 4.729857e-02 | 71.432 |
+| axisymmetric, Richardson-extrapolated |  |  |  |  | 6.677403e-05 | 4.682577e-02 | 71.508 |
+
+- Inviscid, N2, the templates' default chamber state and contour. Blocked mesh: butterfly O-grid, 36 cells round a quarter, 18 core to wall (ledger 24).
 
 ## Back, Massier and Gier 45-15 deg conical nozzle: measured wall pressure (2D axisymmetric Euler, nozzle_axi): PASS
 

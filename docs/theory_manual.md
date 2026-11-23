@@ -2097,6 +2097,66 @@ The drawing triangulation of the 3D workspace sized triangles by curvature with 
 it asked for zero-size triangles, Gmsh failed and every face of the geometry was left undrawn. The smallest drawing
 size is now 1/1000 of the largest.
 
+### 13o.15 Mixed meshes: blocks near the body, tetrahedra outside (`mixed_mesh.join_tetrahedra`)
+
+Hexahedra are best where the flow has a direction (the shock layer, the wall); far away any cell will do, and
+tetrahedra fill complicated space with no blocking effort. A mixed mesh keeps blocks near the body and fills the rest
+of the fluid with tetrahedra, joined NODE FOR NODE (conformal), so the solver needs no interface treatment and
+conservation across the join is exact (a face shared by a hexahedron's pyramid and a tetrahedron is an ordinary
+interior face).
+
+**When.** The user deletes the outer blocks (or builds blocks that end inside the fluid): the outer block faces tied
+to no surface (boundary "unnamed") become the INTERFACE, and when the blocks' volume is smaller than the fluid's
+(by more than 0.1 %), `workspace_mesh.with_tetrahedra` makes the mixed mesh. Otherwise nothing changes.
+
+**1. Pyramids.** A quad cannot be a tetrahedron's face, so every interface quad gets a pyramid: base = the quad,
+apex on its outward normal at height h = min(0.5 x mean edge, 0.8 x shortest edge). Its four triangles (the caps)
+are what the tetrahedra see. The height was chosen by a study on the quarter sphere (worst neighbour volume ratio /
+worst non-orthogonality among the tetrahedra; the pure tetrahedral mesh of the same case: 5.1 / 61 deg):
+
+    h / mean edge   0.15         0.3          0.5          0.7
+    volume ratio    9.1          6.5          5.6          7.8
+    non-orth. tet   74.5 deg     68.0 deg     68.2 deg     69.9 deg   (99th percentile 70.9 / 56.1 / 50.7 / 52.9)
+    non-orth. pyr   74.5 deg     61.7 deg     46.0 deg     36.4 deg
+
+Low pyramids make thin tetrahedra on their caps; tall ones deep grooves between neighbouring pyramids; 0.5 is best.
+
+**2. Symmetry planes (the open design point of ledger 18, settled).** In a quarter or half domain the blocks lie on
+the symmetry planes. The part of a plane outside the blocks' FOOTPRINT is meshed again in its plane (Gmsh, with
+exactly the given boundary nodes), its outline made of (a) the plane's own boundary edges whose midpoint lies more
+than a quarter of their length outside the footprint, split where the interface outline ends on them, and (b) the
+footprint's boundary edges that belong to an interface quad and lie inside the plane or on its edge. An interface quad
+with an edge in the plane gets its apex direction turned parallel to the plane, so the apex never crosses it (an
+O-grid meets the plane at right angles, so the normal is already parallel). The alternatives were rejected: an apex
+projected into the plane degenerates exactly for quads at right angles to the plane (the usual case), and a row of
+prisms along the plane adds cells and a second transition for nothing. The same rule handles a flat WALL the blocks
+end on (a nozzle exit on its base): there the interface quads lie in the wall's plane and the footprint's outline is
+the lip, at whatever node spacing the blocks have (test: lip at 0.05, base at 0.1).
+A flat surface the blocks cover completely (an inlet) is dropped; a curved surface the blocks lie on (the body) is
+recognised by distance (every triangle centre within one edge length of the blocks' boundary nodes) and dropped; a
+curved surface the blocks cover only partly is refused in plain words (only flat boundaries can be shared).
+
+**3. Tetrahedra.** The caps, the re-meshed planes and the untouched outer surfaces must form a closed surface (every
+edge used by exactly two triangles; refused otherwise). Gmsh gets it as DISCRETE surfaces (its triangles are kept,
+node numbers too) and fills it with tetrahedra whose size grows from the interface like the tetrahedra round a wall:
+h(d) = min(h_max, h0 + (g - 1) d) (h0 = mean interface edge, g = the template's growth 1.2, d = distance from the caps).
+Without this field Gmsh grew the cells from the small caps too fast (worst neighbour volume ratio 8.1, now 5.6).
+
+**Checks before the mesh is returned:** every cap and outer triangle is a face of exactly one tetrahedron (Gmsh added
+no point on the boundary), every cell volume is positive, and Mesh.from_cells checks that every face is shared by two
+cells or lies on a patch. Zones: "blocked" (hexahedra) and "tetrahedra" (pyramids + tetrahedra) in Mesh.cell_zones.
+
+**Tests** (`tests/test_mixed_mesh.py`): quarter sphere in a small box joined to a large quarter box (volume = box -
+sphere to the faceting error 4e-6; the symmetry patch exactly in the two planes; closed boundary; no hexahedron shares
+a face with a tetrahedron); a duct of hexahedra whose exit joins a tetrahedral plume region with the base wall drawn
+at twice the duct's spacing (volume exact to 1e-12, the base ends at the duct's lip nodes); an open outer boundary and
+a missing interface are refused in plain words; the external_3d sphere through mesh_for (24,192 hexahedra + 864
+pyramids + 17,560 tetrahedra in 1.8 s, volume = CAD fluid volume to 6e-7).
+
+**Not for wing tips.** Where the interface cuts through cells clustered at a wall (a wing's tip plane cuts the
+wall-normal clustering of a C-grid), the interface quads are long and thin and no pyramid / tetrahedron can follow
+them (tried: non-orthogonality 90 deg). Blocks must then continue past the tip (the wing C-grid template, open).
+
 ## 14. New shapes, nozzle contours and intakes (Shapes, grids and mesh import stage, part 1)
 
 Code: `aeroflowsim/shapes/` (one `.toml` + `.py` per shape), `aeroflowsim/nozzle_contours.py`,

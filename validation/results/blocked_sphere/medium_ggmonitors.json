@@ -1,0 +1,21 @@
+{
+ "level": "medium",
+ "gradient": "Green-Gauss (node values)",
+ "extra": {
+  "convergence": "Monitors only (unsteady wake)"
+ },
+ "cells": 139968,
+ "status": "converged",
+ "iterations": 1126,
+ "converged": true,
+ "time": 84.96785116195679,
+ "positivity_total": 0,
+ "positivity_last": 0,
+ "T0_error_forebody_max": 0.03268169107630514,
+ "T0_error_forebody_mean": 0.0010762280000491007,
+ "standoff_read": 0.21816015000985345,
+ "standoff_calibrated": 0.21732352687576195,
+ "p_nose": 0.986662458865824,
+ "s_nose": 1.009811909707098,
+ "Cd": 0.9697074168690564
+}

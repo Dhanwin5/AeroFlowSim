@@ -280,6 +280,15 @@ a structured grid of hexahedra instead of tetrahedra and prism layers. For a rou
 If you change the body or the enclosure afterwards, the tab says so and offers **Remake the blocks for the new
 geometry** (the level is kept). **Remove blocking** goes back to tetrahedra and prism layers.
 
+**Blocks near the body, tetrahedra further out (mixed mesh).** Blocks pay off where the flow has a direction (the
+shock layer, the wall); far away tetrahedra are just as good and cost no blocking effort. Select the outer blocks
+(for a round body: the ring outside the shock shell) and click **Delete blocks**. Their inner faces are now tied to
+no surface: the checks say they are the interface, and the Mesh step fills the rest of the fluid with tetrahedra,
+joined to the blocks node for node through one layer of pyramids. Symmetry planes and a flat wall the blocks end on
+(a nozzle's base round its exit) are meshed round the blocks automatically. The tetrahedra start at the size of the
+block faces and grow by the template's growth rate. Keep the interface away from the wall: where it would cut through
+cells clustered at a wall (thin and long), use blocks there too.
+
 **Split here** on an edge that runs outwards from a sphere keeps the new faces round (they follow a sphere through
 the split point); the checks warn about any inner face that is flat where it should be round, with its sag in mm.
 **Export mesh...** in the Mesh step offers **CGNS structured multi-block** for a blocked mesh: one structured zone per

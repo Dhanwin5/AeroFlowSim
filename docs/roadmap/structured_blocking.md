@@ -499,3 +499,58 @@ this stage opens unchanged.
     without a smallest size failed at the tip), fixed.
   * Open in Part B: mixed meshes (part 7, design at symmetry planes, see entry 18), wing C-grid template, part 8
     registrations (tolerances with the user; the butterfly levels are now graded, so the pre-study must be redone).
+* **22. Mixed meshes done; wing C-grid tip unsolved; overnight studies** (20 Nov 2026):
+  * Full validation read (monotone freeze, run started before the forebody rule): 35 of 36 pass, cylinder on triangles
+    fails as before. Moved: NACA 0012 Mach 0.8 Cl 0.3352 -> 0.3436 fine (SHORTFALL -> PASS, all three meshes converge
+    now), ONERA M6 Cp RMS 0.0996 -> 0.0945; details in the CHANGELOG. Sphere rerun with the forebody rule: Mach 3
+    converged in 1,366 iterations (was 20,000 not converged), stand-off 0.215423 R, PASS.
+  * Part 7 mixed meshes DONE (`aeroflowsim/mixed_mesh.py`, theory manual 13o.15). The symmetry-plane design point of
+    entry 18 is settled as option (c): the plane outside the footprint is meshed again from an outline of its own
+    edges (outside the footprint) and the footprint's interface edges (inside or on it); a quad touching the plane
+    gets its apex turned parallel to it. The same rule handles a nozzle exit on its base wall at another spacing.
+    Pyramid height study (0.15 / 0.3 / 0.5 / 0.7 of the quad edge): 0.5 best. Tetrahedra graded from the interface
+    (h0 + 0.2 d): worst neighbour volume ratio 8.1 -> 5.6. Solver check: Mach 3 sphere coarse, mixed (24k hexahedra +
+    0.9k pyramids + 17.6k tetrahedra) vs all-hexahedra: stand-off 0.22140935 vs 0.22140934 R, both converged (~780
+    iterations): test `test_solver_across_the_interface_gives_the_all_hexahedra_answer`.
+  * Wing C-grid template NOT done (branch `wip/wing-cgrid`, not merged). Root -> tip: six blocks per section (front /
+    rear / wake, upper and lower; leading edge a corner of two blocks, the trailing edge of four; the front blocks end
+    where the wall normal points at the box's front corner), ONERA M6 coarse 46,080 hexahedra, all positive,
+    non-orthogonality 47 deg, volume ratio 5.5. Beyond the flat tip, measured failures: (1) tetrahedra beyond the
+    tip: the tip plane cuts the wall-clustered C-grid cells (quads 14 x 0.3 mm): tetrahedra up to 90 deg
+    non-orthogonal, volume ratio 1,189: mixed meshes must not cut wall clustering; (2) one cap block (LE, UP, TE,
+    LO): opposite sides front / rear force n_front = n_rear: 100 negative cells; (3) three caps (rear cap UP-TE-LO-X,
+    nose caps with X, Z): consistent counts, but the rear cap is a thin triangle mapped as a quad (the short side near
+    the nose paired with the whole upper surface): folds at the nose (114 negative cells). The mixed-mesh rim test
+    also needed a second criterion there (a step across the edge into the face): the CAD drew the tip outline more
+    coarsely than the blocks (chords 0.41 mm inside the leading edge); on the branch, to be merged with the tip work.
+  * Overnight (20-21 Nov): `tools/blocked_nozzle_study.py` (axisymmetric 4 grids + butterfly 17,856 / 60,480 /
+    204,120 hexahedra, one refinement family) and the blocked sphere study coarse / medium / fine with the forebody
+    rule (`tools/blocked_sphere_study.py run LEVEL gg '{"convergence": ...}' monitors`). Read both tables before any
+    registration; tolerances with the user first.
+  * Next: `docs/roadmap/wing_tip_blocking.md` (the tip topology), then part 8 registrations.
+* **23. Overnight studies read** (20 Nov 2026):
+  * Axisymmetric reference converged on all four grids (400x80: 20,762 iterations, 800x160: 25,743; values equal to
+    the unconverged ones to 1e-7): mdot extrapolated 6.6774e-5 kg/s (observed order 0.94, GCI fine 0.22 %).
+  * Butterfly family (17,856 / 60,480 / 204,120, all converged): 3D / extrapolated axi mass flow 0.9955, 0.9921,
+    0.9873 (extrapolated 0.975), thrust 0.9929, 0.9903, 0.9862, Isp 0.9973, 0.9982, 0.9988 (extrapolated 1.0003).
+    Mass flow and thrust move AWAY from 1 with refinement; faceting explains 0.03 %. Contradicts ledger 20 (old
+    template: +1.2, +0.5, -0.3 %). NOT explained: diagnose with controlled runs (one change at a time: axial law near
+    the throat, core size, mass-flow measurement plane, the faceting of the throat section) before any registration.
+  * Blocked sphere with the forebody rule: coarse / medium / fine converged in 845 / 1,126 / 1,478 iterations (21 /
+    85 / 433 s; fine was 20,000 not converged, 7,968 s); stand-off and nose values unchanged (calibrated 0.21856 /
+    0.21732 / 0.21643 R, order 0.81, GCI fine 1.3 %, extrapolated 0.2141). Not yet the target (order ~1, GCI < 0.5 %).
+* **24. Butterfly nozzle drift explained and fixed** (22-23 Nov 2026): the cause of entry 23 was the CAD projection:
+  OpenCASCADE's closest point lies on the UNTRIMMED surface, so wall nodes just past the sharp throat landed on the
+  converging cone carried on inward (up to 3.3 % inside the wall: a dip below the throat on every level, more nodes
+  in it on finer meshes). Fixed in kernel3d.CadGeometry.project (the parameters returned by getClosestPoint are
+  checked against the face's bounds; commit 4081af9, regression test). After the fix all wall nodes lie on the
+  contour to 2e-15. Study again (17,856 / 60,480 / 204,120 hexahedra, all converged), 3D / extrapolated axisymmetric:
+  mass flow 1.0208 / 1.0155 / 1.0112 (monotone, asymptotic ratio 0.996, observed order 0.55, extrapolated 0.9940,
+  GCI fine 2.1 %); thrust 1.0184 / 1.0138 / 1.0101 (extrapolated 0.9922, GCI 2.2 %); Isp 0.9976 / 0.9984 / 0.9989
+  (order 1.02, extrapolated 0.99995, GCI 0.13 %). The extrapolated values agree with the axisymmetric ones within
+  their numerical uncertainty. The low order of the mass flow (0.55; the axisymmetric reference shows 0.94) is
+  noted, not explained. Next: propose tolerances to the user, then register. Old (buggy) runs kept in
+  validation/results/blocked_nozzle/before_fix/.
+* **25. Butterfly nozzle registered** (23 Nov 2026): tolerances agreed with the user (mass flow and thrust 2.5 %, Isp
+  0.5 %); validation/blocked_nozzle (fine level 204,120 hexahedra vs the axisymmetric nozzle extrapolated from 200x40 /
+  400x80 / 800x160): PASS, mass flow 1.01117, thrust 1.0101, Isp 0.998933 (report read). Report: 36 of 37 pass.
