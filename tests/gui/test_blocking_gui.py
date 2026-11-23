@@ -225,3 +225,31 @@ def test_spacing_suggestion_apply_and_undo(qtbot, window, tmp_path):
     assert page._spacing == []
     window.undo.undo()
     assert page._spacing and page._spacing[0].rule == "smooth_transitions"
+
+
+def test_wing_gets_the_cgrid_template_in_one_undo_step(qtbot, window, tmp_path):
+    """A wing imported from STEP into a half domain: Blocks from a template gives the wing C-grid with its open tip
+    (the cap blocks beyond the tip), in one undo step; undo removes it, redo brings it back."""
+    from validation.onera_m6 import validate as m6
+    step = m6.write_step((tmp_path / "onera_m6.step").resolve())
+    project = Project.create("external_3d", tmp_path / "wing.afsproj", values={"half_domain": True})
+    window.load_project(project)
+    window.go_to("geometry")
+    page = window.pages["geometry"].page3d
+    from aeroflowsim.geometry_model.operations3d import ImportSolid
+    document = page.document.copy()
+    body = next(o for o in document.operations if o.type == "template_body")
+    body.suppressed = True                                # the imported wing replaces the template body
+    document.add(ImportSolid(file=page.project.import_file(str(step)), unit="m"), document.index(body.id) + 1)
+    page.commit(document, "Import onera_m6.step")
+    page.tabs.setCurrentWidget(page.blocking_tab)
+    page.block_level.setCurrentText("coarse")
+    page.block_make_button.click()
+    assert page.document.blocking.operations[0]["name"] == "wing_cgrid"
+    assert "tip" in page.block_reasons.text()
+    names = set(page.block_view.blocking.blocks)
+    assert any(".cu" in n for n in names) and any(".ru_cap" in n for n in names)    # the open tip's cap blocks
+    window.undo.undo()
+    assert page.block_view is None
+    window.undo.redo()
+    assert page.block_view is not None and set(page.block_view.blocking.blocks) == names
