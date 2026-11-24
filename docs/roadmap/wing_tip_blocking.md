@@ -148,3 +148,16 @@ limiter, each cell's share of the sum of R^2 that the solver's RMS residual is m
   Kept as the template default (`wake_relax` = 10).
 * Left: cluster (B). Next controlled tests: is it the block edge UP - U0 crossing the shock (move UP), the span
   clustering at the tip (h_tip), or the frozen limiter at a shock (a solver question, not the mesh)?
+
+### 24 Nov 2026: cluster (B), three controlled tests (coarse, 9,000 iterations, wake relaxed; baseline 5.9e-6)
+
+| test (one change) | residual at 9,000 | where the largest share sits |
+|---|---:|---|
+| baseline | 5.9e-6 | (B) upper surface near the tip, x 0.77, y 1.07-1.12 (shock meets tip) |
+| span cells at the tip 3x larger (h_tip 0.045 m) | 6.7e-6 | the tip's leading-edge corner (x 0.70, y 1.18-1.22) |
+| freeze_limiter 6 instead of 4 | 5.9e-6, identical | identical: the limiter froze at 1,876 by the STALL rule (about 2.4 orders), not by the drop |
+| never freeze the limiter (freeze_limiter 0) | 5.0e-6 | (B) gone; the thin prisms at the tip TE, far side |
+
+Reading: the floor is about 5e-6 in every variant and its place moves with each change (no single bad mesh spot);
+with the frozen limiter it sits at the shock near the tip (the "monotone" freeze still lets the limiter fall, so it
+keeps nudging the shock cells). Next: the medium mesh (better resolved shocks) to see if the floor drops.

@@ -8,7 +8,7 @@ dU/dt of every cell. Each cell's share is its part of the sum of R^2 that the so
 equation, normalised by its RMS). dU/dt of every cell. Each cell's share is (normalised residual sums it): the cell's share of the sum of R^2 that the solver's RMS residual is made of. Prints where the largest shares are (position, cell type, volume ratio,
 non-orthogonality, block region) and what fraction of the total the worst 100 / 1,000 cells carry.
 
-Usage:  python tools/blocked_wing_residual_map.py LEVEL ITER [SETTINGS_JSON TAG]   (settings: template experiments)
+Usage:  python tools/blocked_wing_residual_map.py LEVEL ITER [SETTINGS_JSON TAG FLOW_JSON]   (template / flow-input experiments)
 """
 
 import sys
@@ -27,12 +27,12 @@ from tools.blocked_wing_study import blocked_mesh  # noqa: E402
 from validation.onera_m6 import validate as V  # noqa: E402
 
 
-def main(level, iterations, extra=None, tag=""):
+def main(level, iterations, extra=None, tag="", flow=None):
     mesh, quality = blocked_mesh(level, extra)
     print(quality, flush=True)
     area = 0.5 * (V.C_ROOT + V.chord_at(V.B)) * V.B
     params = {"mach": V.MACH, "alpha": 0.0, "beta": V.INCIDENCE, "half_domain": True, "reference_area": 2.0 * area,
-              "reference_length": 0.64607, "max_iter": int(iterations)}
+              "reference_length": 0.64607, "max_iter": int(iterations), **(flow or {})}
     out = aeroflowsim.run_case("cases/external_3d", params, mesh=mesh)
     print("iterations", out.result.iterations, "last residual", out.result.residuals[-1], flush=True)
     res = np.asarray(out.result.residuals, float)
@@ -65,4 +65,4 @@ def main(level, iterations, extra=None, tag=""):
 if __name__ == "__main__":
     import json
     main(sys.argv[1], int(sys.argv[2]), json.loads(sys.argv[3]) if len(sys.argv) > 3 else None,
-         sys.argv[4] if len(sys.argv) > 4 else "")
+         sys.argv[4] if len(sys.argv) > 4 else "", json.loads(sys.argv[5]) if len(sys.argv) > 5 else None)
