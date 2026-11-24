@@ -161,3 +161,13 @@ limiter, each cell's share of the sum of R^2 that the solver's RMS residual is m
 Reading: the floor is about 5e-6 in every variant and its place moves with each change (no single bad mesh spot);
 with the frozen limiter it sits at the shock near the tip (the "monotone" freeze still lets the limiter fall, so it
 keeps nudging the shock cells). Next: the medium mesh (better resolved shocks) to see if the floor drops.
+
+### Medium M6 run (20,000 iterations, wake_relax 10)
+
+644,256 cells, 0 negative, min det 0.45, max non-orthogonality 51.0°. Residual 4.4e-6 at the end
+(5.1e-6 at 15,000): **not converged** (tolerance 1e-6), the same floor as coarse (4-6e-6). Limiter
+frozen by the stall rule at iteration 3417. CL 0.28924, CD 0.012571, mean Cp RMS 0.0796 (per section
+0.0805 / 0.0751 / 0.0690 / 0.0711 / 0.1023 / 0.0798; tetrahedral reference 0.0945). Wall time 2.07 h
+(16 threads). Finding: the floor does not drop with refinement, so it is not a coarse-mesh shock
+resolution effect; the next controlled test is the limiter itself (e.g. a smooth limiter or a
+lower freeze threshold), one change at a time.
