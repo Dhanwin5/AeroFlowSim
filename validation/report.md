@@ -1,6 +1,6 @@
 # AeroFlowSim validation report
 
-AeroFlowSim 0.3.3, generated 2026-11-23 by `python validation/run_all.py`.
+AeroFlowSim 0.3.3, generated 2026-11-29 by `python validation/run_all.py`.
 
 **Validation set: full** (all meshes of every case; run weekly and on version tags).
 
@@ -503,6 +503,13 @@ Case: `aeroflowsim/geometry_model`, references: `validation/geometry_3d/referenc
 | STEP round trip (box + half sphere): number of faces read back | 7 | 7 | 0.000 | 1e-09 | PASS |
 | STEP round trip: volume before writing the file | 0.00605655 m³ | 0.00605655 m³ | 1.4e-14 | 1e-06 | PASS |
 | Named faces still on the right face after upstream edits (of 3) | 3 | 3 | 0.000 | 1e-09 | PASS |
+| Sketched rectangle (x 0-0.5, r 0.1-0.3 m) revolved 360 deg: volume | 0.125664 m³ | 0.125664 m³ | 2.2e-14 | 1e-06 | PASS |
+| Sketched rectangle revolved 360 deg: surface area | 1.75929 m² | 1.75929 m² | 1.3e-14 | 1e-06 | PASS |
+| 1 m square with a 0.2 m radius hole, sketched on YZ, extruded 0.4 m both ways: volume | 0.349735 m³ | 0.349735 m³ | 1.6e-14 | 1e-06 | PASS |
+| 1 x 0.5 m rectangle extruded 0.3 m with a 10 deg draft: volume | 0.127315 m³ | 0.127315 m³ | 2.2e-14 | 1e-06 | PASS |
+| 0.1 m box shelled to 10 mm walls, top open: volume | 0.000424 m³ | 0.000424 m³ | 8.9e-14 | 1e-06 | PASS |
+| Fin 100 x 30 x 4 mm patterned 4 times round the x axis: total volume | 4.8e-05 m³ | 4.8e-05 m³ | 1.4e-14 | 1e-06 | PASS |
+| Name on a side of a solid sketched on a box face survives the box growing (of 1) | 1 | 1 | 0.000 | 1e-09 | PASS |
 
 Sources:
 
@@ -529,6 +536,13 @@ Sources:
 - Exact: 2 (ab + ac + bc) + pi r²
 - Exact: 6 box faces + 1 sphere cap
 - Exact: all 3 names survive (resized box, smaller sphere, inserted move)
+- Exact (Pappus): 2 pi r_c A, r_c = 0.2 m, A = 0.1 m²
+- Exact: 2 pi (r_o + r_i) L + 2 pi (r_o² - r_i²)
+- Exact: (1 - pi r²) h
+- Exact (prismatoid): h/6 (A1 + 4 Am + A2)
+- Exact: a³ - (a - 2t)² (a - t)
+- Exact: 4 x fin volume
+- Exact: the named face moves up with the box top
 
 ## Geometry workspace: sketched, enclosed and plume geometries: PASS
 

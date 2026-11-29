@@ -197,3 +197,59 @@ value = 3
 unit = "-"
 tolerance_percent = 1e-09
 source = "Exact: all 3 names survive (resized box, smaller sphere, inserted move)"
+
+[[reference]]
+id = "sketch_revolve_volume"
+quantity = "Sketched rectangle (x 0-0.5, r 0.1-0.3 m) revolved 360 deg: volume"
+value = 0.12566370614359174
+unit = "m³"
+tolerance_percent = 1e-06
+source = "Exact (Pappus): 2 pi r_c A, r_c = 0.2 m, A = 0.1 m²"
+
+[[reference]]
+id = "sketch_revolve_area"
+quantity = "Sketched rectangle revolved 360 deg: surface area"
+value = 1.759291886010284
+unit = "m²"
+tolerance_percent = 1e-06
+source = "Exact: 2 pi (r_o + r_i) L + 2 pi (r_o² - r_i²)"
+
+[[reference]]
+id = "sketch_hole_volume"
+quantity = "1 m square with a 0.2 m radius hole, sketched on YZ, extruded 0.4 m both ways: volume"
+value = 0.34973451754256335
+unit = "m³"
+tolerance_percent = 1e-06
+source = "Exact: (1 - pi r²) h"
+
+[[reference]]
+id = "draft_volume"
+quantity = "1 x 0.5 m rectangle extruded 0.3 m with a 10 deg draft: volume"
+value = 0.1273151409528847
+unit = "m³"
+tolerance_percent = 1e-06
+source = "Exact (prismatoid): h/6 (A1 + 4 Am + A2)"
+
+[[reference]]
+id = "shell_volume"
+quantity = "0.1 m box shelled to 10 mm walls, top open: volume"
+value = 0.0004240000000000002
+unit = "m³"
+tolerance_percent = 1e-06
+source = "Exact: a³ - (a - 2t)² (a - t)"
+
+[[reference]]
+id = "pattern_volume"
+quantity = "Fin 100 x 30 x 4 mm patterned 4 times round the x axis: total volume"
+value = 4.8e-05
+unit = "m³"
+tolerance_percent = 1e-06
+source = "Exact: 4 x fin volume"
+
+[[reference]]
+id = "sketch_face_name"
+quantity = "Name on a side of a solid sketched on a box face survives the box growing (of 1)"
+value = 1
+unit = "-"
+tolerance_percent = 1e-09
+source = "Exact: the named face moves up with the box top"

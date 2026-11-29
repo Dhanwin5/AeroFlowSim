@@ -14,6 +14,10 @@ formulas.
     STEP round trip     a box united with a sphere written as STEP and read back: volume, area, number of faces
     stable face ids     names given to faces stay on the same faces after the radius of the sphere and the size
                         of the box are changed upstream and a move is inserted before them
+    sketches            (3D geometry sketching stage) a sketched rectangle revolved (Pappus' theorem), a rectangle
+                        with a circular hole sketched on the YZ plane and extruded both ways, an extrusion with a
+                        10 degree draft (prismatoid), a box shelled to 10 mm walls, four fins patterned round the x
+                        axis, a name on a face of a solid sketched on a box face that survives the box growing
 
 The volumes and areas come from OpenCASCADE's exact surfaces (no mesh), so the tolerances are tight.
 """
@@ -24,8 +28,14 @@ from pathlib import Path
 
 from aeroflowsim.geometry_model import GeometryDocument, replay
 from aeroflowsim.geometry_model.export import export_step
-from aeroflowsim.geometry_model.operations3d import (Boolean3D, Box, Cone, Cylinder, Enclosure3D, Extrude, ImportSolid,
-                                                     NameFaces, Revolve, Sphere, Transform3D)
+from aeroflowsim.geometry_model.operations3d import (Boolean3D, Box, Cone, Cylinder, Enclosure3D, Extrude,
+                                                     ExtrudeSketch, ImportSolid, NameFaces, Pattern3D, Revolve,
+                                                     RevolveSketch, Shell3D, Sketch3D, Sphere, Transform3D)
+
+
+def _rect(gid, x0, y0, x1, y1):
+    return {"id": gid, "points": [[x0, y0], [x1, y0], [x1, y1], [x0, y1]],
+            "entities": [{"type": "line", "p": [k, (k + 1) % 4]} for k in range(4)], "constraints": []}
 
 
 def _body(ops):
@@ -77,7 +87,37 @@ def measure():
     v["step_volume_reference"] = original.volume
 
     v["stable_ids"] = _stable_ids()
+
+    _, b = _body([Sketch3D("op1", groups=[_rect("s1", 0.0, 0.1, 0.5, 0.3)]), RevolveSketch("op2", sketch="op1")])
+    v["sketch_revolve_volume"], v["sketch_revolve_area"] = b.volume, b.area
+    hole = {"id": "s2", "points": [[0.5, 0.5]], "entities": [{"type": "circle", "c": 0, "r": 0.2}], "constraints": []}
+    _, b = _body([Sketch3D("op1", plane={"kind": "yz", "offset": 0.0}, groups=[_rect("s1", 0.0, 0.0, 1.0, 1.0), hole]),
+                  ExtrudeSketch("op2", sketch="op1", distance=0.4, symmetric=True)])
+    v["sketch_hole_volume"] = b.volume
+    _, b = _body([Sketch3D("op1", groups=[_rect("s1", 0.0, 0.0, 1.0, 0.5)]),
+                  ExtrudeSketch("op2", sketch="op1", distance=0.3, draft=10.0)])
+    v["draft_volume"] = b.volume
+    _, b = _body([Box("op1", dx=0.1, dy=0.1, dz=0.1), Shell3D("op2", body="op1", open=["op1:zmax"], thickness=0.01)])
+    v["shell_volume"] = b.volume
+    built = replay(GeometryDocument([Box("op1", x0=0.0, y0=0.05, z0=-0.002, dx=0.1, dy=0.03, dz=0.004),
+                                     Pattern3D("op2", bodies=["op1"], kind="circular", count=4, angle=90.0)],
+                                    dimension=3), triangulate=False)
+    v["pattern_volume"] = sum(body.volume for body in built.bodies.values())
+    v["sketch_face_name"] = _sketch_face_name()
     return v
+
+
+def _sketch_face_name() -> int:
+    """1 when a name given to a side of a solid extruded from a sketch on a box's top face is still on that side
+    (moved up with it) after the box is made taller upstream; else 0."""
+    from aeroflowsim.geometry_model.sketch_plane import face_plane_spec
+    top = face_plane_spec("op1:zmax", [0.05, 0.05, 0.1], [0.0, 0.0, 1.0])
+    ops = [Box("op1", dx=0.1, dy=0.1, dz=0.2), Sketch3D("op2", plane=top, groups=[_rect("s1", -0.01, -0.01, 0.01, 0.01)]),
+           ExtrudeSketch("op3", sketch="op2", distance=0.02),
+           NameFaces("op4", faces=["op3:s1.e2"], name="fin", kind="wall")]
+    built = replay(GeometryDocument(ops, dimension=3), triangulate=False)
+    faces = [built.faces[i] for i, b in built.names.items() if b.name == "fin"]
+    return int(len(faces) == 1 and abs(faces[0].centroid[2] - 0.21) < 1e-9 and abs(faces[0].area - 4e-4) < 1e-12)
 
 
 def _stable_ids() -> int:
@@ -121,7 +161,20 @@ def exact():
         "step_volume": 0.1 * 0.2 * 0.3 + 2 / 3 * pi * 0.03 ** 3,
         "step_area": 2 * (0.1 * 0.2 + 0.1 * 0.3 + 0.2 * 0.3) + pi * 0.03 ** 2,
         "step_faces": 7, "step_volume_reference": 0.1 * 0.2 * 0.3 + 2 / 3 * pi * 0.03 ** 3, "stable_ids": 3,
+        "sketch_revolve_volume": 2 * pi * 0.2 * (0.5 * 0.2),
+        "sketch_revolve_area": 2 * pi * (0.3 + 0.1) * 0.5 + 2 * pi * (0.3 ** 2 - 0.1 ** 2),
+        "sketch_hole_volume": (1.0 - pi * 0.2 ** 2) * 0.4,
+        "draft_volume": _prismatoid(1.0, 0.5, 0.3, 10.0),
+        "shell_volume": 0.1 ** 3 - 0.08 ** 2 * 0.09,
+        "pattern_volume": 4 * 0.1 * 0.03 * 0.004,
+        "sketch_face_name": 1,
     }
+
+
+def _prismatoid(a, b, h, draft):
+    """Volume of an a x b rectangle extruded by h with its sides leaning in by `draft` degrees: h/6 (A1 + 4 Am + A2)."""
+    i = h * math.tan(math.radians(draft))
+    return h / 6 * (a * b + 4 * (a - i) * (b - i) + (a - 2 * i) * (b - 2 * i))
 
 
 if __name__ == "__main__":
