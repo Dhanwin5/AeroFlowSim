@@ -141,6 +141,31 @@ def test_an_angle_of_attack_on_an_axisymmetric_mesh_is_refused_before_the_run():
     assert checks.axisymmetric_incidence(NOZZLE, defaults(NOZZLE.parameters()), out.mesh, None) is None
 
 
+
+def test_a_free_stream_through_a_symmetry_plane_is_refused_before_the_run():
+    """A flat symmetry plane mirrors the flow: an angle of attack through a plane y = const (half domain) or a
+    sideslip through a plane z = const (quarter domain) is an error; a flow parallel to every plane is fine."""
+    from aeroflowsim.simple_meshes import box_mesh_3d
+    mesh = box_mesh_3d(2, "hexahedra", kinds={"xmin": "farfield", "xmax": "farfield", "ymin": "symmetry",
+                                              "zmin": "symmetry", "ymax": "farfield", "zmax": "farfield"})
+    check = checks.free_stream_across_symmetry
+    assert check(None, {"alpha": 0.0, "beta": 0.0}, mesh, None).level == "info"
+    assert check(None, {"alpha": 5.0, "beta": 0.0}, mesh, None).level == "error"           # through ymin
+    error = check(None, {"alpha": 0.0, "beta": 3.0}, mesh, None)                             # through zmin
+    assert error.level == "error" and "'zmin'" in error.message and "'ymin'" not in error.message
+    # a far-field row of the boundary table with its own angle counts too
+    table = {"xmin": {"type": "far_field", "mach": 2.0, "p": 1e5, "T": 300.0, "flow_angle": 2.0}}
+    assert check(None, {"alpha": 0.0, "beta": 0.0, "boundaries": table}, mesh, None).level == "error"
+    # one patch may hold several planes (the quarter domain of external_3d): each flat part is found
+    faces = np.concatenate([p.faces for p in mesh.patches if p.name in ("ymin", "zmin")])
+    parts = sorted(tuple(np.round(np.abs(n), 9)) for n in checks._flat_parts(mesh, faces))
+    assert parts == [(0.0, 0.0, 1.0), (0.0, 1.0, 0.0)]
+    sphere = load_case("external_3d")          # a curved surface has no flat part
+    wall = sphere.build_mesh({**defaults(sphere.parameters()), "surface_size": 0.15, "farfield_size": 2.0})
+    assert checks._flat_parts(wall, next(p for p in wall.patches if p.name == "wall").faces) == []
+    # no symmetry plane: nothing to check
+    assert check(None, {"alpha": 5.0}, box_mesh_3d(2, "hexahedra"), None) is None
+
 def test_a_cfl_reduction_keeps_the_run_going(monkeypatch):
     out = aeroflowsim.run_case(NOZZLE, {"mesh_preset": "Coarse", "max_iter": 60, "cfl": 5.0, "time_scheme": "SSP-RK3"})
     info = out.result.info

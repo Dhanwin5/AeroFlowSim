@@ -708,6 +708,72 @@ def axisymmetric_incidence(case, params, mesh, result):
                        "have an angle of attack. Set the angle to 0, or use a planar (2D) body for incidence.")
 
 
+SYMMETRY_FLOW_TOLERANCE = 1e-6   # largest |cos| between the free stream and a symmetry plane's normal [-]
+
+
+def _flow_direction(alpha, beta, dim):
+    """Unit free-stream direction from the angle of attack and the sideslip [deg] (euler/boundary.py convention:
+    u = cos(alpha) cos(beta), v = sin(alpha) cos(beta), w = sin(beta); no sideslip in 2D)."""
+    a = np.radians(alpha)
+    b = np.radians(beta) if dim == 3 else 0.0
+    return np.array([np.cos(a) * np.cos(b), np.sin(a) * np.cos(b), np.sin(b)])
+
+
+def _flat_parts(mesh, faces, min_share=0.1):
+    """Unit normals of the flat parts of a set of boundary faces: faces with the same normal (sign ignored) and on
+    the same plane are one part; only parts with at least min_share of the faces' total area count, so a curved
+    surface (every face on its own plane, or narrow coplanar strips) has none."""
+    normals = mesh.face_normals[faces]
+    flip = np.where((normals @ np.array([0.577, 0.578, 0.5767])) < 0.0, -1.0, 1.0)   # one sign per direction
+    normals = normals * flip[:, None]
+    size = float(np.ptp(mesh.face_centres[faces], axis=0).max()) or 1.0                 # [m], scale of the offsets
+    offsets = np.einsum("ij,ij->i", normals, mesh.face_centres[faces]) / size
+    keys = np.round(np.column_stack([normals, offsets]), 6)
+    groups, inverse = np.unique(keys, axis=0, return_inverse=True)
+    areas = np.bincount(inverse.ravel(), weights=mesh.face_areas[faces], minlength=len(groups))
+    total = float(areas.sum())
+    return [groups[g, :3] / np.linalg.norm(groups[g, :3]) for g in np.flatnonzero(areas >= min_share * total)]
+
+
+def free_stream_across_symmetry(case, params, mesh, result):
+    """A flat symmetry plane is a mirror: the flow must be parallel to it. A free stream with a velocity component
+    through the plane (e.g. an angle of attack on a half domain cut at y = 0, or a sideslip on a quarter domain cut
+    at z = 0) cannot be mirrored there, so the result would be wrong without any sign of it. Known before the run,
+    so it is a setup check (an error stops the run). Curved symmetry patches are not checked."""
+    if not isinstance(mesh, Mesh) or mesh.axisymmetric:
+        return None
+    planes = []
+    for patch in mesh.patches:
+        if patch.type != "symmetry" or len(patch.faces) == 0:
+            continue
+        for normal in _flat_parts(mesh, patch.faces):     # a patch may hold several planes (quarter domain)
+            planes.append((patch.name, normal))
+    if not planes:
+        return None
+    alpha, beta = float(params.get("alpha") or 0.0), float(params.get("beta") or 0.0)
+    streams = [("the free stream", alpha, beta)] if "alpha" in params or "beta" in params else []
+    for name, entry in (params.get("boundaries") or {}).items():
+        if isinstance(entry, dict) and entry.get("type") in FREE_STREAM_TYPES:
+            streams.append((f"boundary '{name}'", float(entry.get("flow_angle", alpha) or 0.0),
+                            float(entry.get("sideslip", beta) or 0.0)))
+    bad = []
+    for label, a, b in streams:
+        direction = _flow_direction(a, b, mesh.dim)
+        for plane, normal in planes:
+            if abs(float(direction @ normal)) > SYMMETRY_FLOW_TOLERANCE:
+                angles = f"angle of attack {a:g}°" + (f", sideslip {b:g}°" if mesh.dim == 3 else "")
+                bad.append(f"{label} ({angles}) crosses symmetry plane '{plane}'")
+    bad = list(dict.fromkeys(bad))                          # one line per stream and patch
+    if not bad:
+        return CheckResult("Free stream and symmetry plane", "info",
+                           "The free stream is parallel to every symmetry plane, as a mirror plane needs.") \
+            if streams else None
+    return CheckResult("Free stream and symmetry plane", "error",
+                       f"{'; '.join(bad)}. A symmetry plane mirrors the flow, so the flow must be parallel to it: "
+                       "set that angle to 0 (e.g. no angle of attack with a half domain cut at y = 0, no sideslip "
+                       "with a quarter domain cut at z = 0), or mesh the full domain.")
+
+
 def wall_y_plus(case, params, mesh, result):
     """Viscous runs: y+ of the first cells. The low-Re wall treatment (no wall functions) needs y+ about 1; above 2
     the wall shear and heat flux of a turbulent boundary layer are not resolved."""
@@ -743,7 +809,7 @@ def slip_walls_in_viscous_flow(case, params, mesh, result):
                        "friction there). Set it to 'No-slip wall' unless that is intended.", float(len(slip)), "")
 
 
-SETUP_CHECKS = [axisymmetric_incidence, slip_walls_in_viscous_flow]   # checks of the inputs and the mesh, before the solver starts
+SETUP_CHECKS = [axisymmetric_incidence, free_stream_across_symmetry, slip_walls_in_viscous_flow]   # checks of the inputs and the mesh, before the solver starts
 
 COEFFICIENTS = ("Cd", "Cl", "Cm", "Cy", "Cd_front", "Cp_max")
 
