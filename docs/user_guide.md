@@ -188,9 +188,12 @@ you type is the exact height of the cell at the wall. A body that does not fit (
 the reason. Tutorial: `docs/tutorials/naca0012_c_grid.md`.
 
 **A mesh from another program.** Template *Start from an existing mesh*: pick a Gmsh `.msh` (version 2 or 4), SU2 `.su2`, CGNS or Fluent ASCII
-`.msh` file (2D, triangles and quadrilaterals), the unit of its coordinates, *Planar* or *Axisymmetric*, and say what each boundary name is
-(`name: type`, types inlet, outlet, wall, axis, farfield, symmetry; names like "wall" or "farfield" need no entry). The numbers under the
-inputs list the names found and the type each gets. Every boundary of the mesh must have a name.
+`.msh` file (2D: triangles and quadrilaterals; 3D: tetrahedra, pyramids, prisms, hexahedra, solved in 3D), the unit of its coordinates,
+for a 2D file *Planar* or *Axisymmetric*, and the type of each boundary name: press *Table...* next to *Boundary types* for one row per
+name with a drop-down (inlet, outlet, wall, axis, farfield, symmetry), or type `name: type`. Names like "wall" or "farfield" (and, in a
+Fluent file, the zone types it gives) are suggestions you only confirm. The numbers under the inputs list the names found and the type each
+gets. Every boundary of the mesh must have a name. A binary Fluent file is refused with how to write it as ASCII; polyhedral cells are
+refused. Tutorial: `docs/tutorials/start_from_a_fluent_mesh.md`.
 
 **Convert or inspect from the command line:**
 
@@ -250,7 +253,43 @@ SU2, CGNS), with the boundary names (2D and 3D meshes). From the command line,
 `python -m aeroflowsim run "<project>.afsproj"` meshes a 3D project and prints the mesh checks, and
 `python -m aeroflowsim export "<project>.afsproj" --mesh out.su2` writes its mesh (.msh, .su2, .cgns or .vtu).
 
-Tutorials: `docs/tutorials/sphere_in_a_box.md`, `docs/tutorials/nozzle_step_to_mesh.md`.
+Tutorials: `docs/tutorials/sphere_in_a_box.md`, `docs/tutorials/nozzle_step_to_mesh.md`,
+`docs/tutorials/sketch_and_revolve_3d.md`, `docs/tutorials/start_from_a_fluent_mesh.md`.
+
+### Sketching on a plane (3D Geometry step)
+
+*Bodies > Sketch on a plane…* draws a profile with the mouse, with the same tools as the 2D workspace: line and
+tangent arc, arcs, spline, rectangle, circle, construction lines, snapping to ends, middles, centres, crossings,
+tangents and right angles, typed points (`25`, `25<30`, `@3,4`, `12,5` in mm), constraints and driving dimensions
+(Constrain menu; double-click a dimension to change it, the shape follows).
+
+- **The plane.** With one FLAT face selected, the sketch is drawn on that face (and follows it when the body changes
+  later, e.g. a box made taller). With nothing selected you choose the XY, YZ or ZX plane and how far it is moved
+  along its normal (mm). The page then shows the plane flat, in its own coordinates; the grey lines are the 3D model
+  seen on the plane: you can snap to them, not edit them.
+- **Every change is one undo step** (Edit > Undo), as everywhere. *Delete* (Del) removes the selected sketch curves;
+  each drawn shape is also one step in the History list on the right (suppress or delete it there).
+- **Back to 3D**: *Finish sketch*, or *Finish and revolve…* / *Finish and extrude…* to make a solid at once. A sketch
+  makes no body by itself; it is drawn red in the 3D view. Edit it later with *Edit sketch* in the History (click the
+  sketch step): the solids made from it follow.
+- **Revolve a sketch…**: the closed outline turned about the x, y or z axis, or about a line of the sketch (draw it as
+  a construction line; it is chosen by itself). Any angle up to 360°; a partial turn gets flat start / end faces
+  (symmetry by default). The outline must stay on one side of the axis.
+- **Extrude a sketch…**: pulled along the plane's normal by a distance (negative: the other way; *Half each way*), with
+  an optional **draft angle** (the sides lean inwards, the far end is smaller).
+- **Result**: a new body, *joined* to a body or *cut* from it (a boss or a pocket). Loops inside loops are holes.
+- The faces of the solid are named after the sketch edge they come from (e.g. `op5:s1.e3`), so a boundary name you
+  give stays on its face when you change the sketch, as long as that edge exists.
+
+*Edit > Shell…* hollows a body into a wall of a given thickness (inside or outside the old outline); the selected
+faces become the openings. *Edit > Pattern…* copies bodies in a row or round an axis (optionally joined into one).
+Not available: a draft angle on a face of an existing body, and an offset of a whole body (Gmsh, our CAD kernel,
+does not offer them; see the gap register).
+
+**Measure.** Select two items (Shift-click: faces, or edges with the Edges filter) and the Properties panel shows the
+distance between their centroids, the smallest distance between them (from the drawing), the distance between two
+parallel flat faces (exact) and the angle between flat faces, straight edges, or an edge and a face. One item shows
+its own length, area or volume.
 
 ### Structured blocks (hexahedral meshes) in the 3D Geometry step
 
@@ -325,7 +364,9 @@ second-order runs oscillate near strong shocks; see the theory manual, section 1
 - **Mesh only.** For very large meshes meant for another solver, tick *Mesh only (do not solve)* (Solver group) and
   export the mesh from the Mesh step.
 - **Meshes from other programs.** *Start from an existing mesh* (`imported_mesh`) reads 3D Gmsh (.msh v2 / v4), SU2
-  and CGNS files too (Fluent: 2D only); every boundary surface needs a tag; choose its type in *Boundary types*.
+  CGNS and Fluent ASCII files too; every boundary surface needs a tag; choose its type in *Boundary types* (Table...).
+  The Mesh step shows the imported mesh with its quality fields and the *Cut* through the cells, and the checks
+  include *Run memory* (how much memory the run will need against what is free) before you press Run.
   Files with several cell zones (Gmsh physical volumes, SU2 NZONE, several CGNS zones, Fluent cell zones) keep them.
 - **Internal flows** hide the free-stream inputs (Mach, p, T, angles): a nozzle uses the inlet and outlet conditions
   of the boundary table instead.

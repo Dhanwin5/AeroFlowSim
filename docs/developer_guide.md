@@ -274,6 +274,26 @@ the quality histogram (`figures.quality_histogram_figure`) and *Worst cell* (`gu
 selection, hide / isolate / section, booleans, names, undo / redo, reopen, mesh with prism layers, cancel, theme, a 2D
 project afterwards), `cases/external_3d/test_case.py`; validation `validation/geometry_3d/`, `validation/mesh_3d/`.
 
+### Sketching on a plane in 3D (3D geometry sketching and mesh import stage)
+
+A 3D sketch is the history step `Sketch3D` (plane + the 2D sketch groups). It is edited in the **2D page itself**, not
+in a copy of it: `GeometryPage.start_session(op_id)` sets `self.session = geometry_logic.SketchSession(op_id)`; while
+it is set, `refresh()` shows the 2D page with `session.document2d(...)` (a `ReferenceCurves` step "ref" with the
+model's edges projected on the plane, ids `ref:r1` ..., drawn grey by `GeometryView`, then one `SketchGroup` per drawn
+shape, ids `s1`, `s2` ...), and `commit()` turns the edited 2D history back into the 3D history
+(`session.to_3d`) before `window.edit_geometry`, so every sketch edit is one undo step of the 3D geometry. The tool bar
+entries that make no sense on a plane are hidden (`_not_in_session`), Del removes sketch curves
+(`geometry_logic.delete_sketch_entities`, which renumbers points and constraints), and `model_built` gives the
+window's checks the 3D model while the page shows the sketch. Undoing past the sketch's creation ends the session.
+The 3D page creates sketches (`Geometry3DPage.new_sketch`: the selected flat face or a principal plane),
+opens them again (`edit_sketch`, the History button) and makes solids from them (`add_sketch_solid`). The 3D view draws
+`built.sketches` (red lines; construction lines thin).
+
+**Boundary-type table:** an input of type `tag_map` (text `name: type, ...`, checked by `mesh_io.parse_tag_map`) is a
+line edit plus *Table...*; the panel asks `tag_handler(name, text)` (the window: the template's
+`boundary_tags(params, text)`, rows from `mesh_io.tag_rows`) and shows `dialogs.TagMapDialog`; only the rows the user
+changes are written. The 2D and 3D imported meshes share it.
+
 ## 3D results (3D Euler solver stage)
 
 - The solver is dimension-generic (`mesh.dim == 3`: 5 equations); `euler/setup.py` builds 3D problems

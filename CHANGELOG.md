@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased - 3D geometry sketching and 3D mesh import (November 2026)
+
+- **Sketch on a plane in 3D**: *Bodies > Sketch on a plane…* (XY / YZ / ZX moved by an offset, or a picked flat face that
+  the sketch then follows) opens the 2D sketch workspace on that plane: the same tools, snapping, constraints and
+  driving dimensions; the model's edges show grey on the plane to snap to; every edit is one undo step.
+- **Revolve / Extrude a sketch**: about the x / y / z axis or a line of the sketch, any angle; along the normal, both
+  ways, with a draft angle; as a new body or joined to / cut from a body. Faces are named after the sketch edges, so
+  names survive editing the sketch.
+- **Shell** and **Pattern** (linear, circular) in the 3D Edit menu; **Measure** distance and angle between two picked items.
+- **Fluent 3D ASCII meshes** are read (tetrahedra, pyramids, prisms, hexahedra, cell zones; binary and polyhedral files
+  are refused with advice). *Start from an existing mesh* now takes 3D files (solved in 3D) and has a
+  **boundary-type table** (Boundary types > Table...), for 2D and 3D.
+- Validation: 7 new exact geometry references (Pappus, prismatoid, shell walls, pattern, face names), all PASS; no
+  other validated number changed.
+- Not available: a draft on a face of an existing body, an offset of a whole body (not offered by the CAD kernel), a
+  Fluent export (the 3D side convention could not be confirmed).
+- Structured blocking: faces made by a split are checked for sagging and tied on the sphere O-grid; the cone and
+  nozzle templates were measured to have no split face on a round surface.
+
 ## Unreleased - Wing tip blocking (November 2026)
 
 Nothing is released or announced. **No solver code changed; `validation/report.md` is untouched.**

@@ -183,3 +183,51 @@ the same things in the same way.
    announced.
 
 ## Ledger (progress log)
+
+### Design note (29 Nov 2026)
+
+* **One workspace, not two.** A 3D sketch (`Sketch3D`) stores exactly what 2D sketches store: one sketch group per drawn
+  shape (points, entities, constraints) in plane coordinates (s, t), plus its plane. It is EDITED in the 2D page itself:
+  `GeometryPage.session` (`geometry_logic.SketchSession`) shows a 2D history made from the 3D step (a `ReferenceCurves`
+  step with the model's edges projected onto the plane, then the groups `s1`, `s2` ...), and every commit turns the 2D
+  history back into the 3D one. So the sketch tools, inference snapping and the constraint solver are reused without a
+  single change, and each edit is one undo step of the 3D geometry.
+* **Plane**: o, u, v (n = u x v); principal planes XY / YZ / ZX moved by an offset, or a flat face by its stable id with
+  the o, u of creation, moved onto the face at each replay (`sketch_plane.plane_from_spec`); a face that is gone or no
+  longer flat is a plain message.
+* **Building**: `SketchGroup.make_curves` (split out of its apply, behaviour unchanged) with `PlaneBuilder`, a kernel
+  adapter that puts the points on the plane and gives full circles the plane's normal; faces by the 2D rule
+  (`healing.build_faces`, holes included, across all groups).
+* **Revolve / Extrude** are new step types (`revolve_sketch`, `extrude_sketch`) so the saved typed-profile steps stay
+  byte-identical (no fingerprint of an old project changes). Faces named after their sketch edge (`<op>:s1.e3`) by
+  mapping face points back into the sketch.
+* **Shell / pattern / draft**: thick solid (shell), `transformed(copy=True)` per copy (pattern), offset curve + ruled
+  loft (draft on an extrusion). Draft of an existing face and offset of a body: not in Gmsh's OCC API (measured).
+* **Fluent**: cells rebuilt from faces (partner nodes for prisms / hexahedra), orientation fixed afterwards, so the
+  c0 / c1 convention does not matter for reading. Test-only writer (no export: the 3D convention is not confirmed).
+* **3D imported mesh**: `imported_mesh` learns 3D (a 3D file is solved in 3D; Planar / Axisymmetric apply to 2D files),
+  one reader and one boundary-type table (`tag_map` input) for both. Length units of the sketch dialogs: mm, like the
+  2D workspace (one rule; they change together when the workspace follows View > Units).
+
+### Ledger
+
+1. **Kernel** (4b97621): `sketch_plane.py`, `Sketch3D`, `RevolveSketch`, `ExtrudeSketch`, `Shell3D`, `Pattern3D`;
+   two-item Measure. 20 tests (`tests/test_sketch_plane.py`) against Pappus, prism, prismatoid, box walls.
+2. **GUI** (52646de): sketch session in the 2D page, Finish / Finish and revolve / Finish and extrude, Edit sketch,
+   Delete of sketch curves, sketches drawn in 3D, Shell / Pattern in Edit, checks on the 3D model while sketching.
+   Walk-through tests: new sketch, draw, undo / redo, finish and extrude, edit (delete a curve: the extrusion says why
+   it failed; undo), save and reopen; sketch on a flat face; undo past the sketch ends the session. Screenshot checked.
+3. **Fluent 3D** (c5a04b1): reader; 14 tests (every cell type, both c0 / c1 conventions, mixed face sections, cell
+   zones, units, hints, binary / polyhedral refused, a real mesher mesh). The user allowed a read-only COPY of a 2D
+   Fluent mesh of their own work: read correctly (83,398 cells, 5 boundaries); the original is unchanged (checksum).
+   That file showed c0 on the left of each face in 2D (20,000 of 20,000).
+4. **3D imported mesh + table** (f132ed6): 3D files solved in 3D, sideslip input, Run memory check; `tag_map` input
+   and `TagMapDialog`; 3D uniform-stream test stays uniform to 1e-9; GUI test of the table (choice, undo).
+5. **Validation** (2e4bc4d, e6606df): 7 new exact rows in `validation/geometry_3d`, all PASS to round-off; the report
+   changed only by those rows and its date.
+6. **Docs**: user guide (sketching, measure, 3D import + table), tutorials `sketch_and_revolve_3d.md`,
+   `start_from_a_fluent_mesh.md`, theory manual 14b / 14c, developer guide, gap register, audit sections 3 and 4,
+   CHANGELOG.
+
+Open (gap register): a 3D Fluent file written by Fluent itself; draft of an existing face / offset of a body (kernel);
+the 2D edit tools (trim, extend, offset) on a 3D sketch plane; units of the sketch dialogs.

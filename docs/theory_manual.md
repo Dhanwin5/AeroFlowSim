@@ -2332,6 +2332,74 @@ patch (Gmsh physical group, SU2 marker, CGNS BAR_2 section plus ZoneBC), written
 the same nodes to the last digit, the same cells and the same patches (tested for all four writers, planar, axisymmetric, structured and Gmsh triangle meshes).
 The CGNS writer was checked only by our own reader (no CGNS library was available): open an exported file in your other program once before relying on it.
 
+### 14b. Sketches on a plane in 3D (3D geometry sketching and mesh import stage)
+
+Code: `aeroflowsim/geometry_model/sketch_plane.py`, `operations3d.Sketch3D`, `RevolveSketch`, `ExtrudeSketch`, `Shell3D`,
+`Pattern3D`; the session that lets the 2D page edit a 3D sketch: `gui/geometry_logic.SketchSession`; tests
+`tests/test_sketch_plane.py`, `tests/gui/test_sketch3d_gui.py`; validation rows in `validation/geometry_3d`.
+
+**The plane and its coordinates.** A sketch plane is an origin **o** and two unit vectors **u**, **v** at right angles;
+its normal is **n** = **u** x **v**. A point (s, t) of the sketch is the 3D point
+
+    x = o + s u + t v,           and back:  s = (x - o) . u,  t = (x - o) . v,  height h = (x - o) . n.
+
+The principal planes are XY (u = x, v = y, n = z), YZ (u = y, v = z, n = x) and ZX (u = z, v = x, n = y), each moved
+by its offset along n; all three are right-handed (u x v = n, tested). A plane on a FACE stores the o, u it had when the
+sketch was started; on replay o is projected onto the face's plane as it is now (o' = o - ((o - c) . n) n, c a point of
+the face, n its normal from OpenCASCADE) and u is made perpendicular to n (u' = (u - (u . n) n)/|...|), so the sketch
+moves with the face when the body changes.
+
+**One workspace.** The sketch tools, the inference snapping (`inference.py`) and the constraint solver
+(`constraints.py`, Levenberg-Marquardt on the residuals of the constraints) work in (s, t) exactly as in 2D and are not
+changed. A 3D sketch stores the same sketch groups as a 2D sketch (points, entities, constraints); building it uses the
+2D code `SketchGroup.make_curves` with a kernel adapter (`PlaneBuilder`) that puts every point at x(s, t) and gives a
+full circle the plane's normal as its axis, so lines, arcs, circles and splines are exact OpenCASCADE curves on the
+plane. Closed loops become plane faces with the 2D rule (`healing.build_faces`: loops found by walking the curves,
+inner loops by point-in-polygon are holes).
+
+**Solids.** Revolve: OpenCASCADE `revolve` of the faces about a line (a global axis, or a line of the sketch; it must
+lie in the plane, and the outline must stay on one side of it, else the solid would cut through itself). Check
+(Pappus): a plane area A whose centroid is r_c from the axis sweeps the volume V = 2 pi r_c A (x angle / 360 degrees);
+a rectangle 0.5 x 0.2 m with r_c = 0.2 m gives V = 0.12566 m^3, met to 1e-14 %. Extrude: OpenCASCADE `extrude` along
+n by the distance d. With a draft angle a, the far outline is the near one moved by d along n and offset inwards by
+i = |d| tan a (`offsetCurve`), and the solid is the ruled loft between them (`addThruSections`); for a rectangle a x b
+this is a prismatoid, V = d/6 (A1 + 4 Am + A2) with A1 = ab, A2 = (a - 2i)(b - 2i), Am = (a - i)(b - i) (met to
+1e-14 %). Holes are lofted with the opposite offset and cut out. Shell: OpenCASCADE thick solid (`addThickSolid`),
+the walls offset by -t (inside) or +t (outside), the chosen faces removed; a 0.1 m box with 10 mm walls and an open
+top has V = a^3 - (a - 2t)^2 (a - t) (met to 1e-13 %). Pattern: copies moved by k x step or turned by k x angle
+(`Kernel3D.transformed`, copies keep the face lineage with "@<op>.k").
+
+**Face names of the solids.** Each face of a revolved or extruded solid is named after the sketch edge it comes from:
+a few points of the face are mapped back into the sketch (extrusion: drop the part along n; revolution: turn the point
+about the axis into the half-plane of the sketch, s = (x - p) . e, r = |x - p - s e|, x' = p + s e + r w with w the
+direction in the plane at right angles to the axis on the outline's side) and the nearest sketch edge wins a vote, as
+for the typed profiles. The end faces are "bottom" / "top" (extrusion) or "start" / "end" (a partial revolution).
+So a name given to a face stays on it after the sketch is edited, as long as the edge exists.
+
+Not available in OpenCASCADE through Gmsh: a draft angle on a face of an existing body (BRepOffsetAPI_DraftAngle) and
+an offset of a whole body (a thick solid without removed faces gives a body with a negative volume, measured); both
+are in the gap register.
+
+### 14c. Fluent 3D meshes (3D geometry sketching and mesh import stage)
+
+Code: `mesh_io._read_fluent_3d`, `_fluent_cell`; tests `tests/test_fluent3d.py`; template `cases/imported_mesh`.
+
+A Fluent mesh stores FACES, not cells: section 10 the nodes, 12 the cell zones (element type per zone, or per cell for
+a mixed zone: 2 tetrahedron, 4 hexahedron, 5 pyramid, 6 wedge, 7 polyhedron), 13 the faces (per zone: its boundary
+type and, per face, its nodes and the two cells c0 and c1 on its sides, 0 = none; the numbers are hexadecimal; type 0
+= mixed, each face starting with its node count), 39 / 45 the zone names. That is the owner / neighbour form of
+AeroFlowSim's own `Mesh`. VTK cells (needed for the drawing, the .vtu files and the solver's cell lists) are rebuilt
+from the faces of each cell: a tetrahedron is one of its triangles plus the fourth node; a pyramid its quadrilateral
+plus the apex; a prism or hexahedron one end face plus, for each of its nodes, the node joined to it by an edge of the
+cell that is not in that face (the "partner" on the other end). The orientation is NOT taken from c0 / c1: every
+inside-out cell is turned round afterwards (`simple_meshes._orient_cells`, as for every imported mesh), so the reader
+works whichever side Fluent calls c0 (tested with both). The boundary zone types become suggestions only (3 wall,
+4 pressure inlet, 5 pressure outlet, 7 symmetry, 9 pressure far field, 10 velocity inlet, 20 mass-flow inlet,
+36 outflow, 37 axis; 2 interior). Binary sections (2010, 3010, 2012, 3012, 2013, 3013) and polyhedral cells are refused
+with a message. A Fluent EXPORT is not offered: in a 2D file that Fluent ran, c0 is the cell on the left of the face
+going from its first node to its second (measured on 20,000 faces), but in 3D the side Fluent expects could not be
+confirmed without a file written by Fluent itself.
+
 ## 15. The optional assistant: it assists, it never replaces physics
 
 **What it is.** A way to fill the Setup inputs from a plain-English description ("Mach 2.4 nitrogen over a 10 degree

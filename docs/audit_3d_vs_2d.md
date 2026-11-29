@@ -60,19 +60,19 @@ roles, zones, nozzle region, edge size, fillet, chamfer, split by a plane, enclo
 
 | 2D feature | 3D |
 |---|---|
-| Sketch a profile with the mouse (on a plane) for revolve / extrude | missing (revolve / extrude profiles are typed in a dialog) |
-| Constraints, driving dimensions | missing |
-| Shell, pattern, draft, offset of faces | missing (gap register) |
-| Measure (distance, angle, area) | to check |
+| Sketch a profile with the mouse (on a plane) for revolve / extrude | **done** (3D sketching stage, 29 Nov 2026): Sketch on a plane (XY / YZ / ZX or a flat face) with the 2D tools; Revolve / Extrude a sketch (tests/gui/test_sketch3d_gui.py) |
+| Constraints, driving dimensions | **done** (3D sketching stage, 29 Nov 2026): the 2D solver on the sketch plane |
+| Shell, pattern, draft, offset of faces | **partly done** (3D sketching stage, 29 Nov 2026): shell, pattern, draft on an extrusion; draft of an existing face and offset of a body not available in the kernel (gap register) |
+| Measure (distance, angle, area) | **done** (3D sketching stage, 29 Nov 2026): area / volume / length of one item; distance and angle between two |
 
 ## 4. Mesh step and mesh files
 
 | 2D feature | 3D |
 |---|---|
-| Mesh import: Gmsh, SU2, CGNS, Fluent ASCII | Fluent 3D refused ("reads only 2D meshes now"); the `imported_mesh` template is 2D |
+| Mesh import: Gmsh, SU2, CGNS, Fluent ASCII | **done** (3D sketching stage, 29 Nov 2026): Fluent 3D ASCII read; `imported_mesh` takes 2D and 3D files with a boundary-type table |
 | Mesh export: Gmsh, SU2, CGNS (+ zones) | present for 3D |
-| Inspect the volume mesh (cut / clip through the cells) | to check (quality colouring and histogram present) |
-| Structured meshes (O / C-grid) | none in 3D (tetrahedra + prism layers only) |
+| Inspect the volume mesh (cut / clip through the cells) | **present** (checked (3D sketching stage, 29 Nov 2026): *Cut* x / y / z shows the whole cells a plane passes through, `MeshView.show_mesh_3d`; quality colouring, histogram, worst cell) |
+| Structured meshes (O / C-grid) | **done** (structured blocking stages: sphere / cone O-grids, nozzle butterfly, wing C-grid, mixed meshes) |
 
 ## 5. Setup and Run steps
 
