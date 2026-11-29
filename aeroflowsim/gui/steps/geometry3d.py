@@ -37,7 +37,7 @@ from aeroflowsim.gui.widgets import Banner, ValueTable
 IMPORT_FILTER_3D = "STEP or IGES solids (*.step *.stp *.iges *.igs);;STEP (*.step *.stp);;IGES (*.iges *.igs)"
 STATE_TEXT = {"ok": "", "template": "", "suppressed": "  (suppressed)", "failed": "  (FAILED)",
               "not run": "  (not run: an earlier step failed)"}
-TOOL_ICONS = {"transform_3d": "transform", "boolean_3d": "boolean", "set_role_3d": "role", "fluid_zones_3d": "role", "nozzle_region_3d": "enclosure",
+TOOL_ICONS = {"shell_3d": "offset", "pattern_3d": "pattern", "transform_3d": "transform", "boolean_3d": "boolean", "set_role_3d": "role", "fluid_zones_3d": "role", "nozzle_region_3d": "enclosure",
               "edge_size_3d": "refinement", "fillet_3d": "fillet", "chamfer_3d": "chamfer", "split_body_3d": "split",
               "delete_3d": "delete",
               "enclosure_3d": "enclosure", "name_faces": "name", "refinement_3d": "refinement"}
@@ -59,6 +59,7 @@ class Geometry3DPage(QWidget):
         self.form = None
         self._key = None                  # what self.built was made from (replay only after changes)
         self._logged = set()
+        self.start_sketch_session = None  # set by the Geometry step: edit a 3D sketch in the 2D workspace (op id)
 
         self.toolbar = self._build_toolbar()
         self.history = QListWidget(wordWrap=True)
@@ -155,7 +156,7 @@ class Geometry3DPage(QWidget):
             action.triggered.connect(lambda _=False, k=kind: self.add_operation(k))
             self.tool_actions[kind] = action
             if kind in ("transform_3d", "boolean_3d", "set_role_3d", "fluid_zones_3d", "fillet_3d", "chamfer_3d",
-                        "split_body_3d", "edge_size_3d", "delete_3d"):
+                        "split_body_3d", "shell_3d", "pattern_3d", "edge_size_3d", "delete_3d"):
                 edit.addAction(action)
         self.edit_button = self._menu_button("Edit", "edit", edit, "Transform, boolean, fluid / solid, delete")
         bar.addWidget(self.edit_button)
@@ -372,6 +373,12 @@ class Geometry3DPage(QWidget):
     def add_operation(self, kind):
         if self.built is None or self.document is None:
             return
+        if kind == "sketch_3d":
+            self.new_sketch()
+            return
+        if kind in ("revolve_sketch", "extrude_sketch"):
+            self.add_sketch_solid(kind)
+            return
         try:
             op = logic.operation_for_3d(kind, self.selection, self.built)
         except ValueError as error:
@@ -390,6 +397,64 @@ class Geometry3DPage(QWidget):
             op.params["role"] = "fluid"                               # the gas inside the nozzle
         document = self.document.copy()
         new = document.add(op)
+        self.commit(document, new.summary())
+
+    # ---- sketches on a plane (edited in the 2D workspace: gui/steps/geometry.py) ------------------------
+
+    def ask_plane(self):
+        """The plane of a new sketch: the selected flat face, or a principal plane and its offset (a dialog);
+        None when cancelled."""
+        faces = [e for k, e in self.selection if k == "face"]
+        if len(faces) == 1:
+            try:
+                return logic.face_plane(self.built, faces[0])
+            except ValueError as error:
+                QMessageBox.information(self, "Sketch", str(error))
+                return None
+        from aeroflowsim.geometry_model.sketch_plane import PLANE_TITLES
+        titles = list(PLANE_TITLES.values())
+        title, ok = QInputDialog.getItem(self, "Sketch on a plane", "Plane (or cancel and pick a flat face first):",
+                                         titles, 0, False)
+        if not ok:
+            return None
+        kind = list(PLANE_TITLES)[titles.index(title)]
+        offset, ok = QInputDialog.getDouble(self, "Sketch on a plane", "Offset of the plane along its normal [mm]:",
+                                            0.0, -1e9, 1e9, 6)
+        if not ok:
+            return None
+        return {"kind": kind, "offset": offset * logic.MM}
+
+    def new_sketch(self):
+        plane = self.ask_plane()
+        if plane is None:
+            return
+        document, op_id = logic.new_sketch(self.document, plane)
+        self.commit(document, f"new sketch {op_id}")
+        self.edit_sketch(op_id)
+
+    def edit_sketch(self, op_id):
+        if self.start_sketch_session is not None:
+            self.start_sketch_session(op_id)
+
+    def add_sketch_solid(self, kind, sketch_id=None):
+        """Revolve or extrude a sketch (the given one, the one selected in the History, or the newest)."""
+        if self.document is None:
+            return
+        try:
+            op = logic.sketch_operation_for(kind, self.document, self.selection, self.built, self.history.currentRow())
+        except ValueError as error:
+            QMessageBox.information(self, "Sketch", str(error))
+            return
+        if sketch_id:
+            op.params["sketch"] = sketch_id
+            if kind == "revolve_sketch":
+                op.params["axis"] = logic.sketch_operation_for(kind, self.document, [], None,
+                                                               self.document.index(sketch_id)).params["axis"]
+        dialog = OperationDialog(op, op.title, parent=self)
+        if not dialog.exec():
+            return
+        document = self.document.copy()
+        new = document.add(dialog.result_op)
         self.commit(document, new.summary())
 
     def import_file(self):
@@ -448,6 +513,20 @@ class Geometry3DPage(QWidget):
         buttons = QHBoxLayout()
         row_widget = QWidget()
         row_widget.setLayout(buttons)
+        if op.type == "sketch_3d":
+            status = {k.split("/", 1)[1]: v for k, v in self.built.sketch_status.items() if k.startswith(op.id + "/")}
+            if status:
+                self.op_box.addWidget(QLabel("Constraints: " + "; ".join(f"{g} {t}" for g, t in status.items()),
+                                             wordWrap=True))
+            edit = QPushButton("Edit sketch")
+            edit.setToolTip("Draw and change the sketch in the 2D workspace on its plane (the solids made from it "
+                            "follow)")
+            edit.clicked.connect(lambda: self.edit_sketch(op.id))
+            buttons.addWidget(edit)
+            for text, kind in (("Revolve…", "revolve_sketch"), ("Extrude…", "extrude_sketch")):
+                button = QPushButton(text)
+                button.clicked.connect(lambda _=False, k=kind: self.add_sketch_solid(k, op.id))
+                buttons.addWidget(button)
         if self.form is not None:
             apply = QPushButton("Apply")
             apply.clicked.connect(lambda: self.apply_operation(op.id))

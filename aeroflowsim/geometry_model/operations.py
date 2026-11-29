@@ -523,6 +523,40 @@ class SketchGroup(Operation):
         return curves
 
 
+REFERENCE_PREFIX = "ref:"      # edge ids of reference curves (the 3D model seen on a sketch plane)
+
+
+class ReferenceCurves(Operation):
+    """Read-only curves to snap to while sketching on a plane in 3D: the edges of the 3D model projected onto the
+    sketch plane (gui/geometry_logic.SketchSession). They are free curves (no faces) with ids "ref:r1", "ref:r2" ...;
+    a straight one is a line, a curved one a spline through its points. They are never saved in a 3D history: the
+    sketch session makes them again from the model each time."""
+
+    type, title = "reference_curves", "The 3D model on the sketch plane"
+    DEFAULTS = {"polylines": []}
+
+    def summary(self) -> str:
+        return f"The 3D model on the sketch plane ({len(self.params['polylines'])} edges, for snapping)"
+
+    def apply(self, kernel, context):
+        occ = kernel.occ
+        for k, line in enumerate(self.params["polylines"], start=1):
+            pts = np.asarray(line, dtype=float).reshape(-1, 2)
+            keep = [0] + [i for i in range(1, len(pts)) if np.linalg.norm(pts[i] - pts[i - 1]) > 1e-12]
+            pts = pts[keep]
+            if len(pts) < 2:
+                continue
+            ends = [kernel.point(*pts[0]), kernel.point(*pts[-1])]
+            if len(pts) == 2:
+                curve = occ.addLine(*ends)
+            elif np.linalg.norm(pts[0] - pts[-1]) <= 1e-12:     # a closed curve: a periodic spline
+                curve = occ.addSpline([ends[0]] + [kernel.point(*q) for q in pts[1:-1]] + [ends[0]])
+            else:
+                curve = occ.addSpline([ends[0]] + [kernel.point(*q) for q in pts[1:-1]] + [ends[1]])
+            kernel.name_edge(curve, f"{REFERENCE_PREFIX}r{k}")
+        kernel.sync()
+
+
 def dimension_marks(op_id, pts, entities, constraints):
     """Where and how to show each driving dimension: [{op, index, type, value, text, anchor, line}]."""
     from aeroflowsim.geometry_model.constraints import DIMENSIONS
@@ -979,7 +1013,8 @@ def _copy_entities(kernel, targets, op_id):
 
 OPERATIONS = {cls.type: cls for cls in (TemplateShape, TemplateEnclosure, Transform, Delete, Fillet, BooleanOp, SetRole,
                                         FluidZones,
-                                        ImportFile, Sketch, SketchGroup, Enclosure, NameBoundary, Refinement)}
+                                        ImportFile, Sketch, SketchGroup, Enclosure, NameBoundary, Refinement,
+                                        ReferenceCurves)}
 
 
 def operation_from_dict(data) -> Operation:

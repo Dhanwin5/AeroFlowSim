@@ -1024,6 +1024,23 @@ def operation_for_3d(kind, selection, built):
         return Refinement3D(shape="sphere", xc=float(c[0]), yc=float(c[1]), zc=float(c[2]), radius=L,
                             x0=float(c[0] - L), y0=float(c[1] - L), z0=float(c[2] - L), x1=float(c[0] + L),
                             y1=float(c[1] + L), z1=float(c[2] + L), size=L / 50.0)
+    if kind == "shell_3d":
+        from aeroflowsim.geometry_model.operations3d import Shell3D
+        faces = [] if built is None else faces_of_3d(selection, built)
+        if not bodies:
+            raise ValueError("Select the face(s) of the body that become the openings (or one face of a closed body "
+                             "and then remove it from the Open faces list).")
+        if len(bodies) > 1:
+            raise ValueError("Shell one body at a time: the selected faces belong to more than one body.")
+        thin = min(float(np.ptp(np.vstack([built.faces[f].box.reshape(2, 3) for f in built.bodies[bodies[0]].faces]),
+                                axis=0).min()), L)
+        return Shell3D(body=bodies[0], open=[f for f in faces if bodies[0] in built.faces[f].bodies],
+                       thickness=float(f"{0.05 * thin:.2g}"))
+    if kind == "pattern_3d" and bodies:
+        from aeroflowsim.geometry_model.operations3d import Pattern3D
+        box = np.vstack([built.faces[f].box.reshape(2, 3) for b in bodies for f in built.bodies[b].faces])
+        step = 1.5 * float(np.ptp(box[:, 0]))
+        return Pattern3D(bodies=bodies, dx=float(f"{step:.3g}"))
     if kind in NEEDS_BODIES and not bodies:
         raise ValueError("Select the bodies first (click a face of each; Shift or Ctrl adds).")
     if kind == "boolean_3d":
@@ -1318,3 +1335,250 @@ def history_rows_3d(document, built) -> list:
     types = {op.id: op.type for op in document.operations}
     return [(i, text, "template" if state == "ok" and types[i] in TEMPLATE_TYPES_3D else state)
             for i, text, state in history_rows(document, built)]
+
+
+# =============================================================================================
+# Sketching on a plane in 3D (3D geometry sketching stage): the 2D workspace edits the sketch
+# =============================================================================================
+# A 3D sketch (operations3d.Sketch3D) is edited in the 2D sketch workspace, with every 2D tool, snap and constraint
+# unchanged: the session turns the 3D step into a 2D history (the model's edges projected onto the plane as
+# reference curves to snap to, then one SketchGroup per drawn shape) and every 2D edit back into a new 3D history,
+# so each edit is one undo step of the 3D geometry.
+
+FIELDS.update({
+    "revolve_sketch": (
+        Field("sketch", "Sketch (its step)", "text", help="The sketch step to revolve, e.g. op4."),
+        Field("axis", "Axis", "text", help="x, y or z (the axis through the origin) or a line of the sketch, e.g. "
+                                           "s2:e1 (draw it as a construction line)."),
+        Field("angle", "Angle of revolution", "angle"),
+        Field("role", "The body is", "choice", ROLE_CHOICES),
+        Field("combine", "Result", "choice", (("new", "A new body"), ("join", "Joined to a body"),
+                                              ("cut", "Cut from a body"))),
+        Field("target", "That body", "text", show_if=("combine", ("join", "cut")),
+              help="The body to join the new solid to or cut it from, e.g. op1.")),
+    "extrude_sketch": (
+        Field("sketch", "Sketch (its step)", "text", help="The sketch step to extrude, e.g. op4."),
+        Field("distance", "Distance (along the plane normal)", "length",
+              help="Negative: the other way (e.g. into the body for a pocket)."),
+        Field("symmetric", "Half each way", "bool"),
+        Field("draft", "Draft angle (+ the sides lean in)", "angle"),
+        Field("role", "The body is", "choice", ROLE_CHOICES),
+        Field("combine", "Result", "choice", (("new", "A new body"), ("join", "Joined to a body"),
+                                              ("cut", "Cut from a body"))),
+        Field("target", "That body", "text", show_if=("combine", ("join", "cut")),
+              help="The body to join the new solid to or cut it from, e.g. op1.")),
+    "shell_3d": (Field("thickness", "Wall thickness", "length"),
+                 Field("inward", "The wall lies inside the outline", "bool")),
+    "pattern_3d": (
+        Field("kind", "Pattern", "choice", (("linear", "Linear (in a row)"), ("circular", "Circular (round an axis)"))),
+        Field("count", "Number in all (with the original)", "number"),
+        Field("dx", "Step x", "length", show_if=("kind", ("linear",))),
+        Field("dy", "Step y", "length", show_if=("kind", ("linear",))),
+        Field("dz", "Step z", "length", show_if=("kind", ("linear",))),
+        Field("cx", "Axis through x", "length", show_if=("kind", ("circular",))),
+        Field("cy", "Axis through y", "length", show_if=("kind", ("circular",))),
+        Field("cz", "Axis through z", "length", show_if=("kind", ("circular",))),
+        Field("ax", "Axis direction x", "number", show_if=("kind", ("circular",))),
+        Field("ay", "Axis direction y", "number", show_if=("kind", ("circular",))),
+        Field("az", "Axis direction z", "number", show_if=("kind", ("circular",))),
+        Field("angle", "Angle between copies", "angle", show_if=("kind", ("circular",))),
+        Field("join", "Join the copies into one body", "bool")),
+})
+BODIES_3D = BODIES_3D + (
+    ("sketch_3d", "Sketch on a plane…", "Draw a profile with the mouse on a plane (or on the selected flat face), "
+     "with snapping, constraints and dimensions, then revolve or extrude it"),
+    ("revolve_sketch", "Revolve a sketch…", "Turn the closed outline of a sketch about an axis into a solid"),
+    ("extrude_sketch", "Extrude a sketch…", "Pull the closed outline of a sketch along the plane's normal (with a "
+     "draft angle if wanted)"))
+TOOLS_3D = TOOLS_3D + (
+    ("shell_3d", "Shell…", "Hollow the body of the selected faces into a wall; the selected faces become openings"),
+    ("pattern_3d", "Pattern…", "Copies of the selected bodies in a row or round an axis"))
+NEEDS_BODIES = NEEDS_BODIES + ("pattern_3d",)
+SKETCH_KINDS = ("sketch_3d", "revolve_sketch", "extrude_sketch")
+
+
+def sketch_ids(document) -> list:
+    """Ids of the active 3D sketch steps, oldest first."""
+    return [op.id for op in document.operations if op.type == "sketch_3d" and not op.suppressed]
+
+
+def sketch_operation_for(kind, document, selection, built, current_row=-1):
+    """A new Revolve / Extrude of a sketch, pre-filled: the sketch step selected in the History (else the newest),
+    its first construction line as the axis of a revolution, the selected body as the body to join / cut."""
+    from aeroflowsim.geometry_model.operations3d import ExtrudeSketch, RevolveSketch
+    sketches = sketch_ids(document)
+    if not sketches:
+        raise ValueError("Draw a sketch first: Bodies > Sketch on a plane.")
+    chosen = sketches[-1]
+    if 0 <= current_row < len(document.operations) and document.operations[current_row].id in sketches:
+        chosen = document.operations[current_row].id
+    bodies = bodies_of(selection, built) if built is not None else []
+    target = bodies[0] if bodies else ""
+    if kind == "revolve_sketch":
+        axis = "x"
+        for g in document.find(chosen).params["groups"]:
+            k = next((i for i, e in enumerate(g["entities"], start=1) if e.get("construction")
+                      and e["type"] == "line"), None)
+            if k is not None:
+                axis = f"{g['id']}:e{k}"
+                break
+        return RevolveSketch(sketch=chosen, axis=axis, target=target)
+    size = 0.1 if built is None or built.empty else built.reference_length()
+    return ExtrudeSketch(sketch=chosen, distance=float(f"{0.5 * size:.2g}"), target=target)
+
+
+def face_plane(built, face_id) -> dict:
+    """The plane spec of a sketch on a picked planar face (ValueError when the face is not flat)."""
+    from aeroflowsim.geometry_model.sketch_plane import face_plane_spec
+    face = built.faces.get(face_id)
+    if face is None or face.kind != "plane" or face.triangles is None or not len(face.triangles):
+        raise ValueError("Sketch on a face: pick a FLAT face (or nothing, to choose a plane).")
+    tri = face.triangles
+    n = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
+    k = int(np.argmax(np.linalg.norm(n, axis=1)))
+    return face_plane_spec(face_id, face.centroid, n[k] / np.linalg.norm(n[k]))
+
+
+def new_sketch(document, plane) -> tuple:
+    """(new 3D history with an empty sketch on `plane` added, the sketch's id)."""
+    from aeroflowsim.geometry_model.operations3d import Sketch3D
+    new = document.copy()
+    op = new.add(Sketch3D(plane=plane, groups=[]))
+    return new, op.id
+
+
+def projected_edges(built, plane, skip_sketch="", limit=4000) -> list:
+    """The edges of a 3D model (and of the other sketches) seen on a plane: [(n, 2) point lists in plane
+    coordinates]. An edge at right angles to the plane (a point when projected) is left out."""
+    out = []
+    if built is None:
+        return out
+    size = max(built.size, 1e-9)
+    lines = [e.points for e in built.edges.values()]
+    lines += [pts for op_id, polylines in built.sketches.items() if op_id != skip_sketch for _, pts, _ in polylines]
+    for pts in lines[:limit]:
+        uv = plane.to_uv(np.asarray(pts, dtype=float))
+        if len(uv) < 2 or np.ptp(uv, axis=0).max() <= 1e-6 * size:
+            continue
+        chord = uv[-1] - uv[0]
+        length = float(np.linalg.norm(chord))
+        straight = length > 0 and np.allclose((uv[:, 0] - uv[0, 0]) * chord[1] - (uv[:, 1] - uv[0, 1]) * chord[0],
+                                              0.0, atol=1e-9 * size * length)
+        out.append((uv[[0, -1]] if straight else uv).tolist())
+    return out
+
+
+class SketchSession:
+    """The 2D workspace editing one 3D sketch (see the section comment above)."""
+
+    def __init__(self, op_id):
+        self.op_id = op_id
+
+    def exists(self, document3d) -> bool:
+        return any(op.id == self.op_id and op.type == "sketch_3d" for op in document3d.operations)
+
+    def plane(self, document3d, built3d=None):
+        """The sketch's Plane as it is now: a face plane is moved onto its face as the replay moves it."""
+        from aeroflowsim.geometry_model.sketch_plane import Plane, plane_from_spec
+        spec = document3d.find(self.op_id).params["plane"]
+        stored = plane_from_spec(spec)
+        if spec.get("kind") == "face" and built3d is not None and spec.get("face") in built3d.faces:
+            n = stored.normal
+            origin = stored.origin - ((stored.origin - built3d.faces[spec["face"]].centroid) @ n) * n
+            return Plane(origin, stored.u, stored.v)
+        return stored
+
+    def document2d(self, document3d, built3d=None):
+        """The 2D history the sketch page shows: the reference curves, then one SketchGroup per drawn shape."""
+        from aeroflowsim.geometry_model.document import GeometryDocument
+        from aeroflowsim.geometry_model.operations import ReferenceCurves, SketchGroup
+        op = document3d.find(self.op_id)
+        reference = ReferenceCurves(polylines=projected_edges(built3d, self.plane(document3d, built3d), self.op_id))
+        reference.id = "ref"
+        groups = []
+        for g in op.params["groups"]:
+            group = SketchGroup(points=g.get("points", []), entities=g.get("entities", []),
+                                constraints=g.get("constraints", []), role=SOLID)
+            group.id, group.suppressed = g["id"], bool(g.get("suppressed", False))
+            groups.append(group)
+        return GeometryDocument([reference] + groups, dimension=2)
+
+    def to_3d(self, document2d, document3d):
+        """A new 3D history whose sketch holds the sketch groups of an edited 2D history (new shapes get the next
+        free ids s1, s2 ...; only sketch groups are kept: the reference curves are made again each time)."""
+        new = document3d.copy()
+        op = new.find(self.op_id)
+        kept = [o for o in document2d.operations if o.type == "sketch_group"]
+        used = {o.id for o in kept if o.id.startswith("s") and o.id[1:].isdigit()}
+        number, groups = 1, []
+        for o in kept:
+            gid = o.id
+            if gid not in used:
+                while f"s{number}" in used:
+                    number += 1
+                gid = f"s{number}"
+                used.add(gid)
+            group = {"id": gid, "points": o.params["points"], "entities": o.params["entities"],
+                     "constraints": o.params["constraints"]}
+            if o.suppressed:
+                group["suppressed"] = True
+            groups.append(group)
+        op.params["groups"] = groups
+        return new
+
+
+def delete_sketch_entities(document2d, edge_ids):
+    """A copy of a sketch session's 2D history without the sketch curves `edge_ids` ("s1:e3", "s1:e3.2"): each
+    curve is removed from its group, with the constraints that use it and the points nothing uses any more (the
+    numbers of the others follow); a group left empty is removed. ValueError when no sketch curve is chosen."""
+    chosen = {}
+    for e in edge_ids:
+        gid, _, rest = e.partition(":e")
+        number = rest.split(".")[0]
+        if number.isdigit():
+            chosen.setdefault(gid, set()).add(int(number) - 1)
+    new = document2d.copy()
+    found = False
+    for op in list(new.operations):
+        if op.type != "sketch_group" or op.id not in chosen:
+            continue
+        found = True
+        drop = chosen[op.id]
+        entities = op.params["entities"]
+        keep = [k for k in range(len(entities)) if k not in drop]
+        if not keep:
+            new.operations.remove(op)
+            continue
+        e_map = {old: k for k, old in enumerate(keep)}
+        used = sorted({i for k in keep for i in list(entities[k].get("p", [])) +
+                       ([entities[k]["c"]] if "c" in entities[k] else [])})
+        p_map = {old: k for k, old in enumerate(used)}
+
+        def moved(ent):
+            out = dict(ent)
+            if "p" in out:
+                out["p"] = [p_map[i] for i in out["p"]]
+            if "c" in out:
+                out["c"] = p_map[out["c"]]
+            return out
+
+        constraints = []
+        for c in op.params["constraints"]:
+            es = c.get("e")
+            ps = c.get("p")
+            e_list = es if isinstance(es, list) else ([] if es is None else [es])
+            p_list = ps if isinstance(ps, list) else ([] if ps is None else [ps])
+            if any(e not in e_map for e in e_list) or any(p not in p_map for p in p_list):
+                continue                                     # it used the removed curve or one of its points
+            c = dict(c)
+            if es is not None:
+                c["e"] = [e_map[e] for e in es] if isinstance(es, list) else e_map[es]
+            if ps is not None:
+                c["p"] = [p_map[p] for p in ps] if isinstance(ps, list) else p_map[ps]
+            constraints.append(c)
+        op.params["points"] = [op.params["points"][i] for i in used]
+        op.params["entities"] = [moved(entities[k]) for k in keep]
+        op.params["constraints"] = constraints
+    if not found:
+        raise ValueError("Select the sketch curves to delete (the grey lines of the 3D model cannot be deleted).")
+    return new

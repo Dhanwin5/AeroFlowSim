@@ -105,6 +105,8 @@ class GeometryPage(QWidget):
         self._points_op = None           # id of the operation whose points are being dragged
         self._fit_next = False           # fit the camera to the next drawing (after an import)
         self._logged = set()             # geometry messages already written to the Messages panel
+        self.session = None              # a 3D sketch being edited here (geometry_logic.SketchSession), or None
+        self._not_in_session = []        # tool bar entries hidden while sketching on a plane in 3D
 
         self.toolbar = self._build_toolbar()
         self.history = QListWidget(wordWrap=True)
@@ -154,8 +156,10 @@ class GeometryPage(QWidget):
         splitter.setStretchFactor(0, 3)
         splitter.setStretchFactor(1, 1)
         self.sketch_bar = self._build_sketch_bar()
+        self.session_bar = self._build_session_bar()
         self.page2d = QWidget()                        # the 2D workspace; 3D templates show self.page3d instead
         layout = QVBoxLayout(self.page2d)
+        layout.addWidget(self.session_bar)
         layout.addWidget(self.toolbar)
         layout.addWidget(self.sketch_bar)
         layout.addWidget(self.banner)
@@ -170,6 +174,7 @@ class GeometryPage(QWidget):
 
         from aeroflowsim.gui.steps.geometry3d import Geometry3DPage
         self.page3d = Geometry3DPage(window)           # the 3D workspace (templates with workspace_settings_3d)
+        self.page3d.start_sketch_session = self.start_session
         self.view3d = self.page3d.view                 # (closed by the window like the other views)
         self.pages = QStackedWidget()
         self.pages.addWidget(self.page2d)
@@ -177,6 +182,12 @@ class GeometryPage(QWidget):
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.addWidget(self.pages)
+
+    @property
+    def model_built(self):
+        """The project's replayed geometry (for the checks and estimates): while a 3D sketch is edited here the
+        3D model, not the 2D sketch shown on the page."""
+        return self.page3d.built if self.session is not None else self.built
 
     @property
     def is_3d(self) -> bool:
@@ -213,6 +224,7 @@ class GeometryPage(QWidget):
         self.mode_actions["select"].setChecked(True)
         bar.addSeparator()
         self.act_import = bar.addAction("Import", self.import_file)
+        self._not_in_session.append(self.act_import)
         self.act_import.setToolTip("Coordinates (CSV, .dat), nozzle wall CSV (x_mm,r_mm), DXF, STEP or IGES")
         self.act_points = bar.addAction("Points", self.edit_points)
         self.act_points.setToolTip("Edit the points of the selected outline in a table (mm)")
@@ -226,8 +238,8 @@ class GeometryPage(QWidget):
         self.tool_actions = {}
         edit_menu = QMenu(self)
         edit_menu.setToolTipsVisible(True)
-        bar.addWidget(self._menu_button("Edit", "edit", edit_menu, "Transform, fillet, delete, fluid / solid, "
-                                        "booleans"))
+        self._not_in_session.append(bar.addWidget(self._menu_button("Edit", "edit", edit_menu, "Transform, fillet, "
+                                                                    "delete, fluid / solid, booleans")))
         constrain_menu = QMenu(self)
         constrain_menu.setToolTipsVisible(True)
         self.constraint_actions = {}
@@ -253,6 +265,8 @@ class GeometryPage(QWidget):
             self.tool_actions[kind] = action
             self.icon_targets.append((action, names[kind]))
             (edit_menu if kind in EDIT_MENU else bar).addAction(action)
+            if kind not in EDIT_MENU:
+                self._not_in_session.append(action)
         self.tool_actions["name_boundary"].setText("Name")
         bar.addSeparator()
         self.act_axi = QAction("Axisymmetric", self, checkable=True,
@@ -269,7 +283,8 @@ class GeometryPage(QWidget):
         self.act_revert = more.addAction("Back to the template geometry", self.revert)
         self.act_revert.setToolTip("Forget the workspace edits: the template's own geometry again")
         self.icon_targets += [(self.act_export, "export"), (self.act_revert, "revert")]
-        bar.addWidget(self._menu_button("More", "more", more, "Export, back to template"))
+        self._not_in_session.append(bar.addWidget(self._menu_button("More", "more", more, "Export, back to template")))
+        self._not_in_session += [self.act_axi, self.act_suggest]
         self.update_icons()
         return bar
 
@@ -289,6 +304,90 @@ class GeometryPage(QWidget):
         self.view.update_icons()
         if hasattr(self, "page3d"):
             self.page3d.update_icons()
+
+    def _build_session_bar(self):
+        """The bar shown while a 3D sketch is edited here: where it is drawn and the ways back to 3D."""
+        bar = QWidget(objectName="sessionBar")
+        row = QHBoxLayout(bar)
+        row.setContentsMargins(4, 2, 4, 2)
+        self.session_label = QLabel(wordWrap=True)
+        row.addWidget(self.session_label, 1)
+        self.session_buttons = {}
+        for text, then, tip in (("Finish sketch", None, "Back to the 3D model (the sketch is kept: edit it again from "
+                                                       "the History)"),
+                                ("Finish and revolve…", "revolve_sketch", "Back to 3D and revolve the sketch"),
+                                ("Finish and extrude…", "extrude_sketch", "Back to 3D and extrude the sketch")):
+            button = QPushButton(text, toolTip=tip)
+            button.clicked.connect(lambda _=False, t=then: self.end_session(t))
+            row.addWidget(button)
+            self.session_buttons[then] = button
+        bar.setVisible(False)
+        return bar
+
+    # ---- a 3D sketch edited in this 2D workspace ---------------------------------------------------
+
+    def start_session(self, op_id):
+        """Edit the 3D sketch `op_id` here (called by the 3D page): the 2D tools on its plane."""
+        self.session = logic.SketchSession(op_id)
+        self._key = None
+        self.built = None
+        self.selection = []
+        self.refresh()
+
+    def end_session(self, then=None):
+        """Back to the 3D workspace; then: "revolve_sketch" / "extrude_sketch" opens that step for this sketch."""
+        if self.session is None:
+            return
+        op_id = self.session.op_id
+        self.cancel_sketch()
+        self.session = None
+        self._key, self.built, self.selection = None, None, []
+        self.refresh()
+        if then:
+            self.page3d.add_sketch_solid(then, op_id)
+
+    def _refresh_session(self, project):
+        """refresh() while a 3D sketch is edited: the 2D history made from the 3D sketch."""
+        document3d = project.geometry_document()
+        if not self.session.exists(document3d):          # undone past the sketch, or deleted: back to 3D
+            self.session = None
+            self._set_session_look(False)
+            self.refresh()
+            return
+        self.page3d.refresh()                             # (the 3D model: for the reference curves)
+        self.pages.setCurrentWidget(self.page2d)
+        self.toolbar.setVisible(True)
+        self.tabs.setTabVisible(0, True)
+        built3d = self.page3d.built
+        document = self.session.document2d(document3d, built3d)
+        key = ("session", self.session.op_id, document.to_json())
+        if key != self._key:
+            first = self.built is None
+            self.built = replay(document)
+            self.document, self._key = document, key
+            self.selection = [s for s in self.selection if self._exists(s)]
+            self.view.show_geometry(self.built, self.selection, keep_camera=not first)
+        from aeroflowsim.geometry_model.sketch_plane import plane_text
+        op = document3d.find(self.session.op_id)
+        self.session_label.setText(f"<b>Sketch {op.id}</b> {plane_text(op.params['plane'])}: draw with the Sketch "
+                                   "tools; the grey lines are the 3D model seen on the plane (snap to them). Each "
+                                   "change is one undo step.")
+        errors = [t for level, t in self.built.messages if level == "error"]
+        if built3d is not None:
+            errors += [t for level, t in built3d.messages if level == "error"]
+        self.banner.show_message(" ".join(errors), "error") if errors else self.banner.hide_message()
+        self._update_lists()
+        self._update_actions()
+
+    def _set_session_look(self, on):
+        """Show only what makes sense for a sketch on a plane (no import, enclosure, boundaries ...)."""
+        self.session_bar.setVisible(on)
+        if on and self.view.mode == "move":
+            self.set_mode("select")
+        for action in self._not_in_session + [self.mode_actions["move"]]:
+            action.setVisible(not on)
+        self.tabs.setTabVisible(1, not on)
+        self.tabs.setTabVisible(2, not on)
 
     def _build_sketch_bar(self):
         """The bar shown while drawing: what to do, a box for typed values, options, Finish, Stop."""
@@ -329,6 +428,12 @@ class GeometryPage(QWidget):
 
     def refresh(self):
         project = self.project
+        in_session = self.session is not None and project is not None and has_workspace_3d(project.case)
+        self._set_session_look(in_session)
+        if in_session:
+            self._refresh_session(project)
+            return
+        self.session = None
         if project is not None and has_workspace_3d(project.case):
             self.pages.setCurrentWidget(self.page3d)
             self.page3d.refresh()
@@ -549,11 +654,26 @@ class GeometryPage(QWidget):
     # ================================================================================== editing
 
     def commit(self, document, text):
-        """Hand a new history to the window (an undoable step)."""
+        """Hand a new history to the window (an undoable step). While a 3D sketch is edited here the 2D history is
+        turned back into the 3D history first (one undo step of the 3D geometry)."""
+        if self.session is not None:
+            document = self.session.to_3d(document, self.project.geometry_document())
+            text = f"sketch {self.session.op_id}: {text}"
         self.window.edit_geometry(document, text)
 
     def add_operation(self, kind):
         if self.built is None:
+            return
+        if self.session is not None:                  # sketching on a plane in 3D: Delete removes sketch curves
+            if kind == "delete":
+                edges = [e for k, e in self.selection if k == "edge"]
+                try:
+                    document = logic.delete_sketch_entities(self.document, edges)
+                except ValueError as error:
+                    QMessageBox.information(self, "Delete", str(error))
+                    return
+                self.set_selection([])
+                self.commit(document, f"delete {len(edges)} curve(s)")
             return
         if kind in CLICK_TOOLS:                       # used with the mouse, like the drawing tools
             self.start_sketch(kind)

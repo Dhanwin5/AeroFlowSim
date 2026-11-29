@@ -32,6 +32,7 @@ from PySide6.QtCore import QEvent, QPoint, QSize, Qt, QTimer, Signal
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QToolButton
 
 from aeroflowsim.geometry_model import FLUID, picking
+from aeroflowsim.geometry_model.operations import REFERENCE_PREFIX
 from aeroflowsim.geometry_model.snapping import visible_grid
 from aeroflowsim.gui.icons import icon
 from aeroflowsim.gui.theme import PATCH_COLOURS, colour, view_colours
@@ -52,6 +53,7 @@ PICK_PIXELS = 8              # a click within this many pixels of an edge / poin
 SELECTED = "#fbbc04"         # selection colour (yellow, readable on both themes)
 UNNAMED = "#9aa0a6"          # boundary edges without a name yet
 REGION = "#ff9800"           # refinement regions
+REFERENCE_COLOUR = "#9aa0a6" # the 3D model seen on a sketch plane (grey, thin: to snap to, not to edit)
 FACE_COLOURS = {False: {FLUID: "#cfe3f7", "solid": "#9aa0a6"}, True: {FLUID: "#2d4a66", "solid": "#5f6368"}}
 
 
@@ -229,7 +231,9 @@ class GeometryView(MeshView):
         legend = []
         for edge in built.edges.values():
             b = built.names.get(edge.id)
-            if edge.id in boundary and b is not None:
+            if edge.id.startswith(REFERENCE_PREFIX):     # the 3D model seen on a sketch plane: dim, to snap to
+                colour, width = REFERENCE_COLOUR, 1
+            elif edge.id in boundary and b is not None:
                 colour, width = PATCH_COLOURS.get(b.type, "gray"), 3
                 if (b.name, b.type) not in legend:
                     legend.append((b.name, b.type))

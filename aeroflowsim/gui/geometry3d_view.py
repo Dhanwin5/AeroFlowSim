@@ -33,6 +33,7 @@ CLICK_PIXELS = 4        # a press + release closer than this is a click, not a d
 UNNAMED_COLOUR = "#9aa0a6"
 SOLID_COLOUR = "#c8ccd2"
 SELECTED_COLOUR = "#ffc400"     # selected faces (amber: visible on every patch colour, light and dark)
+SKETCH_COLOUR = "#ea4335"       # 3D sketches on their planes (red, as the shape being drawn in 2D)
 VIEWS = {"+x": ((1, 0, 0), (0, 0, 1)), "-x": ((-1, 0, 0), (0, 0, 1)), "+y": ((0, 1, 0), (0, 0, 1)),
          "-y": ((0, -1, 0), (0, 0, 1)), "+z": ((0, 0, 1), (0, 1, 0)), "-z": ((0, 0, -1), (0, 1, 0)),
          "iso": ((1, -1, 0.8), (0, 0, 1))}      # view direction (from the camera to the object, reversed) and up
@@ -170,6 +171,15 @@ class Geometry3DView(QWidget):
                 self.edges_poly = poly
                 self.edge_actor = p.add_mesh(poly, scalars="rgb", rgb=True, line_width=3 if chosen else 1.5,
                                              pickable=True, reset_camera=False)
+        sketch_lines = [pts for polylines in getattr(built, "sketches", {}).values() for _, pts, construction
+                        in polylines if not construction]
+        helper_lines = [pts for polylines in getattr(built, "sketches", {}).values() for _, pts, construction
+                        in polylines if construction]
+        for lines, width, opacity in ((sketch_lines, 2.5, 1.0), (helper_lines, 1.0, 0.6)):
+            if lines:
+                poly = pv.merge([pv.lines_from_points(np.asarray(pts)) for pts in lines])
+                p.add_mesh(poly, color=SKETCH_COLOUR, line_width=width, opacity=opacity, pickable=False,
+                           reset_camera=False)
         for region in built.regions:
             outline = _region_outline(region)
             if outline is not None:

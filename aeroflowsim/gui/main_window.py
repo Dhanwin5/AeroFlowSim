@@ -395,7 +395,7 @@ class MainWindow(QMainWindow):
     def geometry_checks(self):
         """Validity checks of the workspace geometry (before meshing), or [] for templates without one."""
         from aeroflowsim.checks import run_geometry_checks
-        built = self.pages["geometry"].built
+        built = self.pages["geometry"].model_built
         if self.project is None or built is None:
             return []
         case = self.project.case
@@ -853,7 +853,7 @@ class MainWindow(QMainWindow):
             estimate = estimated_cells(project.case, params)
         else:                                    # an edited geometry: estimate from the workspace drawing
             from aeroflowsim.workspace_mesh import estimate_cells
-            built = self.pages["geometry"].built
+            built = self.pages["geometry"].model_built
             try:
                 if getattr(built, "dimension", 2) == 3:
                     from aeroflowsim.workspace_mesh3d import estimate_cells_3d

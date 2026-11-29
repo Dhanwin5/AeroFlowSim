@@ -241,6 +241,8 @@ def solve_groups(op_id, plane, groups) -> SketchRecord:
     from aeroflowsim.geometry_model.constraints import solve
     record = SketchRecord(op_id, plane)
     for g in groups:
+        if g.get("suppressed"):                        # a shape switched off in the sketch's History
+            continue
         pts = np.asarray(g.get("points", []), dtype=float).reshape(-1, 2)
         entities, constraints = g.get("entities", []), g.get("constraints", [])
         if constraints:
