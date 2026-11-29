@@ -171,3 +171,43 @@ frozen by the stall rule at iteration 3417. CL 0.28924, CD 0.012571, mean Cp RMS
 (16 threads). Finding: the floor does not drop with refinement, so it is not a coarse-mesh shock
 resolution effect; the next controlled test is the limiter itself (e.g. a smooth limiter or a
 lower freeze threshold), one change at a time.
+
+### Three-level study finished and the residual floor tested (29-30 Nov 2026)
+
+How it was run (lesson of 29 Nov: a 7-hour fine run started as a child of the Claude session was killed when the
+session restarted): `tools/blocked_wing_study.py run2`, started OUTSIDE the session (its own Windows process), 18
+threads, a checkpoint every 15 minutes (carry-on from it), a progress line every 250 iterations, and a stop when the
+forces have settled. Coarse from the free stream (stopped at 10,500, 15.5 min); fine started from the coarse flow
+interpolated onto it. The PC slept 16:32-00:43 (no work lost: the run paused); the fine run's CD swings +-0.1 %
+(0.012108 - 0.012123) so the coarse / medium rule (CL and CD within 2e-5 over 2,000 iterations) never fired there: the
+run was stopped at 9,872 and carried on from its checkpoint with CL and CD within 0.2 % over 1,000 iterations; it
+stopped at 10,750 (both rules are recorded in the runs' JSON).
+
+| level | cells | iterations | CL | CD | mean Cp RMS | s1 | s2 | s3 | s4 | s5 | s6 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| coarse | 189,440 | 10,500 | 0.28439 | 0.01339 | 0.0759 | 0.0674 | 0.0692 | 0.0703 | 0.0697 | 0.1052 | 0.0733 |
+| medium | 644,256 | 20,000 | 0.28924 | 0.01257 | 0.0796 | 0.0805 | 0.0751 | 0.0690 | 0.0711 | 0.1023 | 0.0798 |
+| fine | 2,184,624 | 10,750 | 0.29106 | 0.01211 | 0.0902 | 0.0946 | 0.0867 | 0.0825 | 0.0786 | 0.1077 | 0.0914 |
+
+Grid study (Celik et al. 2008, h = cells^(-1/3), `tools/blocked_wing_analysis.py`):
+* **CL**: observed order 2.40, extrapolated 0.29215, GCI fine 0.47 %, asymptotic ratio 1.01 - converged.
+* **CD**: order 1.39, extrapolated 0.01151, GCI fine 6.2 %, ratio 0.96.
+* **Mean Cp RMS against the experiment grows with refinement** (0.076 -> 0.080 -> 0.090; tetrahedra 0.0945). The
+  section pictures (validation/results/blocked_wing/sections.png) show why: the inviscid shock sits AFT of the measured
+  one and is sharper (sections 1-4); the coarse mesh smears it, which happens to sit closer to the wind-tunnel data.
+  The Cp RMS therefore measures the Euler model's error (no boundary layer), not the mesh error: it is not a
+  convergence measure, and the fine blocked value agrees with the registered tetrahedral case.
+
+Residual floor, controlled tests on coarse (one change each, same start):
+
+| run | final residual | lowest | CL | CD | mean Cp RMS | limiter frozen at |
+|---|---:|---:|---:|---:|---:|---:|
+| baseline | 5.3e-6 | 3.5e-6 | 0.284395 | 0.013385 | 0.0759 | 1875 |
+| carbuncle fix off | 5.5e-6 | 3.6e-6 | 0.284385 | 0.013385 | 0.0758 | 1875 |
+| Venkatakrishnan K = 5 (not 1) | 4.0e-6 | 3.6e-6 | 0.284545 | 0.012758 | 0.0775 | 1890 |
+
+The floor is NOT caused by the carbuncle switch, the limiter strength or the limiter freezing (frozen near iteration
+1,880 in every run, yet the floor stays). Cause still open; the forces are settled to 6-7 digits in every run. K = 5
+lowers CD by 4.7 % (less artificial dissipation; a known effect, CL unchanged). Proposal to the user (not decided):
+judge this case by settled forces with the residual drop reported, and keep the tetrahedral M6 as the registered 3D
+wing case; nothing registered.
