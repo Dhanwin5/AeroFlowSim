@@ -171,3 +171,18 @@ def test_a_cfl_reduction_keeps_the_run_going(monkeypatch):
     info = out.result.info
     assert info["status"] != "diverged" and info["cfl_reductions"] >= 1 and info["cfl_final"] < 5.0
     assert smart_rules.diagnose(NOZZLE, out.params, out.result)[0].title == "Lower CFL"
+
+
+def test_turbulence_on_a_3d_mesh_is_refused_until_validated(monkeypatch):
+    """SA / SST are validated in 2D only: a turbulent run on a 3D mesh stops before the solver with a plain message;
+    Euler and laminar 3D runs and turbulent 2D runs are not affected."""
+    from aeroflowsim.simple_meshes import box_mesh_3d, rectangle_mesh
+    box, square = box_mesh_3d(2, "hexahedra"), rectangle_mesh(2, 2)
+    for model in ("Spalart-Allmaras", "k-omega SST"):
+        found = checks.turbulence_in_3d(None, {"flow_model": model}, box, None)
+        assert found.level == "error" and "not yet in 3D" in found.message
+        assert checks.turbulence_in_3d(None, {"flow_model": model}, square, None) is None
+    for model in ("Euler", "Laminar"):
+        assert checks.turbulence_in_3d(None, {"flow_model": model}, box, None) is None
+    monkeypatch.setattr(checks, "TURBULENCE_3D_VALIDATED", True)
+    assert checks.turbulence_in_3d(None, {"flow_model": "Spalart-Allmaras"}, box, None) is None

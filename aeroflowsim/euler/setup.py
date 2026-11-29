@@ -80,7 +80,8 @@ def solver_parameters(overrides=None) -> list:
     inputs = [
         Parameter("flow_model", "Flow model", "", EULER, help="Euler: inviscid flow (no viscosity, slip walls). "
                   "Laminar: Navier-Stokes with the gas's viscosity and conductivity (no-slip walls). "
-                  "Spalart-Allmaras (SA-noft2) and k-omega SST (Menter 2003): Reynolds-averaged turbulent flow. "
+                  "Spalart-Allmaras (SA-noft2) and k-omega SST (Menter 2003): Reynolds-averaged turbulent flow "
+                  "(validated in 2D; on 3D meshes not yet: a turbulent 3D run is refused in this version). "
                   + WALL_NOTE, type="choice", options=FLOW_MODELS, group="Flow model", step="setup"),
         Parameter("turb_freestream", "Free-stream turbulence", "", "TMR recommended", help="TMR recommended: the "
                   "free-stream values of the NASA Turbulence Modeling Resource (SA: nu_tilde = 3 nu; SST: "

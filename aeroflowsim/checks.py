@@ -809,7 +809,24 @@ def slip_walls_in_viscous_flow(case, params, mesh, result):
                        "friction there). Set it to 'No-slip wall' unless that is intended.", float(len(slip)), "")
 
 
-SETUP_CHECKS = [axisymmetric_incidence, free_stream_across_symmetry, slip_walls_in_viscous_flow]   # checks of the inputs and the mesh, before the solver starts
+TURBULENCE_3D_VALIDATED = False   # set True once SA / SST pass their 3D validation (stage 3d_turbulence_validation)
+
+
+def turbulence_in_3d(case, params, mesh, result):
+    """Spalart-Allmaras and k-omega SST are validated in 2D (TMR flat plate) but not yet in 3D: a turbulent run on
+    a 3D mesh is refused (an error stops it) until the 3D validation passes, so nobody gets an unvalidated turbulent
+    3D result by accident. Euler and laminar 3D runs are not affected."""
+    from aeroflowsim.euler.viscous import TURBULENT_MODELS
+    if TURBULENCE_3D_VALIDATED or getattr(mesh, "dim", 2) != 3 or params.get("flow_model") not in TURBULENT_MODELS:
+        return None
+    return CheckResult("Turbulence in 3D", "error",
+                       f"{params['flow_model']} is validated in 2D but not yet in 3D, so this version does not run it "
+                       "on a 3D mesh. Choose Euler or Laminar for this 3D run (3D turbulence comes in a later "
+                       "release), or use a 2D / axisymmetric mesh.", 1.0, "")
+
+
+SETUP_CHECKS = [axisymmetric_incidence, free_stream_across_symmetry, slip_walls_in_viscous_flow,
+                turbulence_in_3d]   # checks of the inputs and the mesh, before the solver starts
 
 COEFFICIENTS = ("Cd", "Cl", "Cm", "Cy", "Cd_front", "Cp_max")
 
