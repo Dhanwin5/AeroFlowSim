@@ -70,9 +70,11 @@ def blocked_mesh(level, extra=None):
     return mesh, quality
 
 
-SETTLE_WINDOW = 2000          # iterations over which the forces must be steady [-]
-SETTLE_RELATIVE = 2e-5        # largest change of CL and of CD over the window, as a share of their value [-]
-SETTLE_MIN = 3000             # never stop before this many iterations of this run [-]
+# the stopping rule; the environment variables AFS_SETTLE_WINDOW / _RELATIVE / _MIN change it for one run (the run's
+# JSON records what was used)
+SETTLE_WINDOW = int(__import__("os").environ.get("AFS_SETTLE_WINDOW", 2000))        # iterations, forces steady [-]
+SETTLE_RELATIVE = float(__import__("os").environ.get("AFS_SETTLE_RELATIVE", 2e-5))  # largest change of CL, CD [-]
+SETTLE_MIN = int(__import__("os").environ.get("AFS_SETTLE_MIN", 3000))              # iterations of this run first
 
 
 class Progress:
@@ -198,6 +200,7 @@ def run2(level, max_iter, tag, start_from=None, flow=None):
     np.savez(OUT / f"{name}_sections.npz", **curves)
     row = {"level": level, "tag": tag, "start_from": start_from, "flow": flow or {}, **quality,
            "iterations": int(r.iterations), "settled_at": progress.settled_at, "converged": bool(r.converged),
+           "settle_rule": {"window": SETTLE_WINDOW, "relative": SETTLE_RELATIVE, "min": SETTLE_MIN},
            "threads": __import__("aeroflowsim.compute", fromlist=["threads"]).threads(),
            "time": float(r.key_numbers["wall_time"][0]), "rms": rms, "cp_rms": float(np.mean(list(rms.values()))),
            "CL": float(r.key_numbers.get("Cy", (float("nan"),))[0]), "CD": float(r.key_numbers["Cd"][0])}
