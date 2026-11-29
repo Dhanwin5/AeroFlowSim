@@ -183,7 +183,7 @@ def run2(level, max_iter, tag, start_from=None, flow=None):
     r = out.result
     keys = PRIMITIVE_KEYS[3]
     np.savez(OUT / f"{name}_flow.npz", centres=mesh.cell_centres, W=np.array([r.fields[k].values for k in keys]))
-    rms = {}
+    rms, curves = {}, {}
     for k, eta in V.SECTIONS.items():
         comp = V.section_cp(out, eta)
         diffs = []
@@ -191,9 +191,11 @@ def run2(level, max_iter, tag, start_from=None, flow=None):
             exp = np.loadtxt(V.DATA / f"cp{k}{side}.ex")
             x, cp = comp[side]
             o = np.argsort(x)
+            curves[f"s{k}{side}"] = np.column_stack([x[o], cp[o]])          # computed Cp along the section
             diffs.append(np.interp(exp[:, 0], x[o], cp[o]) + exp[:, 1])
         d = np.concatenate(diffs)
         rms[str(k)] = float(np.sqrt(np.mean(d * d)))
+    np.savez(OUT / f"{name}_sections.npz", **curves)
     row = {"level": level, "tag": tag, "start_from": start_from, "flow": flow or {}, **quality,
            "iterations": int(r.iterations), "settled_at": progress.settled_at, "converged": bool(r.converged),
            "threads": __import__("aeroflowsim.compute", fromlist=["threads"]).threads(),
