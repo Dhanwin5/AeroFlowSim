@@ -2,7 +2,7 @@
  "name": "geometry_3d",
  "title": "3D geometry workspace: volumes, areas, STEP round trip, stable face ids",
  "case": "aeroflowsim/geometry_model",
- "date": "2026-11-19",
+ "date": "2026-11-29",
  "comparisons": [
   {
    "reference": {
@@ -339,6 +339,104 @@
     "shortfall": ""
    },
    "measured": 3.0
+  },
+  {
+   "reference": {
+    "id": "sketch_revolve_volume",
+    "quantity": "Sketched rectangle (x 0-0.5, r 0.1-0.3 m) revolved 360 deg: volume",
+    "value": 0.12566370614359174,
+    "unit": "m\u00b3",
+    "tolerance_percent": 1e-06,
+    "source": "Exact (Pappus): 2 pi r_c A, r_c = 0.2 m, A = 0.1 m\u00b2",
+    "tolerance_percent_quick": null,
+    "pending": "",
+    "shortfall": ""
+   },
+   "measured": 0.1256637061435917
+  },
+  {
+   "reference": {
+    "id": "sketch_revolve_area",
+    "quantity": "Sketched rectangle revolved 360 deg: surface area",
+    "value": 1.759291886010284,
+    "unit": "m\u00b2",
+    "tolerance_percent": 1e-06,
+    "source": "Exact: 2 pi (r_o + r_i) L + 2 pi (r_o\u00b2 - r_i\u00b2)",
+    "tolerance_percent_quick": null,
+    "pending": "",
+    "shortfall": ""
+   },
+   "measured": 1.7592918860102842
+  },
+  {
+   "reference": {
+    "id": "sketch_hole_volume",
+    "quantity": "1 m square with a 0.2 m radius hole, sketched on YZ, extruded 0.4 m both ways: volume",
+    "value": 0.34973451754256335,
+    "unit": "m\u00b3",
+    "tolerance_percent": 1e-06,
+    "source": "Exact: (1 - pi r\u00b2) h",
+    "tolerance_percent_quick": null,
+    "pending": "",
+    "shortfall": ""
+   },
+   "measured": 0.3497345175425633
+  },
+  {
+   "reference": {
+    "id": "draft_volume",
+    "quantity": "1 x 0.5 m rectangle extruded 0.3 m with a 10 deg draft: volume",
+    "value": 0.1273151409528847,
+    "unit": "m\u00b3",
+    "tolerance_percent": 1e-06,
+    "source": "Exact (prismatoid): h/6 (A1 + 4 Am + A2)",
+    "tolerance_percent_quick": null,
+    "pending": "",
+    "shortfall": ""
+   },
+   "measured": 0.12731514095288474
+  },
+  {
+   "reference": {
+    "id": "shell_volume",
+    "quantity": "0.1 m box shelled to 10 mm walls, top open: volume",
+    "value": 0.0004240000000000002,
+    "unit": "m\u00b3",
+    "tolerance_percent": 1e-06,
+    "source": "Exact: a\u00b3 - (a - 2t)\u00b2 (a - t)",
+    "tolerance_percent_quick": null,
+    "pending": "",
+    "shortfall": ""
+   },
+   "measured": 0.00042399999999999984
+  },
+  {
+   "reference": {
+    "id": "pattern_volume",
+    "quantity": "Fin 100 x 30 x 4 mm patterned 4 times round the x axis: total volume",
+    "value": 4.8e-05,
+    "unit": "m\u00b3",
+    "tolerance_percent": 1e-06,
+    "source": "Exact: 4 x fin volume",
+    "tolerance_percent_quick": null,
+    "pending": "",
+    "shortfall": ""
+   },
+   "measured": 4.7999999999999994e-05
+  },
+  {
+   "reference": {
+    "id": "sketch_face_name",
+    "quantity": "Name on a side of a solid sketched on a box face survives the box growing (of 1)",
+    "value": 1,
+    "unit": "-",
+    "tolerance_percent": 1e-09,
+    "source": "Exact: the named face moves up with the box top",
+    "tolerance_percent_quick": null,
+    "pending": "",
+    "shortfall": ""
+   },
+   "measured": 1.0
   }
  ],
  "study": null
