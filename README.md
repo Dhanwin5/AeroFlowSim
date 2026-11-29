@@ -10,8 +10,17 @@ AeroFlowSim is a free, open-source CFD software for nozzle aerodynamics and prop
 
 ## Status
 
-**2D alpha, version 0.2.0a1** (pre-release). Inputs, file formats and results may still change between versions.
-Installers for Windows, macOS (Apple silicon and Intel) and Linux (AppImage): see the GitHub releases; or `pip install --pre aeroflowsim` (Python 3.13; `--pre` while the versions are alphas), or install from source (below). User guide: [docs/user_guide.md](docs/user_guide.md).
+**Next release: version X.Y.Z (draft, not yet released).** Last published version: 0.3.3. Inputs, file formats and
+results may still change between versions. Installers for Windows, macOS (Apple silicon and Intel) and Linux
+(AppImage): see the GitHub releases; or `pip install aeroflowsim` (Python 3.13), or install from source (below). User
+guide: [docs/user_guide.md](docs/user_guide.md). What changed: [CHANGELOG.md](CHANGELOG.md) and the release notes
+draft [docs/release_notes_next.md](docs/release_notes_next.md).
+
+> **Correction to 0.3.0.** The 0.3.0 release was described as a "full 3D release" with "3D completeness". That was
+> not true: at that time four 3D validation cases failed and the 3D Results, geometry and mesh-import steps were well
+> below the 2D standard ([docs/audit_3d_vs_2d.md](docs/audit_3d_vs_2d.md)). This release brings **3D Euler** (inviscid)
+> to the 2D standard. **3D turbulence (Spalart-Allmaras and k-omega SST on 3D meshes) is not validated yet and comes
+> in a later release.**
 
 <p align="center"><img src="docs/showcase/n2_nozzle_mach_mirrored.png" alt="Mach number in the N2 nozzle" width="720"></p>
 <p align="center"><img src="docs/showcase/n2_nozzle_mach_revolved.png" alt="3D revolved view" width="360">
@@ -21,24 +30,76 @@ Installers for Windows, macOS (Apple silicon and Intel) and Linux (AppImage): se
 
 | Template | Physics | Validated against |
 |---|---|---|
-| `nozzle_axi` | 2D axisymmetric Euler flow through a converging-diverging nozzle (conical, rounded throat, or CSV wall); thrust, Isp, Cf, Cd | quasi-1D theory; Back, Massier and Gier (1964) measured wall pressures |
-| `external_2d` | 2D / axisymmetric Euler flow round a body (wedge, diamond, NACA 4-digit, cylinder, cone, coordinates file); Cl, Cd, Cm, Cp | oblique shocks, shock-expansion theory, Taylor-Maccoll cones, Billig stand-off, Vassberg and Jameson (2010) NACA 0012 |
+| `nozzle_axi` | 2D axisymmetric Euler flow through a converging-diverging nozzle (conical, rounded throat, or CSV wall); thrust, Isp, Cf, Cd | quasi-1D theory; Back, Massier and Gier (1964) measured wall pressures; laminar CubeSat nozzle Re scaling |
+| `external_2d` | 2D / axisymmetric flow round a body (shape library: wedge, diamond, NACA 4/5-digit, cylinder, cones, ...); Cl, Cd, Cm, Cp | oblique shocks, shock-expansion theory, Taylor-Maccoll cones, Mach 6 cylinder, Vassberg and Jameson (2010) NACA 0012 |
 | `geometry_2d` | your own 2D geometry from the geometry workspace, internal or external flow | Prandtl-Meyer expansion |
+| `nozzle_3d` | 3D Euler flow through a revolved nozzle (quarter or full, optional plume zone); tetrahedra + prism layers, or a blocked hexahedral O-grid | the axisymmetric nozzle on the same contour (mass flow, thrust, Isp); laminar 3D CubeSat nozzle |
+| `external_3d` | 3D Euler flow round a body (sphere, cylinder, nose cone, box, or your own STEP / IGES solid); forces, Cd, Cl, Cy, moments, Cp | Taylor-Maccoll cone, Mach 3 sphere (exact stagnation values, Van Dyke and Gordon stand-off), ONERA M6 wing (measured Cp), ramp on tetrahedra vs hexahedra |
+| `imported_mesh` | 2D or 3D Euler on a mesh made elsewhere (Gmsh, SU2, CGNS, Fluent ASCII) with a boundary-type table | uses the same solver as above |
 | `sod_shock_tube`, `quasi1d_nozzle`, `demo_heat1d` | 1D / quasi-1D | exact Riemann solution, isentropic and normal-shock theory |
 
-- **Verification:** Method of Manufactured Solutions shows second order (1.98-2.02) on quads, distorted quads,
-  triangles and mixed meshes, planar and axisymmetric; GCI tool for mesh studies.
+- **Verification:** Method of Manufactured Solutions: 2D second order (1.98-2.02) on quads, distorted quads,
+  triangles and mixed meshes, planar and axisymmetric; 3D 1.97 (hexahedra), 1.87 (prisms), 1.75 (tetrahedra);
+  laminar Navier-Stokes terms 1.74-2.06. GCI tool for mesh studies.
 - **Desktop GUI** (Qt + VTK): Geometry -> Mesh -> Setup -> Run -> Results with a workflow strip, projects,
-  undo/redo, units, light/dark theme; CAD-like 2D geometry workspace.
-- **Post-processing at Fluent level**: contours, contour lines, vectors, streamlines, mirror and 3D revolved views,
-  linked views, surfaces, integrals, flux balance, forces, report definitions as live monitors and convergence
-  criteria, XY plots with reference data, snapshots and differences, custom field functions, exports (CSV, VTU,
-  Tecplot), automatic HTML/PDF report.
+  undo/redo, units, light/dark theme; CAD-like 2D geometry workspace; 3D geometry workspace (primitives, STEP / IGES,
+  sketch on a plane with constraints, revolve / extrude, booleans, fillet, chamfer, shell, pattern, measure, face names,
+  zones); structured multi-block hexahedral meshing (sphere / cone O-grids, nozzle butterfly O-grid, wing C-grid).
+- **Post-processing at Fluent level, the same in 2D and 3D**: contours, contour lines, vectors, streamlines, mirror and
+  3D revolved views, linked views, surfaces (in 3D: planes, iso-surfaces, clips, lines, points), integrals, flux
+  balance, forces, report definitions as live monitors and convergence criteria, XY plots with reference data,
+  snapshots and differences, custom field functions, animation, exports (CSV, VTU, Tecplot), automatic HTML/PDF report.
 - **Validity checks** after every run; **validation report** [validation/report.md](validation/report.md) (quick set on
   every push, full set weekly).
 - **Command line and scripting** with the same engine as the GUI (`python -m aeroflowsim run | report | export |
   snapshot`, `aeroflowsim.post`).
 - Equations and methods: [docs/theory_manual.md](docs/theory_manual.md); tutorials in [docs/tutorials](docs/tutorials).
+
+## 3D: what it does and what it does not (yet)
+
+**3D does:** inviscid (Euler) steady flow on tetrahedra, prisms, pyramids and hexahedra, with every boundary condition
+of 2D, local time stepping and implicit LU-SGS, several cell zones, and the full Results workspace. Laminar
+Navier-Stokes runs in 3D; one 3D laminar case is validated (the CubeSat nozzle with prism layers).
+
+**3D does not (yet):**
+
+- **Turbulence in 3D** (Spalart-Allmaras, k-omega SST): not validated in 3D (only the 2D NASA TMR flat plate is). It
+  comes in a later release, after an extruded flat plate and ONERA M6 with Spalart-Allmaras pass.
+- Strong shocks on **plain fine tetrahedra** can go unstable or sit too far from the body (about 5 % for a blunt
+  body): use prism layers that reach past the bow shock, or a blocked hexahedral mesh. There is no automatic
+  suggestion for this yet.
+- Prism layers fail at sharp tips (a clear message is given); sliver tetrahedra can appear at a cone tip.
+- Fluent mesh export, binary Fluent and polyhedral meshes; a draft on a face of an existing body, an offset of a whole
+  body.
+- Low-Mach preconditioning (also not in 2D); large 3D runs take hours and about 4 GB per million cells.
+- Opening a large 3D result is slow and memory-hungry (about 3 s and 1.6 GB for 239,000 cells).
+
+Full list: [docs/gap_register.md](docs/gap_register.md) and [docs/audit_3d_vs_2d.md](docs/audit_3d_vs_2d.md).
+
+## Validation summary
+
+From [validation/report.md](validation/report.md) (full set, generated 29 Nov 2026): **36 of 37 cases pass; overall
+FAIL** because of one case. Six rows are explained shortfalls (listed below); a case with an explained shortfall is
+counted as passing in the report, with the reason written next to it.
+
+| Case | Key result | Verdict |
+|---|---|---|
+| 10 deg cone, Mach 2, 3D Euler vs Taylor-Maccoll | shock angle 31.95 vs 31.21 deg (2.37 %, tol 3 %); Cp 1.45 % (tol 2 %) | PASS |
+| Sphere, Mach 3, 3D Euler, shock-aligned prism layers | stagnation pressure 0.59 %, entropy 0.59 %, stand-off 0.2154 R vs 0.213 R (Van Dyke and Gordon, 1.14 %, tol 3.2 %) | PASS |
+| 30 deg ramp, Mach 2, tetrahedra vs hexahedra | stand-off ratio 1.018 (tol 2 %) | PASS |
+| N2 nozzle in 3D (quarter) vs axisymmetric | mass flow 0.52 %, thrust 0.24 %, Isp 0.28 % | PASS |
+| N2 nozzle on a blocked 3D O-grid vs extrapolated axisymmetric | mass flow 1.12 %, thrust 1.01 % (tol 2.5 %), Isp 0.11 % (tol 0.5 %) | PASS |
+| ONERA M6 wing, M 0.8395, 3.06 deg, 3D Euler vs measured Cp | mean RMS(Delta Cp) over six sections 0.0945 (limit 0.10); section 5 alone is 0.122 | PASS |
+| 3D CubeSat nozzle, laminar, prism layers vs axisymmetric laminar | Cd 1.15 %, Isp 0.33 % | PASS |
+| MMS 3D Euler | order 1.97 / 1.87 / 1.75 (hex / prism / tet) | PASS |
+| TMR 2D turbulent flat plate (SA, SST) | Cf 0.64 % (SA), 0.99 % (SST), tol 1 % | PASS (2D only) |
+| **Cylinder, Mach 3, 2D Euler on triangles vs Billig** | stand-off 0.7028 R vs 0.6485 R (8.36 %, tol 5 %) | **FAIL** |
+
+Explained shortfalls: Back-Massier-Gier wall pressure at z = 2.239 in (7.85 %, tol 3.46 %; cause not resolved);
+laminar CubeSat nozzle (1 - Cd) Re scaling (a flaw of the pre-registered metric); laminar square duct (four rows,
+1.7-3.9 % vs tol 1 %; cause not yet found). ONERA M6 with Spalart-Allmaras was **not run**. All other cases (Sod,
+quasi-1D, wedge, diamond, 15 deg cone, Prandtl-Meyer, Mach 6 cylinder, NACA 0012, N2 nozzle, Blasius, Couette,
+Poiseuille, Re 40 cylinder, Mach 2 heated plate, geometry and mesh cases) pass.
 
 ## Use it with an AI assistant (optional)
 
@@ -87,13 +148,12 @@ This also installs Gmsh (meshes and the geometry workspace's CAD kernel, OpenCAS
 ## Start the GUI
 
 ```bash
-python -m streamlit run app.py
+python -m aeroflowsim gui
 ```
 
-Your browser opens the app at `http://localhost:8501`. For privacy, `.streamlit/config.toml` makes
-the GUI reachable **only from your own computer** (nobody else on your network can open it or run
-cases on it) and turns off Streamlit's usage statistics. Choose a case in the sidebar, set the inputs in **Setup**, build the
-mesh in **Mesh**, press **Run**, and look at the plots, key numbers and **Validity checks** in **Results**.
+The desktop GUI opens; optionally add a project folder (`<name>.afsproj`) to open it. It makes no network
+connections. The old browser GUI (Streamlit, `python -m streamlit run app.py`) still works and listens only on your
+own computer, but it will be removed once the desktop GUI has full parity.
 
 ## Command line and scripts
 
@@ -146,16 +206,13 @@ Tests run automatically on GitHub (Windows, Ubuntu and macOS) for every push and
 
 ## Roadmap
 
-- **Phase 1 - 2D foundations and supersonic:** project foundations (done: 0.1); face-based mesh
-  format and structured nozzle meshes with VTK export; Gmsh 2D meshing and a shape library
-  (nozzles, intakes, airfoils, nose cones, blunt bodies); gas library; 2D and axisymmetric Euler
-  solver with thrust/Isp/Cf and Cp/Cl/Cd/Cm; validation (wedge, diamond airfoil, cone, cylinder bow
-  shock, Back-Massier-Gier nozzle, NACA 0012).
-- **Phase 2 - speed and all speeds:** Numba acceleration; low-Mach preconditioning.
-- **Phase 3 - 3D:** 3D Gmsh meshes and STEP import; 3D Euler solver with ParaView export.
-- **Phase 4 - viscous:** laminar Navier-Stokes, Spalart-Allmaras, k-omega SST; wall heat flux.
-- **Phase 5 - advanced and release:** high-temperature gas, GPU speed-up, GCI mesh-independence
-  tool, documentation and theory manual, GitHub release, Zenodo DOI, JOSS paper.
+- **Done:** 2D / axisymmetric Euler with validation; speed (Numba, multi-core, implicit LU-SGS); laminar
+  Navier-Stokes and 2D turbulence (SA, SST); 3D geometry, meshing (tetrahedra, prism layers, structured blocking) and
+  3D Euler at the 2D standard (this release).
+- **Next:** 3D turbulence validation (extruded flat plate, ONERA M6 with Spalart-Allmaras); low-Mach preconditioning;
+  adaptive mesh refinement; parametric studies; unsteady flow.
+- **Later:** real gas, multi-species and combustion, surrogate models and shape optimisation, GPU, Zenodo DOI, JOSS
+  paper. Details: [docs/roadmap/README.md](docs/roadmap/README.md).
 
 ## Contributing
 
@@ -173,4 +230,4 @@ It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY.
 If you use AeroFlowSim in your work, please cite it (details in [CITATION.cff](CITATION.cff);
 GitHub shows a "Cite this repository" button for it). A DOI will follow with the first release.
 
-> Mehta, D. (2026). *AeroFlowSim* (version 0.1.0.dev0) [Computer software].
+> Mehta, D. (2026). *AeroFlowSim* (version X.Y.Z) [Computer software].
