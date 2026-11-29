@@ -58,14 +58,20 @@ def test_visibility_and_section_plane(ball):
 
 
 def test_new_operations_from_the_selection(ball):
-    _, built = ball
+    doc, built = ball
     sel = [("face", "op1:surface")]
     name = logic.operation_for_3d("name_faces", sel, built)
     assert name.params["faces"] == ["op1:surface"] and name.params["name"] == "wall"
     ref = logic.operation_for_3d("refinement_3d", sel, built)
     assert ref.params["xc"] == pytest.approx(0.0, abs=1e-3) and ref.params["size"] == pytest.approx(0.02)
     for kind, _, _ in logic.BODIES_3D:
+        if kind in logic.SKETCH_KINDS:            # a sketch, or a solid from one: their own path (below)
+            continue
         assert logic.operation_for_3d(kind, [], built).dimension == 3
+    with pytest.raises(ValueError, match="Draw a sketch first"):
+        logic.sketch_operation_for("extrude_sketch", doc, [], built)
+    with_sketch, sketch_id = logic.new_sketch(doc, {"kind": "xy", "offset": 0.0})
+    assert logic.sketch_operation_for("revolve_sketch", with_sketch, [], built).params["sketch"] == sketch_id
     with pytest.raises(ValueError, match="two bodies"):
         logic.operation_for_3d("boolean_3d", sel, built)
     with pytest.raises(ValueError, match="Select the faces"):
