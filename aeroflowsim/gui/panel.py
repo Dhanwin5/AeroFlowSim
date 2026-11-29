@@ -188,6 +188,17 @@ class InputRow:
         editor.editingFinished.connect(lambda: self.panel._edited(s.name, editor.text()))
         if s.kind == "text":
             return editor, editor
+        if s.kind == "tag_map":                   # the text, plus a table of the file's boundary names
+            table = QPushButton("Table...")
+            table.setToolTip("Choose the type of each boundary name of the mesh file in a table")
+            table.clicked.connect(self.edit_tag_map)
+            box = QWidget()
+            layout = QHBoxLayout(box)
+            layout.setContentsMargins(0, 0, 0, 0)
+            layout.addWidget(editor, 1)
+            layout.addWidget(table)
+            self.table_button = table
+            return editor, box
         # file: a path box plus a Browse button
         box = QWidget()
         layout = QHBoxLayout(box)
@@ -204,6 +215,19 @@ class InputRow:
         if self.editor.text() == getattr(self, "_shown", (None, None))[0]:
             return self._shown[1]
         return text_to_value(self.spec, self.editor.text())
+
+    def edit_tag_map(self):
+        """The boundary-type table: one row per boundary name of the mesh file with a drop-down of the types."""
+        from aeroflowsim.gui.dialogs import TagMapDialog
+        try:
+            rows = self.panel.tag_handler(self.spec.name, self.editor.text())
+        except ValueError as error:
+            from PySide6.QtWidgets import QMessageBox
+            QMessageBox.information(self.panel, self.spec.label, str(error))
+            return
+        dialog = TagMapDialog(rows, self.spec.label, self.panel)
+        if dialog.exec():
+            self.panel._edited(self.spec.name, dialog.text())
 
     def browse(self):
         start = str(Path(self.editor.text()).parent) if self.editor.text() else str(Path.home())
@@ -478,10 +502,13 @@ class InputPanel(QWidget):
     value_changed = Signal(str, object)
 
     def __init__(self, model: PanelModel, values: dict, file_handler=None, gas_handler=None, boundary_handler=None,
-                 parent=None):
+                 parent=None, tag_handler=None):
         super().__init__(parent)
         self.model = model
         self._values = dict(values)
+        # rows of a boundary-type table (tag_map inputs): tag_handler(input name, current text) -> mesh_io.tag_rows
+        self.tag_handler = tag_handler or (lambda name, text: (_ for _ in ()).throw(
+            ValueError("Open a project first.")))
         self.file_handler = file_handler or (lambda name, path: path)
         self.gas_handler = gas_handler or GasHandler()
         self.boundary_handler = boundary_handler or BoundaryHandler()

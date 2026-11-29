@@ -82,7 +82,7 @@ def input_widget(case, p, uploads_dir, project_dir):
     elif p.type == "boundaries":              # the table of boundary conditions: desktop GUI only
         st.caption(f"{p.label}: the defaults of each boundary are used here; change them in the desktop GUI "
                    "(python -m aeroflowsim gui).")
-    elif p.type == "text":
+    elif p.type in ("text", "tag_map"):
         st.text_input(p.label, key=key, help=p.help or None)
     elif p.type == "bool":
         st.checkbox(p.label, key=key, help=p.help or None)

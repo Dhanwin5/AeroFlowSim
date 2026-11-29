@@ -85,3 +85,54 @@ class ProjectPlaceDialog(QDialog):
             return
         self.folder = folder
         self.accept()
+
+
+class TagMapDialog(QDialog):
+    """The boundary-type table of a mesh file (an input of type tag_map): one row per boundary name with the number of
+    faces and a drop-down of the boundary types. The first entry keeps the type the name suggests ("from the name"),
+    so only the rows the user changes are written into the input's text."""
+
+    def __init__(self, rows, title, parent=None):
+        from PySide6.QtWidgets import QComboBox, QTableWidget, QTableWidgetItem, QVBoxLayout
+        from aeroflowsim.mesh import PATCH_TYPES
+        super().__init__(parent)
+        self.setWindowTitle(title)
+        self.rows = rows
+        layout = QVBoxLayout(self)
+        layout.addWidget(QLabel("The boundary names found in the mesh file. Choose the type of each one; a name that "
+                                "says what it is keeps the type it suggests.", wordWrap=True))
+        self.table = QTableWidget(len(rows), 3)
+        self.table.setHorizontalHeaderLabels(["Boundary name", "Faces / edges", "Type"])
+        self.combos = []
+        for r, row in enumerate(rows):
+            for c, text in enumerate((row["name"], str(row["count"]))):
+                item = QTableWidgetItem(text)
+                item.setFlags(item.flags() & ~Qt.ItemIsEditable)
+                self.table.setItem(r, c, item)
+            combo = QComboBox()
+            combo.addItem(f"From the name: {row['guess']}" if row["guess"] else "Choose a type", None)
+            for kind in PATCH_TYPES:
+                combo.addItem(kind, kind)
+            if row["chosen"]:
+                combo.setCurrentIndex(combo.findData(row["chosen"]))
+            self.table.setCellWidget(r, 2, combo)
+            self.combos.append(combo)
+        self.table.resizeColumnsToContents()
+        self.table.horizontalHeader().setStretchLastSection(True)
+        layout.addWidget(self.table, 1)
+        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+        self.resize(520, min(160 + 32 * len(rows), 600))
+
+    def mapping(self) -> dict:
+        return {row["name"]: combo.currentData() for row, combo in zip(self.rows, self.combos) if combo.currentData()}
+
+    def missing(self) -> list:
+        """Names that still have no type (no suggestion and nothing chosen)."""
+        return [row["name"] for row, combo in zip(self.rows, self.combos) if not combo.currentData() and not row["guess"]]
+
+    def text(self) -> str:
+        from aeroflowsim.mesh_io import tag_map_text
+        return tag_map_text(self.mapping())

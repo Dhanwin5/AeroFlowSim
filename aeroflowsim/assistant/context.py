@@ -11,7 +11,7 @@ never project files, geometry, results or the current values of the inputs.
 
 from dataclasses import dataclass, field
 
-EDITABLE_TYPES = ("float", "int", "bool", "choice", "text", "gas")    # files and boundary tables are never touched
+EDITABLE_TYPES = ("float", "int", "bool", "choice", "text", "tag_map", "gas")    # files and boundary tables are never touched
 MAX_DESCRIPTION_CHARS = 2000
 
 

@@ -41,7 +41,7 @@ import importlib.util
 import re
 from dataclasses import dataclass, field
 
-TYPES = ("float", "int", "bool", "choice", "file", "text", "gas", "boundaries")
+TYPES = ("float", "int", "bool", "choice", "file", "text", "gas", "boundaries", "tag_map")
 NUMBER_TYPES = ("float", "int")
 STEPS = ("geometry", "mesh", "setup")   # workflow step an input belongs to (Geometry, Mesh or Setup page)
 
@@ -150,6 +150,16 @@ def clean_value(p: Parameter, value):
         if package and not module_available(package):
             raise ValueError(f"'{p.label}' = '{value}' needs {package}, which is not installed. "
                              f"Install it with: {install_hint(package)}")
+        return value
+    if p.type == "tag_map":
+        # "name: type, name: type" (the boundary names of a mesh file and their types; may be empty: every name then
+        # gets the type its name suggests). Shown as a table in the GUI.
+        from aeroflowsim.mesh_io import parse_tag_map
+        value = str(value or "").strip()
+        try:
+            parse_tag_map(value)
+        except ValueError as error:
+            raise ValueError(f"'{p.name}' ({p.label}): {error}") from None
         return value
     if p.type == "text":
         value = str(value).strip()

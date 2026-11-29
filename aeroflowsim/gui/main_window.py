@@ -615,13 +615,22 @@ class MainWindow(QMainWindow):
             self.pages["run"].show_history(self.results["result"], self.results["params"].get("tol"))
         self.refresh_all()
 
+    def boundary_tag_rows(self, name, text):
+        """The rows of the boundary-type table of a tag_map input (the template reads its mesh file)."""
+        module = self.project.case.module
+        if not hasattr(module, "boundary_tags"):
+            raise ValueError("This template has no mesh file whose boundary names could be listed.")
+        params = self.project.resolved_values()            # (file names made absolute; the map text may be unfinished)
+        return module.boundary_tags(params, text)
+
     def build_panels(self):
         """The input panels of the open project (one per input step), in the chosen display units."""
         self.remove_panels()
         for step in INPUT_STEPS:
             panel = InputPanel(PanelModel(self.project.case.parameters(), step, self.units), self.project.values,
                                file_handler=lambda name, path: self.project.import_file(path),
-                               gas_handler=ProjectGases(self), boundary_handler=ProjectBoundaries(self))
+                               gas_handler=ProjectGases(self), boundary_handler=ProjectBoundaries(self),
+                               tag_handler=self.boundary_tag_rows)
             panel.value_changed.connect(self.on_panel_edit)
             self.panels[step] = panel
             self.inputs.addWidget(panel)

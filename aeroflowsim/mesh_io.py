@@ -1061,6 +1061,24 @@ def size_text(raw: RawMesh) -> str:
     return text + (f", z {lo[2]:.6g} to {hi[2]:.6g}" if raw.points.shape[1] == 3 else "")
 
 
+def tag_map_text(mapping) -> str:
+    """{tag: type} -> 'a: wall, b: inlet' (the text parse_tag_map reads; the order is kept)."""
+    return ", ".join(f"{tag}: {kind}" for tag, kind in mapping.items())
+
+
+def tag_rows(raw: RawMesh, text) -> list:
+    """The boundary-type table of a mesh file: one row per boundary name {name, count, guess, chosen, type}: `guess`
+    the type its name or the file suggests (or None), `chosen` the type set in the map text (or None), `type` what it
+    gets (chosen, else guess, else None = still to choose)."""
+    mapping = parse_tag_map(text)
+    rows = []
+    for row in tag_table(raw):
+        chosen = mapping.get(row["name"])
+        rows.append({"name": row["name"], "count": row["edges"], "guess": row["guess"], "chosen": chosen,
+                     "type": chosen or row["guess"]})
+    return rows
+
+
 def parse_tag_map(text) -> dict:
     """{tag: boundary type} from text like 'airfoil: wall, outer: farfield' (also '=' and ';'). Empty text: {}."""
     mapping = {}

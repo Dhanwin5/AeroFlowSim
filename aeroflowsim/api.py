@@ -303,7 +303,7 @@ class Api:
             if not is_shown(q, p.values, params):
                 continue
             value = p.values.get(q.name)
-            if q.type in ("file", "text"):
+            if q.type in ("file", "text", "tag_map"):
                 value = untrusted(value)
             elif q.type == "boundaries":
                 value = {str(k): _plain(v) for k, v in (value or {}).items()}

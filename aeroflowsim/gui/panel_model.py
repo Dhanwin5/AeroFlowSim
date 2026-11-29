@@ -115,7 +115,7 @@ def details(spec: WidgetSpec, value=None, base=None) -> list[tuple[str, str]]:
         rows.append(("Type", "yes / no"))
     elif spec.kind == "file":
         rows.append(("File types", spec.file_filter.split(";;")[0].replace("Allowed files ", "")))
-    elif spec.kind == "text":
+    elif spec.kind in ("text", "tag_map"):
         rows.append(("Type", "text"))
     elif spec.kind == "boundaries":
         rows.append(("Type", "a table: one boundary condition per named boundary of the mesh"))

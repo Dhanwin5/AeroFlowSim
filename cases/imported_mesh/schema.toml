@@ -2,8 +2,8 @@
 # geometry workspace. The Geometry step shows the file inputs; the Mesh step reads, checks and shows the mesh.
 
 [case]
-name = "Start from an existing mesh (2D Euler)"
-description = "Steady inviscid 2D or axisymmetric Euler flow on a mesh you made elsewhere: Gmsh .msh (v2, v4), SU2 .su2, CGNS or Fluent ASCII .msh. Its boundary names are mapped to boundary types, then the usual checks, boundary-condition table and solver apply."
+name = "Start from an existing mesh (2D or 3D Euler)"
+description = "Steady inviscid 2D, axisymmetric or 3D Euler flow on a mesh you made elsewhere: Gmsh .msh (v2, v4), SU2 .su2, CGNS or Fluent ASCII .msh. Its boundary names are mapped to boundary types, then the usual checks, boundary-condition table and solver apply."
 steady = true
 euler_solver = true
 
@@ -17,7 +17,7 @@ default = "cases/imported_mesh/examples/rectangle_mm.msh"
 file_types = ["msh", "su2", "cgns"]
 group = "Mesh file"
 step = "geometry"
-help = "A 2D mesh of triangles and quadrilaterals: Gmsh .msh (version 2 or 4), SU2 .su2, CGNS (unstructured, HDF5) or Fluent .msh (ASCII). Every boundary must have a name (a physical group, marker, zone or section). The example is a 40 mm x 20 mm rectangle."
+help = "A 2D mesh of triangles and quadrilaterals, or a 3D mesh of tetrahedra, pyramids, prisms and hexahedra: Gmsh .msh (version 2 or 4), SU2 .su2, CGNS (unstructured, HDF5) or Fluent .msh (ASCII). A 3D file is solved in 3D. Every boundary must have a name (a physical group, marker, zone or section). The example is a 40 mm x 20 mm rectangle."
 
 [[input]]
 key = "length_unit"
@@ -37,16 +37,16 @@ default = "Planar"
 options = ["Planar", "Axisymmetric"]
 group = "Mesh file"
 step = "geometry"
-help = "Planar: 2D, 1 m deep. Axisymmetric: about the x axis (y is the radius, every y must be 0 or more)."
+help = "For 2D files: Planar (1 m deep) or Axisymmetric about the x axis (y is the radius, every y must be 0 or more). A 3D file is used as it is (this choice does not apply)."
 
 [[input]]
 key = "boundary_map"
 label = "Boundary types"
-type = "text"
+type = "tag_map"
 default = "left: inlet, right: outlet, bottom: symmetry, top: wall"
 group = "Mesh file"
 step = "geometry"
-help = "Which type each boundary name of the file is, written as  name: type  and separated by commas. Types: inlet, outlet, wall, axis, farfield, symmetry. A name that says what it is (wall, farfield, inlet, outlet, symmetry, axis ...) needs no entry. The numbers under the inputs list every name found in the file and the type it gets."
+help = "Which type each boundary name of the file is: press Table... to choose it in a table, or write  name: type  separated by commas. Types: inlet, outlet, wall, axis, farfield, symmetry. A name that says what it is (wall, farfield, inlet, outlet, symmetry, axis ...) needs no entry. The numbers under the inputs list every name found in the file and the type it gets."
 
 [[input]]
 key = "reference_length"
@@ -124,7 +124,18 @@ default = 0.0
 min = -90.0
 max = 90.0
 group = "Free stream"
-help = "Angle of the free stream to the x axis."
+help = "Angle of the free stream to the x axis (angle of attack, in the x-y plane)."
+
+[[input]]
+key = "beta"
+label = "Sideslip angle"
+unit = "deg"
+type = "float"
+default = 0.0
+min = -90.0
+max = 90.0
+group = "Free stream"
+help = "3D meshes only: the angle of the free stream out of the x-y plane (towards +z)."
 
 [[input]]
 key = "initialisation"
