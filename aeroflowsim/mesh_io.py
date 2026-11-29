@@ -2,7 +2,7 @@
 # Copyright (C) 2026 Dhanwin Mehta
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""Mesh import and export: Gmsh .msh (v2 and v4), SU2 .su2, CGNS (unstructured, 2D) and Fluent .msh (ASCII, import).
+"""Mesh import and export: Gmsh .msh (v2 and v4), SU2 .su2, CGNS (unstructured) and Fluent .msh (ASCII, 2D and 3D, import).
 
 IMPORT in three steps, so a GUI or script can look at the file before it builds anything:
 
@@ -297,6 +297,10 @@ def read_fluent(path) -> RawMesh:
     type the user chooses (the file's numbers are not trusted to mean the same in every writer)."""
     text = Path(path).read_text(encoding="utf-8", errors="replace")
     name = Path(path).name
+    dimension = re.search(r"^\s*\(\s*2\s+(\d)\s*\)", text, flags=re.M)        # the "(2 3)" line of a 3D file
+    node_dims = re.search(r"\(\s*10\s*\(\s*[0-9a-fA-F]+\s+[0-9a-fA-F]+\s+[0-9a-fA-F]+\s+[0-9a-fA-F]+\s+3\s*\)", text)
+    if (dimension and dimension.group(1) == "3") or node_dims:
+        return _read_fluent_3d(text, name)
     sections = re.findall(r"\((\d+)\s*\(([^()]*)\)\s*(?:\(([^()]*)\))?", text, flags=re.S)
     nodes, faces, zones, names, cell_zone_types, cell_ranges = [], [], {}, {}, {}, []
     n_dim = 2
@@ -322,10 +326,10 @@ def read_fluent(path) -> RawMesh:
             faces.append((zone, bctype, rows))
         elif code == 12 and int(h[0], 16) != 0:      # a cell zone: (12 (zone first last type element-type))
             cell_ranges.append((int(h[0], 16), int(h[1], 16), int(h[2], 16)))
-        elif code == 45 and h:
+        elif code in (39, 45) and h:
             names[int(h[0])] = h[2] if len(h) > 2 else f"zone_{h[0]}"
-    if n_dim != 2:
-        raise ValueError(f"{name} is a {n_dim}D Fluent mesh. AeroFlowSim reads only 2D meshes now.")
+    if n_dim == 3:
+        return _read_fluent_3d(text, name)
     if not nodes or not faces:
         raise ValueError(f"{name} is not an ASCII Fluent mesh with nodes and faces (binary files are not read).")
     nodes.sort(key=lambda t: t[0])
@@ -363,6 +367,131 @@ def read_fluent(path) -> RawMesh:
         zones = {z: np.flatnonzero(labels == z) for z in dict.fromkeys(labels.tolist())}
     return RawMesh(points, [(t, np.array(cells[t], dtype=np.int64)) for t in order],
                    {k: np.array(v, dtype=np.int64) for k, v in groups.items()}, "Fluent", hints=hints, zones=zones)
+
+
+# Fluent boundary zone types (section 13 "bc-type") that say what a boundary is; only a hint (the user confirms it in
+# the boundary-type table): 3 wall, 4 pressure inlet, 5 pressure outlet, 7 symmetry, 9 pressure far field,
+# 10 velocity inlet, 20 mass-flow inlet, 36 outflow, 37 axis. 2 is the interior (inside faces), 24 an interface.
+FLUENT_HINTS = {3: "wall", 4: "inlet", 5: "outlet", 7: "symmetry", 9: "farfield", 10: "inlet", 20: "inlet",
+                36: "outlet", 37: "axis"}
+FLUENT_BINARY = {2010, 3010, 2012, 3012, 2013, 3013}      # binary node / cell / face sections
+
+
+def _read_fluent_3d(text, name) -> RawMesh:
+    """A 3D Fluent ASCII mesh (or the mesh part of an ASCII case file).
+
+    Fluent stores faces, not cells: every face has its nodes and the two cells on its sides (c0, c1; 0 = none). The
+    cells are rebuilt from their faces into VTK node order: a tetrahedron (4 triangles) is one face plus the node
+    opposite it; a pyramid is its quadrilateral plus the apex; a prism (2 triangles + 3 quadrilaterals) and a
+    hexahedron (6 quadrilaterals) are one end face plus, for each of its nodes, the node joined to it by an edge of
+    the cell that is not in that face. The orientation is not taken from the file: mesh_from_raw turns any
+    inside-out cell round, so the reader does not depend on the side convention of c0 / c1.
+    Polyhedral cells and polygonal faces (more than 4 nodes) are refused with a message; so are binary sections."""
+    codes = {int(c) for c in re.findall(r"\(\s*(\d+)\s*\(", text)}
+    if codes & FLUENT_BINARY:
+        raise ValueError(f"{name} is a BINARY Fluent file; AeroFlowSim reads ASCII Fluent meshes. In Fluent, type "
+                         "file/binary-files? no  in the console (or untick 'Write Binary Files' in the Write dialog) "
+                         "and write the mesh or case again.")
+    sections = re.findall(r"\((\d+)\s*\(([^()]*)\)\s*(?:\(([^()]*)\))?", text, flags=re.S)
+    nodes, names, cell_ranges, face_zones = [], {}, [], []
+    for code, head, body in sections:
+        code = int(code)
+        h = head.split()
+        if code == 10 and body and int(h[0], 16) != 0:
+            dim = int(h[4]) if len(h) > 4 else 3
+            nodes.append((int(h[1], 16), np.array(body.split(), dtype=float).reshape(-1, dim)))
+        elif code == 12 and int(h[0], 16) != 0:
+            zone, first, last, _type, element = (int(x, 16) for x in h[:5])
+            kinds = [int(x, 16) for x in body.split()] if element == 0 and body else None
+            cell_ranges.append((zone, first, last, element, kinds))
+        elif code == 13 and body and int(h[0], 16) != 0:
+            zone, first, last, bctype, ftype = (int(x, 16) for x in h[:5])
+            data = [int(x, 16) for x in body.split()]
+            rows, k = [], 0
+            if ftype in (0, 5):                         # mixed / polygonal: every face starts with its node count
+                while k < len(data):
+                    n = data[k]
+                    rows.append(data[k + 1:k + 1 + n + 2])
+                    k += n + 3
+            else:
+                width = ftype + 2
+                rows = [data[i:i + width] for i in range(0, len(data), width)]
+            face_zones.append((zone, bctype, rows))
+        elif code in (39, 45) and h:
+            names[int(h[0])] = h[2] if len(h) > 2 else f"zone_{h[0]}"
+    if not nodes or not face_zones:
+        raise ValueError(f"{name} is not an ASCII Fluent mesh with nodes and faces.")
+    if any(element == 7 or (kinds and 7 in kinds) for _, _, _, element, kinds in cell_ranges):
+        raise ValueError(f"{name} has polyhedral cells; AeroFlowSim reads tetrahedra, pyramids, prisms and hexahedra. "
+                         "Convert the polyhedra in the mesher (or mesh without them).")
+    nodes.sort(key=lambda t: t[0])
+    points = np.vstack([p for _, p in nodes])
+    if points.shape[1] != 3:
+        raise ValueError(f"{name}: a 3D Fluent mesh needs three coordinates per node.")
+    cell_faces, groups, hints = {}, {}, {}
+    for zone, bctype, rows in face_zones:
+        tag = names.get(zone, f"zone_{zone}")
+        for row in rows:
+            corners, c0, c1 = [n - 1 for n in row[:-2]], row[-2], row[-1]
+            if len(corners) not in (3, 4):
+                raise ValueError(f"{name}: a face with {len(corners)} nodes (polygonal faces are not read; "
+                                 "AeroFlowSim reads triangles and quadrilaterals).")
+            for c in (c0, c1):
+                if c > 0:
+                    cell_faces.setdefault(c, []).append(corners)
+            if (c0 == 0 or c1 == 0) and bctype != 2:
+                groups.setdefault(tag, []).append(corners + [-1] * (4 - len(corners)))
+                if bctype in FLUENT_HINTS:
+                    hints[tag] = FLUENT_HINTS[bctype]
+    by_type, ids = {}, {}
+    for c in sorted(cell_faces):
+        kind, order = _fluent_cell(cell_faces[c], name, c)
+        by_type.setdefault(kind, []).append(order)
+        ids.setdefault(kind, []).append(c)
+    types = [t for t in (TETRA, PYRAMID, WEDGE, HEXAHEDRON) if t in by_type]
+    zone_of = {}
+    for zone, first, last, _, _ in cell_ranges:
+        for c in range(first, last + 1):
+            zone_of[c] = names.get(zone, f"zone_{zone}")
+    order_ids = [c for t in types for c in ids[t]]
+    zones = {}
+    if len(set(zone_of.values())) > 1:
+        labels = np.array([zone_of.get(c, "fluid") for c in order_ids])
+        zones = {z: np.flatnonzero(labels == z) for z in dict.fromkeys(labels.tolist())}
+    return RawMesh(points, [(t, np.array(by_type[t], dtype=np.int64)) for t in types],
+                   {k: np.array(v, dtype=np.int64) for k, v in groups.items()}, "Fluent", hints=hints, dim=3,
+                   zones=zones)
+
+
+def _fluent_cell(faces, name, number):
+    """(VTK type, node list in VTK order) of a cell from its faces (lists of 3 or 4 node numbers)."""
+    tris = [f for f in faces if len(f) == 3]
+    quads = [f for f in faces if len(f) == 4]
+    nodes = sorted({n for f in faces for n in f})
+    if len(faces) == 4 and len(tris) == 4 and len(nodes) == 4:
+        base = tris[0]
+        return TETRA, base + [n for n in nodes if n not in base]
+    if len(faces) == 5 and len(quads) == 1 and len(nodes) == 5:
+        base = quads[0]
+        return PYRAMID, base + [n for n in nodes if n not in base]
+    if (len(faces) == 5 and len(tris) == 2 and len(nodes) == 6) or (len(faces) == 6 and len(quads) == 6
+                                                                    and len(nodes) == 8):
+        base = tris[0] if tris else quads[0]
+        joined = {}
+        for f in faces:
+            for i in range(len(f)):
+                a, b = f[i], f[(i + 1) % len(f)]
+                joined.setdefault(a, set()).add(b)
+                joined.setdefault(b, set()).add(a)
+        top = []
+        for n in base:
+            other = [m for m in joined[n] if m not in base]
+            if len(other) != 1:
+                raise ValueError(f"{name}: cell {number} is not a valid prism or hexahedron.")
+            top.append(other[0])
+        return (WEDGE if tris else HEXAHEDRON), base + top
+    raise ValueError(f"{name}: cell {number} has {len(faces)} faces and {len(nodes)} nodes; AeroFlowSim reads "
+                     "tetrahedra, pyramids, prisms and hexahedra.")
 
 
 def _chain(edges, name):
