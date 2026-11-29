@@ -1211,6 +1211,10 @@ def selection_rows_3d(built, selection, prefs=None) -> list:
         return []
     u = Shown(prefs)
     length, unit = u.len, u.length.name
+    if len(selection) == 2:
+        rows = measure_rows_3d(built, selection[0], selection[1], prefs)
+        if rows:
+            return rows
     if len(selection) > 1:
         faces = faces_of_3d(selection, built)
         return [("Selected faces", str(len(faces)), ""),
@@ -1234,6 +1238,62 @@ def selection_rows_3d(built, selection, prefs=None) -> list:
             ("Centroid x, y, z", ", ".join(length(v) for v in f.centroid), unit),
             ("Body", ", ".join(f.bodies), ""), ("Boundary", f"{b.name} ({b.type})" if b else where, ""),
             ("Prism layers", "yes" if b and b.inflation else "no", "")]
+
+
+def _measure_points(built, item):
+    """(points (n, 3) [m] of a picked face / edge / body, centroid (3,), plane normal or None, line direction or
+    None). Faces use their drawing triangles (the distance between curved faces is then as close as the drawing)."""
+    kind, entity = item
+    if kind == "edge" and entity in built.edges:
+        p = np.asarray(built.edges[entity].points, dtype=float)
+        d = p[-1] - p[0]
+        straight = np.linalg.norm(d) > 0 and np.allclose(
+            np.linalg.norm(np.cross(p - p[0], d), axis=1) / np.linalg.norm(d), 0.0, atol=1e-9 * np.linalg.norm(d))
+        return p, p.mean(axis=0), None, (d / np.linalg.norm(d) if straight else None)
+    faces = [entity] if kind == "face" else built.bodies[entity].faces if kind == "body" and entity in built.bodies \
+        else []
+    faces = [built.faces[f] for f in faces if f in built.faces and built.faces[f].triangles is not None]
+    if not faces:
+        return None
+    tris = np.vstack([f.triangles for f in faces])
+    pts = np.vstack([tris.reshape(-1, 3), tris.mean(axis=1)])
+    centre = (faces[0].centroid if kind == "face" else built.bodies[entity].centroid)
+    normal = None
+    if kind == "face" and faces[0].kind == "plane":
+        n = np.cross(tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0])
+        k = int(np.argmax(np.linalg.norm(n, axis=1)))
+        normal = n[k] / np.linalg.norm(n[k])
+    return pts, np.asarray(centre, dtype=float), normal, None
+
+
+def measure_rows_3d(built, a, b, prefs=None) -> list:
+    """Measure between two picked items (faces, edges, bodies): the distance between their centroids, the smallest
+    distance between them, and the angle between planar faces / straight edges, as the Measure tool of a CAD
+    program shows them. [] when the two cannot be measured."""
+    pa, pb = _measure_points(built, a), _measure_points(built, b)
+    if pa is None or pb is None:
+        return []
+    u = Shown(prefs)
+    length, unit = u.len, u.length.name
+    (xa, ca, na, da), (xb, cb, nb, db) = pa, pb
+    rows = [("Measure", f"{a[1]}  to  {b[1]}", ""), ("Centroid distance", length(np.linalg.norm(cb - ca)), unit),
+            ("Centroid dx, dy, dz", ", ".join(length(v) for v in cb - ca), unit)]
+    if na is not None and nb is not None and abs(abs(na @ nb) - 1.0) < 1e-9:
+        rows.append(("Distance between the parallel planes", length(abs((cb - ca) @ na)), unit))
+    else:
+        d = np.sqrt(((xa[:, None, :] - xb[None, :, :]) ** 2).sum(-1).min()) if len(xa) * len(xb) < 4e6 else None
+        if d is not None:
+            rows.append(("Smallest distance (from the drawing)", length(d), unit))
+    def angle(v, w):
+        return math.degrees(math.acos(min(1.0, abs(float(v @ w)))))
+    if na is not None and nb is not None:
+        rows.append(("Angle between the faces", f"{angle(na, nb):.4g}", "°"))
+    elif da is not None and db is not None:
+        rows.append(("Angle between the edges", f"{angle(da, db):.4g}", "°"))
+    elif (na is not None and db is not None) or (da is not None and nb is not None):
+        n, d = (na, db) if na is not None else (nb, da)
+        rows.append(("Angle of the edge to the face", f"{90.0 - angle(n, d):.4g}", "°"))
+    return rows
 
 
 def summary_rows_3d(built, prefs=None) -> list:

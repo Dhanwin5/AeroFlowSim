@@ -916,6 +916,344 @@ def _nearest_segment(points, probes) -> int:
     return max(set(votes), key=votes.count)
 
 
+# =============================================================================================
+# Sketches on a plane, and the solids made from them (3D geometry sketching stage; see sketch_plane.py)
+# =============================================================================================
+
+class Sketch3D(Operation3D):
+    """A sketch drawn with the mouse on a plane: the 2D sketch tools, snapping and constraints in the plane
+    coordinates (u, v) [m]. It makes no body itself; Revolve / Extrude from a sketch turn its closed loops into
+    solids, and the 3D view draws it.
+
+    plane   {"kind": "xy" | "yz" | "zx", "offset": d [m]} or {"kind": "face", "face": face id, "origin", "u", "v"}
+            (a planar face of a body: the sketch follows the face; sketch_plane.plane_from_spec)
+    groups  the 2D sketch groups drawn on it, each {"id": "s1", "points", "entities", "constraints"} exactly as a 2D
+            SketchGroup operation (one per drawn shape); edge k of group s1 is "s1:ek"
+    """
+
+    type, title = "sketch_3d", "Sketch on a plane"
+    DEFAULTS = {"plane": {"kind": "xy", "offset": 0.0}, "groups": []}
+
+    def summary(self) -> str:
+        from aeroflowsim.geometry_model.sketch_plane import plane_text
+        n = sum(len(g.get("entities", [])) for g in self.params["groups"])
+        c = sum(len(g.get("constraints", [])) for g in self.params["groups"])
+        return f"Sketch {plane_text(self.params['plane'])}: {n} curve(s)" + (f", {c} constraint(s)" if c else "")
+
+    def apply(self, kernel, context):
+        from aeroflowsim.geometry_model import sketch_plane as sp
+        plane = sp.plane_from_spec(self.params["plane"], kernel)
+        kernel.sketches[self.id] = sp.solve_groups(self.id, plane, self.params["groups"])
+
+
+COMBINE = ("new", "join", "cut")
+
+
+def _sketch_record(kernel, sketch_id):
+    record = getattr(kernel, "sketches", {}).get(sketch_id)
+    if record is None:
+        raise ValueError(f"there is no sketch '{sketch_id}' before this step (it was deleted, suppressed or comes "
+                         "later in the history)")
+    return record
+
+
+def _combine(kernel, op, new_volumes, role):
+    """Name the new body / bodies, then join them to or cut them from the target body (SpaceClaim's 'pull')."""
+    p = op.params
+    combine = p.get("combine", "new")
+    if combine not in COMBINE:
+        raise ValueError(f"unknown way to combine '{combine}'; use new, join or cut")
+    for n, vol in enumerate(new_volumes, start=1):
+        kernel.name_body(vol, op.id if len(new_volumes) == 1 else f"{op.id}.{n}", role)
+    if combine == "new":
+        return
+    target = p.get("target") or ""
+    if not target:
+        raise ValueError(f"choose the body to {combine} the new solid {'with' if combine == 'join' else 'from'}")
+    kind = "union" if combine == "join" else "subtract"
+    result = kernel.boolean(kind, [target], list(new_volumes), op.id)
+    if not result:
+        raise ValueError("the result is empty (the new solid removes all of the body?)")
+
+
+class RevolveSketch(Operation3D):
+    """Revolve the closed loops of a sketch on a plane by `angle` [deg] about an axis: "x", "y" or "z" (the global
+    axis through the origin) or a line of the sketch by its edge id ("s1:e2", usually a construction line).
+    The faces get the ids "<op>:<group>.e<k>" of the sketch edge they come from (an edge on the axis makes none);
+    a partial revolution adds ":start" and ":end". combine: "new" body, "join" it to `target` or "cut" it from it."""
+
+    type, title = "revolve_sketch", "Revolve"
+    DEFAULTS = {"sketch": "", "axis": "x", "angle": 360.0, "role": SOLID, "combine": "new", "target": ""}
+
+    def summary(self) -> str:
+        p = self.params
+        how = {"new": "", "join": f", joined to {p['target']}", "cut": f", cut from {p['target']}"}.get(p["combine"], "")
+        return f"Revolve sketch {p['sketch'] or '?'} by {p['angle']:.4g}° about {p['axis']} ({p['role']}){how}"
+
+    def axis(self, record):
+        """(point, unit direction) of the axis of revolution [m]."""
+        a = self.params["axis"]
+        if a in ("x", "y", "z"):
+            return np.zeros(3), np.eye(3)["xyz".index(a)]
+        pts, ent = record.entity(a)
+        if ent.get("type") != "line":
+            raise ValueError(f"the axis {a} of the revolution must be a straight line of the sketch")
+        ends = record.plane.to3d(np.asarray(pts)[list(ent["p"])])
+        d = ends[1] - ends[0]
+        if not np.linalg.norm(d) > 0.0:
+            raise ValueError(f"the axis line {a} has no length")
+        return ends[0], d / np.linalg.norm(d)
+
+    def apply(self, kernel, context):
+        from aeroflowsim.geometry_model import sketch_plane as sp
+        p = self.params
+        role = _role(p["role"])
+        angle = float(p["angle"])
+        if not 0.0 < angle <= 360.0:
+            raise ValueError("the angle of revolution must be more than 0 and at most 360 degrees")
+        record = _sketch_record(kernel, p["sketch"])
+        point, axis = self.axis(record)
+        if abs(axis @ record.plane.normal) > 1e-9:
+            raise ValueError("the axis of revolution must lie in the sketch plane")
+        faces, _, samples = sp.profile_faces(kernel, record, self.id)
+        samples = {e: s for e, s in samples.items() if not record.entity(e)[1].get("construction")}
+        # the profile must stay on one side of the axis (a revolved face would cut through itself)
+        side = np.cross(record.plane.normal, axis)              # in the plane, at right angles to the axis
+        uv_all = np.vstack(list(samples.values()))
+        w = (record.plane.to3d(uv_all) - point) @ side
+        size = record.size()
+        if w.max() > 1e-9 * size and w.min() < -1e-9 * size:
+            raise ValueError("the sketch crosses the axis of revolution: keep the outline on one side of it")
+        if w.max() <= 1e-9 * size:
+            side = -side
+        out = kernel.occ.revolve([(2, f) for f in faces], *point.tolist(), *axis.tolist(), math.radians(angle))
+        kernel.sync()
+        vols = [t for d, t in out if d == 3]
+        if not vols:
+            raise ValueError("the revolution made no solid")
+        defaults = _wall_defaults(role)
+        for vol in vols:
+            for tag in kernel.faces_of(vol):
+                probe = kernel.probes(tag)
+                rel = probe - point
+                s = rel @ axis
+                radial = rel - s[:, None] * axis
+                r = np.linalg.norm(radial, axis=1)
+                if kernel.face_kind(tag) == "plane" and angle < 360.0 and np.all(r > 1e-9 * size):
+                    # a flat face through the axis: the start (the sketch plane) or the end of the revolution
+                    on_plane = np.all(np.abs(record.plane.height(probe)) < 1e-7 * size)
+                    if on_plane:
+                        kernel.name_face(tag, f"{self.id}:start", "symmetry", "symmetry")
+                        continue
+                    if np.ptp(np.arctan2(radial @ np.cross(axis, side), radial @ side)) < 1e-6:
+                        kernel.name_face(tag, f"{self.id}:end", "symmetry", "symmetry")
+                        continue
+                back = record.plane.to_uv(point + s[:, None] * axis + r[:, None] * side)   # turned into the sketch
+                kernel.name_face(tag, f"{self.id}:{sp.face_label(sp.nearest_edge(samples, back))}", *defaults)
+        _combine(kernel, self, vols, role)
+
+
+class ExtrudeSketch(Operation3D):
+    """Extrude the closed loops of a sketch on a plane along the plane's normal by `distance` [m] (negative: the
+    other way; symmetric: half each way), with an optional `draft` angle [deg] (positive: the sides lean inwards,
+    the far end is smaller; exact for straight and round outlines, OpenCASCADE offset curve + loft).
+    Faces: "<op>:bottom" (on the sketch plane), "<op>:top" and one per sketch edge "<op>:<group>.e<k>".
+    combine: "new" body, "join" it to `target` or "cut" it from it."""
+
+    type, title = "extrude_sketch", "Extrude"
+    DEFAULTS = {"sketch": "", "distance": 0.1, "symmetric": False, "draft": 0.0, "role": SOLID, "combine": "new",
+                "target": ""}
+
+    def summary(self) -> str:
+        p = self.params
+        how = {"new": "", "join": f", joined to {p['target']}", "cut": f", cut from {p['target']}"}.get(p["combine"], "")
+        extra = (", both ways" if p["symmetric"] else "") + (f", draft {p['draft']:.4g}°" if p["draft"] else "")
+        return f"Extrude sketch {p['sketch'] or '?'} by {p['distance']:.4g} m{extra} ({p['role']}){how}"
+
+    def apply(self, kernel, context):
+        from aeroflowsim.geometry_model import sketch_plane as sp
+        p = self.params
+        role = _role(p["role"])
+        distance = float(p["distance"])
+        if distance == 0.0:
+            raise ValueError("the extrusion distance cannot be zero")
+        draft = float(p["draft"])
+        if not -60.0 < draft < 60.0:
+            raise ValueError("the draft angle must lie between -60 and 60 degrees")
+        record = _sketch_record(kernel, p["sketch"])
+        plane, occ = record.plane, kernel.occ
+        faces, _, samples = sp.profile_faces(kernel, record, self.id)
+        samples = {e: s for e, s in samples.items() if not record.entity(e)[1].get("construction")}
+        start = -0.5 * distance if p["symmetric"] else 0.0
+        n = plane.normal
+        if start:
+            occ.translate([(2, f) for f in faces], *(start * n).tolist())
+            kernel.sync()
+        vols = (self._drafted(kernel, faces, distance, draft, n) if draft else
+                [t for d, t in occ.extrude([(2, f) for f in faces], *(distance * n).tolist()) if d == 3])
+        kernel.sync()
+        if not vols:
+            raise ValueError("the extrusion made no solid")
+        size = max(record.size(), abs(distance))
+        defaults = _wall_defaults(role)
+        for vol in vols:
+            for tag in kernel.faces_of(vol):
+                probe = kernel.probes(tag)
+                h = plane.height(probe)
+                if kernel.face_kind(tag) == "plane" and np.ptp(h) < 1e-7 * size:
+                    label = "bottom" if abs(h.mean() - start) < 1e-7 * size else "top"
+                else:
+                    label = sp.face_label(sp.nearest_edge(samples, plane.to_uv(probe)))
+                kernel.name_face(tag, f"{self.id}:{label}", *defaults)
+        _combine(kernel, self, vols, role)
+
+    @staticmethod
+    def _drafted(kernel, faces, distance, draft, normal):
+        """Solids with leaning sides: each face's outer loop lofted to its copy at `distance`, offset inwards by
+        distance * tan(draft); holes the same way (they grow as the outline shrinks) and cut out."""
+        occ = kernel.occ
+        inset = abs(distance) * math.tan(math.radians(draft))
+        out = []
+        for face in faces:
+            solids = []
+            for k, curves in enumerate(occ.getCurveLoops(face)[1]):     # the outer loop first, then the holes
+                curves = [abs(int(c)) for c in curves]
+                bottom = occ.addWire(curves)
+                copy = occ.copy([(1, c) for c in curves])
+                occ.translate(copy, *(distance * normal).tolist())
+                kernel.sync()
+                top_loop = occ.addCurveLoop([t for _, t in copy])
+                kernel.sync()
+                sign = 1.0 if k == 0 else -1.0                     # holes: offset the other way
+                shifted = occ.offsetCurve(top_loop, -sign * inset)
+                kernel.sync()
+                top = occ.addWire([t for _, t in shifted])
+                solid = [t for d, t in occ.addThruSections([bottom, top], makeSolid=True, makeRuled=True) if d == 3]
+                kernel.sync()
+                solids.append(solid)
+            body = solids[0]
+            holes = [t for s in solids[1:] for t in s]
+            if holes:
+                cut, _ = occ.cut([(3, t) for t in body], [(3, t) for t in holes])
+                kernel.sync()
+                body = [t for d, t in cut if d == 3]
+            out += body
+            occ.remove([(2, face)], recursive=False)
+            kernel.sync()
+        return out
+
+
+class Shell3D(Operation3D):
+    """Hollow a body into a wall of `thickness` [m] (OpenCASCADE thick solid): the faces in `open` are removed (the
+    openings), every other face gets a wall. inward: the wall lies inside the old outline (true) or outside it.
+    The body keeps its id; the faces of the old outline keep theirs, the new inner faces get "<op>:shell...". """
+
+    type, title = "shell_3d", "Shell"
+    DEFAULTS = {"body": "", "open": [], "thickness": 0.001, "inward": True}
+
+    def summary(self) -> str:
+        p = self.params
+        return f"Shell {p['body'] or '?'}: wall {p['thickness']:.4g} m, {len(p['open'])} open face(s)"
+
+    def apply(self, kernel, context):
+        from aeroflowsim.geometry_model import sketch_plane as sp
+        p = self.params
+        t = _positive("the wall thickness", p["thickness"])
+        if not p["body"]:
+            raise ValueError("choose the body to shell")
+        vol = kernel.body_by_id(p["body"])
+        meta = kernel.body_meta.get(vol)
+        own = set(kernel.faces_of(vol))
+        opened = [sp.face_tag(kernel, f) for f in p["open"]]
+        if any(f not in own for f in opened):
+            raise ValueError("the open faces must be faces of the body being shelled")
+        snap = kernel.snapshot()
+        out = kernel.occ.addThickSolid(vol, opened, -t if p["inward"] else t)
+        kernel.sync()
+        new = [v for d, v in out if d == 3]
+        if not new:
+            raise ValueError("the shell failed (a wall thicker than the body, or a face too curved?)")
+        kernel.occ.remove([(3, vol)], recursive=True)
+        kernel.sync()
+        kernel.body_meta.pop(vol, None)
+        for v in new:
+            kernel.body_meta[v] = meta
+        kernel.relabel(snap, self.id, "shell")
+        volume = sum(kernel.occ.getMass(3, v) for v in new)
+        if not volume > 0.0:
+            raise ValueError("the shell gave a body without volume (a wall too thick for the body?)")
+
+
+class Pattern3D(Operation3D):
+    """Copies of bodies in a row (linear: step (dx, dy, dz) [m]) or round an axis (circular: axis through
+    (cx, cy, cz) along (ax, ay, az), `angle` [deg] between copies); `count` is the number of bodies in all
+    (the original included). The copies are new bodies "<body>@<op>.2", "@<op>.3" ... (their faces likewise);
+    join: fuse the original and its copies into one body."""
+
+    type, title = "pattern_3d", "Pattern"
+    DEFAULTS = {"bodies": [], "kind": "linear", "count": 3, "dx": 0.1, "dy": 0.0, "dz": 0.0,
+                "cx": 0.0, "cy": 0.0, "cz": 0.0, "ax": 1.0, "ay": 0.0, "az": 0.0, "angle": 120.0, "join": False}
+
+    def summary(self) -> str:
+        p = self.params
+        what = ", ".join(p["bodies"]) or "?"
+        if p["kind"] == "circular":
+            return f"Pattern {what}: {p['count']} round the axis ({p['ax']:.3g}, {p['ay']:.3g}, {p['az']:.3g}), " \
+                   f"{p['angle']:.4g}° apart"
+        return f"Pattern {what}: {p['count']} in a row, step ({p['dx']:.4g}, {p['dy']:.4g}, {p['dz']:.4g}) m"
+
+    def apply(self, kernel, context):
+        p = self.params
+        if p["kind"] not in ("linear", "circular"):
+            raise ValueError(f"unknown pattern '{p['kind']}'; use linear or circular")
+        count = int(p["count"])
+        if count < 2:
+            raise ValueError("a pattern needs at least 2 bodies (the original and one copy)")
+        if not p["bodies"]:
+            raise ValueError("choose the bodies to pattern")
+        targets = kernel.dim_tags(p["bodies"])
+        occ = kernel.occ
+        step = np.array([p["dx"], p["dy"], p["dz"]], dtype=float)
+        c = (float(p["cx"]), float(p["cy"]), float(p["cz"]))
+        a = (float(p["ax"]), float(p["ay"]), float(p["az"]))
+        if p["kind"] == "linear" and not np.linalg.norm(step) > 0.0:
+            raise ValueError("the step of a linear pattern cannot be zero")
+        if p["kind"] == "circular" and not any(a):
+            raise ValueError("the axis of a circular pattern cannot be zero")
+        made = []
+        for k in range(2, count + 1):
+            def apply(dim_tags, k=k):
+                if p["kind"] == "linear":
+                    occ.translate(dim_tags, *((k - 1) * step).tolist())
+                else:
+                    occ.rotate(dim_tags, *c, *a, math.radians((k - 1) * float(p["angle"])))
+            made += kernel.transformed(targets, apply, f"{self.id}.{k}", copy=True)
+        if p["join"]:
+            result = kernel.boolean("union", [t for _, t in targets], [t for _, t in made], self.id)
+            if not result:
+                raise ValueError("joining the copies failed")
+        elif _overlap(kernel, [t for _, t in targets] + [t for _, t in made]):
+            kernel.message(f"Pattern ({self.id}): copies overlap; join them (Join copies) or use a larger step.",
+                           "warning")
+
+
+def _overlap(kernel, volumes) -> bool:
+    boxes = [np.asarray(kernel.occ.getBoundingBox(3, v)) for v in volumes]
+    for i in range(len(boxes)):
+        for j in range(i + 1, len(boxes)):
+            a, b = boxes[i], boxes[j]
+            if np.all(a[:3] < b[3:] - 1e-12) and np.all(b[:3] < a[3:] - 1e-12):
+                inter = kernel.occ.intersect([(3, volumes[i])], [(3, volumes[j])], removeObject=False,
+                                             removeTool=False)[0]
+                kernel.sync()
+                if inter:
+                    kernel.occ.remove(inter, recursive=True)
+                    kernel.sync()
+                    return True
+    return False
+
+
 OPERATIONS_3D = {cls.type: cls for cls in (Box, Cylinder, Cone, Sphere, ImportSolid, Revolve, Extrude, Transform3D,
                                            Boolean3D, SetRole3D, FluidZones3D, NozzleRegion3D, EdgeSize3D, Fillet3D, Chamfer3D, SplitBody3D, Delete3D, Enclosure3D, NameFaces, Refinement3D,
-                                           TemplateBody, TemplateEnclosure3D)}
+                                           TemplateBody, TemplateEnclosure3D, Sketch3D, RevolveSketch, ExtrudeSketch,
+                                           Shell3D, Pattern3D)}

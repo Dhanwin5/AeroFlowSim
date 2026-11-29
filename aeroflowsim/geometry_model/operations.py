@@ -440,9 +440,17 @@ class SketchGroup(Operation):
 
     def apply(self, kernel, context):
         from aeroflowsim.geometry_model import healing
-        p = self.params
-        if p["role"] not in (FLUID, SOLID):
+        if self.params["role"] not in (FLUID, SOLID):
             raise ValueError("a face is either fluid or solid")
+        curves = self.make_curves(kernel)
+        if curves:
+            healing.build_faces(kernel, curves, self.id, self.params["role"], report_open=False)
+
+    def make_curves(self, kernel) -> list:
+        """Solve the constraints and add the curves (not the faces) to the kernel; returns their tags. The edges get
+        their ids through kernel.name_edge. Also used by 3D sketches on a plane (sketch_plane.py), whose kernel maps
+        the points (u, v) of the sketch onto the plane."""
+        p = self.params
         pts = np.asarray(p["points"], dtype=float).reshape(-1, 2)
         entities = p["entities"]
         if p["constraints"]:
@@ -512,8 +520,7 @@ class SketchGroup(Operation):
                 kernel.name_edge(curve, f"{self.id}:e{k}" + (f".{n + 1}" if n else ""))
             curves += made
         kernel.sync()
-        if curves:
-            healing.build_faces(kernel, curves, self.id, p["role"], report_open=False)
+        return curves
 
 
 def dimension_marks(op_id, pts, entities, constraints):

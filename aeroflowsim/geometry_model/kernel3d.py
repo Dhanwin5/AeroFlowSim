@@ -83,6 +83,7 @@ class Kernel3D:
         self.regions = []            # [Region]
         self.messages = []           # [(level, text)]
         self.failed_operation = ""
+        self.sketches = {}           # {op id: sketch_plane.SketchRecord} of the 3D sketches replayed so far
 
     # ---- small helpers -------------------------------------------------------------------------
 
@@ -380,6 +381,9 @@ class Kernel3D:
         self.sync()
         built = BuiltGeometry3D(messages=list(self.messages), regions=list(self.regions),
                                 failed_operation=self.failed_operation)
+        for op_id, record in self.sketches.items():
+            built.sketches[op_id] = record.polylines()
+            built.sketch_status.update({f"{op_id}/{g}": text for g, text in record.status.items()})
         body_ids = {t: (self.body_meta.get(t) or BodyMeta(f"body{t}", FLUID)).id for t in self.volume_tags()}
         face_ids = {}
         for tag in self.face_tags():

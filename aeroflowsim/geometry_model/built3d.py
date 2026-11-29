@@ -86,6 +86,7 @@ class BuiltGeometry3D:
     construction: list = field(default_factory=list) # (unused in 3D; shared attribute names with 2D)
     dimensions: list = field(default_factory=list)
     sketch_status: dict = field(default_factory=dict)
+    sketches: dict = field(default_factory=dict)     # {sketch op id: [(edge id, (m, 3) points, construction?)]}
 
     # ---- simple facts --------------------------------------------------------------------------
 
