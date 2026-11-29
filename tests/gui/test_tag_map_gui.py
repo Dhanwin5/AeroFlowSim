@@ -6,7 +6,7 @@
 the mesh file with a drop-down; a change becomes the input's text (one undoable input edit)."""
 
 from PySide6.QtCore import QSettings
-from PySide6.QtWidgets import QDialog
+from PySide6.QtWidgets import QDialog, QMessageBox
 
 from aeroflowsim.gui import dialogs
 from aeroflowsim.gui.main_window import MainWindow
@@ -14,6 +14,10 @@ from aeroflowsim.project import Project
 
 
 def test_table_lists_the_names_and_writes_the_choice(qtbot, tmp_path, monkeypatch):
+    # closing a changed project asks "save?": answered here, as in the other GUI tests (else the test waits forever)
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.Discard)
+    for name in ("warning", "information"):
+        monkeypatch.setattr(QMessageBox, name, lambda *a, **k: QMessageBox.Ok)
     w = MainWindow(QSettings(str(tmp_path / "s.ini"), QSettings.IniFormat))
     qtbot.addWidget(w)
     w.show()
