@@ -61,13 +61,40 @@ def blocked_mesh(level, extra=None):
     return mesh, quality
 
 
+class Progress:
+    """Prints a progress line to the log every `every` iterations while a run goes on: the iteration, the residual,
+    the force monitors the solver passes (CL, CD ...), the time so far and an estimate of the time left (from the
+    speed of the last block of iterations), so a long run can be followed with  tail -f  on its log."""
+
+    def __init__(self, max_iter, every=250):
+        self.max_iter, self.every = int(max_iter), int(every)
+        self.start = self.last_time = time.time()
+        self.last_iter = 0
+
+    def __call__(self, iteration, residual, info=None):
+        if iteration % self.every and iteration != 1:
+            return False
+        now = time.time()
+        rate = (now - self.last_time) / max(iteration - self.last_iter, 1)        # [s per iteration]
+        self.last_time, self.last_iter = now, iteration
+        left = rate * max(self.max_iter - iteration, 0)
+        monitors = ""
+        if isinstance(info, dict):
+            values = info.get("monitors", info)
+            monitors = "  ".join(f"{k} {float(v):.6g}" for k, v in values.items()
+                                 if isinstance(v, (int, float)) and not isinstance(v, bool))[:200]
+        print(f"[progress] iteration {iteration:6d} / {self.max_iter}  residual {float(residual):.3e}  "
+              f"{monitors}  elapsed {(now - self.start) / 3600:.2f} h  left about {left / 3600:.2f} h", flush=True)
+        return False
+
+
 def run(level, max_iter=12000, tag="", extra=None):
     mesh, quality = blocked_mesh(level, extra)
     print(json.dumps(quality), flush=True)
     area = 0.5 * (V.C_ROOT + V.chord_at(V.B)) * V.B
     params = {"mach": V.MACH, "alpha": 0.0, "beta": V.INCIDENCE, "half_domain": True, "reference_area": 2.0 * area,
               "reference_length": 0.64607, "max_iter": int(max_iter)}
-    out = aeroflowsim.run_case("cases/external_3d", params, mesh=mesh)
+    out = aeroflowsim.run_case("cases/external_3d", params, mesh=mesh, progress=Progress(int(max_iter)))
     r = out.result
     rms = {}
     for k, eta in V.SECTIONS.items():
