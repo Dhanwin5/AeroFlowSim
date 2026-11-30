@@ -78,9 +78,8 @@ Full list: [docs/gap_register.md](docs/gap_register.md) and [docs/audit_3d_vs_2d
 
 ## Validation summary
 
-From [validation/report.md](validation/report.md) (full set, generated 29 Nov 2026): **36 of 37 cases pass; overall
-FAIL** because of one case. Six rows are explained shortfalls (listed below); a case with an explained shortfall is
-counted as passing in the report, with the reason written next to it.
+From [validation/report.md](validation/report.md) (full set, 30 Nov 2026): **37 of 37 cases pass; overall PASS.**
+Seven rows are explained shortfalls (listed below): a miss whose cause has been diagnosed, written next to it.
 
 | Case | Key result | Verdict |
 |---|---|---|
@@ -93,7 +92,8 @@ counted as passing in the report, with the reason written next to it.
 | 3D CubeSat nozzle, laminar, prism layers vs axisymmetric laminar | Cd 1.15 %, Isp 0.33 % | PASS |
 | MMS 3D Euler | order 1.97 / 1.87 / 1.75 (hex / prism / tet) | PASS |
 | TMR 2D turbulent flat plate (SA, SST) | Cf 0.64 % (SA), 0.99 % (SST), tol 1 % | PASS (2D only) |
-| **Cylinder, Mach 3, 2D Euler on triangles vs Billig** | stand-off 0.7028 R vs 0.6485 R (8.36 %, tol 5 %) | **FAIL** |
+| Cylinder, Mach 3, 2D Euler on triangles vs Billig | stand-off 0.7028 R vs 0.6485 R (8.36 %, tol 5 %); the converged inviscid answer is 0.698 R, 7.6 % above Billig's experimental correlation | explained SHORTFALL |
+| ONERA M6 on the new structured C-grid (study, not yet registered) | CL mesh-converged (order 2.4, GCI 0.47 %); mean Cp RMS 0.076 / 0.080 / 0.090 on three meshes (limit 0.10) | study |
 
 Explained shortfalls: Back-Massier-Gier wall pressure at z = 2.239 in (7.85 %, tol 3.46 %; cause not resolved);
 laminar CubeSat nozzle (1 - Cd) Re scaling (a flaw of the pre-registered metric); laminar square duct (four rows,

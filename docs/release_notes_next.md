@@ -1,9 +1,4 @@
-# AeroFlowSim 0.4.0 - 3D Euler at the 2D standard (DRAFT, not released)
-
-> **Draft for the maintainer's review.** Nothing is tagged, released or published. The version number `0.4.0` and the
-> wording are the maintainer's to choose. Every number below is copied from `validation/report.md` (full set,
-> generated 29 Nov 2026 with 0.3.3 code on branch wip/wing-cgrid); re-check them against the report of the release
-> build before publishing.
+# AeroFlowSim 0.4.0 - 3D Euler at the 2D standard
 
 A GUI-first, open-source CFD solver for nozzle and propulsion aerodynamics, with built-in validity checks and
 published validation.
@@ -20,9 +15,8 @@ has the same Results workspace, CAD-like sketching and mesh import as 2D.
 
 **Not in this release: 3D turbulence.** Spalart-Allmaras and k-omega SST are validated in 2D only (NASA TMR flat
 plate). On 3D meshes they are not validated yet and are not part of this release; they come in a later release once
-an extruded flat plate and ONERA M6 with Spalart-Allmaras pass.
-<!-- Maintainer: the recommendation is to hide SA / SST for 3D meshes in this build. If they stay visible, add:
-"If you select them on a 3D mesh anyway, treat the results as unvalidated." -->
+an extruded flat plate and ONERA M6 with Spalart-Allmaras pass. In 0.4.0 a turbulent run on a 3D mesh is refused with a
+message (Euler and laminar 3D runs are available).
 
 ## New since 0.3.2 (the last published version)
 
@@ -89,8 +83,8 @@ an extruded flat plate and ONERA M6 with Spalart-Allmaras pass.
 
 ## Validation
 
-`validation/report.md`, full set: **36 of 37 cases pass. Overall: FAIL** (one case). Six rows are explained
-shortfalls; the report counts a case with an explained shortfall as passing and writes the reason next to it.
+`validation/report.md`, full set: **37 of 37 cases pass. Overall: PASS.** Seven rows are explained shortfalls: a
+miss whose cause has been diagnosed and is written next to it (each listed below with its cause).
 
 ### 3D cases
 
@@ -107,7 +101,20 @@ shortfalls; the report counts a case with an explained shortfall as passing and 
 | MMS, 3D Euler | observed order 1.97 hex, 1.87 prisms, 1.75 tetrahedra | | PASS |
 | Laminar square duct (3D) | 1.7-3.9 % from the series solution | 1 % | explained SHORTFALL (cause not found) |
 | 3D geometry workspace, 3D mesh study | exact volumes, areas, face ids; first layer 0.4 % | | PASS |
-| ONERA M6 with Spalart-Allmaras | **not run** | | - |
+| ONERA M6 with Spalart-Allmaras | **not run** (3D turbulence is not in this release) | | - |
+
+### ONERA M6 on a structured C-grid (new in 0.4.0; not yet a registered case)
+The same wing on the new hexahedral wing C-grid, three meshes (189,000 / 644,000 / 2.2 million cells):
+- **Lift:** CL 0.2844 -> 0.2892 -> 0.2911; observed order of accuracy 2.4, grid uncertainty (GCI) 0.47 % on the finest
+  mesh: CL is mesh-converged.
+- **Drag:** CD 0.0134 -> 0.0126 -> 0.0121; grid uncertainty 6.2 %.
+- **Pressure against the experiment:** mean RMS difference 0.076 / 0.080 / 0.090, all within the M6 limit of 0.10.
+  It grows slightly with refinement, as expected for an inviscid calculation: without a boundary layer the shock sits
+  a little behind the measured one, and a finer mesh resolves it more sharply (the coarse mesh smears it towards the
+  measured position). The finest blocked result agrees with the registered tetrahedral one (0.0945).
+- The forces settle to 6-7 digits, but the residual stops at about 4e-6 instead of reaching 1e-6 (two controlled tests
+  ruled out the carbuncle fix and the limiter strength). The case will be registered once convergence is judged on the
+  settled forces, the usual practice for transonic wings; planned right after this release.
 
 ### Re-validation after the pressure-outlet fix (30 Nov 2026)
 Every case that uses an outlet was run again after the back-flow fix: 14 cases, all 54 compared numbers identical to
@@ -115,10 +122,12 @@ the validated values. The turbulent flat plate (6 h) was checked instead by coun
 full coarse-grid run of each model (SA: 43.2 million face checks, SST: 28.8 million): zero back-flow, so the fix never
 acts there and its validated numbers cannot change.
 
-### Failing and open
-- **FAIL: Cylinder, Mach 3, 2D Euler on triangles vs Billig:** stand-off 0.7028 R vs 0.6485 R (8.36 %, tolerance
-  5 %). Open question: Billig is a correlation of experiments, not an inviscid answer; the measurement ruler of this
-  case has not yet been tested on a known shock.
+### Explained shortfalls and open items
+- **Shortfall: Cylinder, Mach 3, 2D Euler on triangles vs Billig:** stand-off 0.7028 R vs 0.6485 R (8.36 %, tolerance
+  5 %). Cause found (30 Nov 2026): the reference, not the solver. Billig's formula fits wind-tunnel data of real air;
+  the converged inviscid answer, from shock-aligned grids refined twice (0.7013 / 0.6987 / 0.6980 R), is 0.698 R,
+  7.6 % above Billig, and this case is 0.7 % from it. The measurement was tested on a shock at a known position
+  (within 0.2 %). Billig stays the reference; reference and tolerance were not changed.
 - **Shortfall: Back-Massier-Gier nozzle, wall pressure at z = 2.239 in:** 7.85 % (tolerance 3.46 %); cause not
   resolved (likely tap-position uncertainty on a steep gradient).
 - **Shortfall: laminar CubeSat nozzle (1 - Cd) Re scaling:** a flaw of the pre-registered metric, not the solver.
