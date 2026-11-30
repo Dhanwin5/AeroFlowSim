@@ -257,7 +257,7 @@ class MainWindow(QMainWindow):
             "assistant": a("&Assistant settings...", self.show_assistant_settings, None,
                            "Optional assistant (off by default): provider, local model, online opt-in"),
             "connector": a("Use with &AI assistants...", self.show_connector, None,
-                           "Let Claude or another MCP app drive AeroFlowSim (off by default; local, no network)"),
+                           "Let an AI app (any app that supports MCP) drive AeroFlowSim (off by default; local, no network)"),
             "preferences": a("&Preferences...", self.show_preferences, None,
                              "Settings of this computer: CPU threads of the solver"),
             "gases": a("&Gas library...", self.show_gas_library, None, "Every gas with its values and sources; custom gases"),

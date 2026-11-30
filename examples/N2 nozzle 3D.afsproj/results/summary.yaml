@@ -261,7 +261,7 @@ key_numbers:
     value: 1.0
     unit: '-'
   wall_time:
-    value: 99.29140850016847
+    value: 99.01337009994313
     unit: s
   positivity_events:
     value: 0.0
@@ -434,7 +434,7 @@ checks:
   template: The smallest cell is {0} thick.
 - name: Run memory
   level: info
-  message: The run needs about 0.04 GB of memory (16.9 GB free).
+  message: The run needs about 0.04 GB of memory (13.4 GB free).
   value: 0.041553
   unit: GB
 run:
@@ -456,7 +456,7 @@ run:
   limited_updates: 0
   cfl_reductions: 0
   cfl_final: 100.0
-  wall_time_s: 99.29140850016847
+  wall_time_s: 99.01337009994313
   limiter_frozen_at: 1669
   backend: numba
   threads: 16
@@ -496,6 +496,7 @@ boundary_conditions:
   outlet:
     type: pressure_outlet
     p: 1000.0
+    T0_back: 293.15
   inlet:
     type: total_pressure_inlet
     p0: 500000.0

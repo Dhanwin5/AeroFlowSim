@@ -1,10 +1,10 @@
 format_version: 1
-aeroflowsim_version: 0.4.0
+aeroflowsim_version: 0.4.1
 template: nozzle_3d
 template_title: 3D nozzle (3D Euler)
 template_fingerprint: 45580b7a10b5634db2745a280115bcddc85cb1514e46d094b710eeade65193a0
-created: '2026-11-30T12:35:52'
-modified: '2026-11-30T13:16:35'
+created: '2026-11-30T23:29:25'
+modified: '2026-11-30T23:44:04'
 inputs:
   d_inlet: 0.002
   L_inlet: 0.00133
@@ -52,12 +52,12 @@ inputs:
   carbuncle_fix: true
 steps:
   mesh:
-    fingerprint: b35dd8712aafa4bc984fb658e2d813e83cbf1836e7a7a5585b103811dc6c94ce
-    time: '2026-11-30T12:35:57'
+    fingerprint: b14f28035ce9dcb42920ecd1ed9c725d32cce005c922713847d342f093546de3
+    time: '2026-11-30T23:29:32'
     cells: 80661
   run:
-    fingerprint: 992f82340139ab99de299d2059b78e998124439011c44b9e91e25a463befd9ab
-    time: '2026-11-30T13:16:35'
+    fingerprint: 819a226a3f77ce619fe1017bb824e695195438d307ef566600cf0b198aa86821
+    time: '2026-11-30T23:44:04'
     converged: false
     iterations: 20000
     run_s: null

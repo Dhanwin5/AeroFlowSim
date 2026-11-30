@@ -1,10 +1,10 @@
 format_version: 1
-aeroflowsim_version: 0.4.0
+aeroflowsim_version: 0.4.1
 template: nozzle_axi
 template_title: Axisymmetric nozzle (2D Euler)
 template_fingerprint: 2ee6d31fc7dd1916d2f79a51a61fb9ad5a6b3b8bdd5441fe8f1a36c70ffac2f0
-created: '2026-11-30T11:03:06'
-modified: '2026-11-30T11:03:13'
+created: '2026-11-30T23:27:31'
+modified: '2026-11-30T23:27:41'
 inputs:
   geometry_source: Parametric (conical)
   d_inlet: 0.002
@@ -59,12 +59,12 @@ inputs:
   carbuncle_fix: true
 steps:
   mesh:
-    fingerprint: b3c6ed8d575ca28138942c960386d4ec1b20ef5d3330829c19168c5341767339
-    time: '2026-11-30T11:03:06'
+    fingerprint: 00f019f348a495ec984782d14c3f1c2a4dc42117983a1509fcab06ec7431b810
+    time: '2026-11-30T23:27:32'
     cells: 2000
   run:
-    fingerprint: 1f9b15a20540a572bfad0c94831fd9e4e643c4b5bcd84de1838bc486ea325567
-    time: '2026-11-30T11:03:13'
+    fingerprint: 619f4dad75b3d209046d5f5076ff338834983d93b1cd66fdbbec2077f1ad3e8b
+    time: '2026-11-30T23:27:41'
     converged: true
     iterations: 7908
     run_s: null

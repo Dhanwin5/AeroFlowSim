@@ -10,7 +10,7 @@ AeroFlowSim is a free, open-source CFD software for nozzle aerodynamics and prop
 
 ## Status
 
-**Version 0.4.0** (30 November 2026). Inputs, file formats and results may still change between versions.
+**Version 0.4.1** (1 December 2026). Inputs, file formats and results may still change between versions.
 Installers for Windows, macOS (Apple silicon and Intel) and Linux: [GitHub releases](https://github.com/Dhanwin5/AeroFlowSim/releases/latest)
 (see [Install](#install)). Step-by-step manual with pictures: [docs/manual/AeroFlowSim_0.4.0_manual.pdf](docs/manual/AeroFlowSim_0.4.0_manual.pdf).
 User guide: [docs/user_guide.md](docs/user_guide.md). What changed: [CHANGELOG.md](CHANGELOG.md) and the release
@@ -129,9 +129,9 @@ before long runs; the same rules and the template guide are sent to every AI app
 
 1. Open the [latest release](https://github.com/Dhanwin5/AeroFlowSim/releases/latest) and download the file for
    your computer:
-   - Windows: `AeroFlowSim-0.4.0-setup.exe`
-   - macOS: `AeroFlowSim-0.4.0-macOS-arm64.dmg` (Apple silicon) or `...-macOS-x86_64.dmg` (Intel)
-   - Linux: `AeroFlowSim-0.4.0-x86_64.AppImage`
+   - Windows: `AeroFlowSim-0.4.1-setup.exe`
+   - macOS: `AeroFlowSim-0.4.1-macOS-arm64.dmg` (Apple silicon) or `...-macOS-x86_64.dmg` (Intel)
+   - Linux: `AeroFlowSim-0.4.1-x86_64.AppImage`
 2. Windows: double-click the `.exe`. The installer is not signed yet, so Windows may say *"Windows protected your
    PC"*: click **More info**, then **Run anyway**. It installs for your user only (no administrator rights) and adds
    AeroFlowSim to the Start menu.
@@ -225,4 +225,4 @@ It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY.
 If you use AeroFlowSim in your work, please cite it (details in [CITATION.cff](CITATION.cff);
 GitHub shows a "Cite this repository" button for it). A DOI will follow with the first release.
 
-> Mehta, D. (2026). *AeroFlowSim* (version 0.4.0) [Computer software].
+> Mehta, D. (2026). *AeroFlowSim* (version 0.4.1) [Computer software].

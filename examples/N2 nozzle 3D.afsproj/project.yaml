@@ -1,10 +1,10 @@
 format_version: 1
-aeroflowsim_version: 0.4.0
+aeroflowsim_version: 0.4.1
 template: external_3d
 template_title: Body in free stream (3D Euler)
 template_fingerprint: 3e860e006dae8f26e28359ccee7dc3235c264ec03e013d517daa396ec1c1a915
-created: '2026-11-30T11:03:14'
-modified: '2026-11-30T11:04:56'
+created: '2026-11-30T23:27:42'
+modified: '2026-11-30T23:29:25'
 inputs:
   body_shape: Sphere
   diameter: 0.1
@@ -63,12 +63,12 @@ inputs:
   carbuncle_fix: true
 steps:
   mesh:
-    fingerprint: d4aea85eec48156bb3c828bd40b0dbb698d93cab0057b0ec766b56f0a5c2b3bb
-    time: '2026-11-30T11:03:15'
+    fingerprint: 32e9500a93717d7d22e26361c8e2251b53b318c41c09594678bf6903e2997e6f
+    time: '2026-11-30T23:27:44'
     cells: 9234
   run:
-    fingerprint: f0bce5aaeb8295ec0361acfe28efc148b207115db75bec7d5065ad4079c6e893
-    time: '2026-11-30T11:04:56'
+    fingerprint: c2746c1f612733b1f631f6dc0b3131eb6fbe71182900decc7f1c183fee68c6a1
+    time: '2026-11-30T23:29:25'
     converged: false
     iterations: 20000
     run_s: null

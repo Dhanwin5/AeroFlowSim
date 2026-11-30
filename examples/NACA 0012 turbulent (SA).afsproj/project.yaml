@@ -1,10 +1,10 @@
 format_version: 1
-aeroflowsim_version: 0.4.0
+aeroflowsim_version: 0.4.1
 template: external_2d
 template_title: Body in free stream (2D Euler)
 template_fingerprint: 07b08c5c5715017785032e1715fbb655116e89a6533b2cc29b41bcb0f323eebd
-created: '2026-11-30T11:03:14'
-modified: '2026-11-30T11:03:14'
+created: '2026-11-30T23:27:42'
+modified: '2026-11-30T23:27:42'
 inputs:
   shape: NACA 4-digit airfoil
   diamond.chord: 1.0

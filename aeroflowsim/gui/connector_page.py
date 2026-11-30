@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QDialog, QDialogButtonBo
 from aeroflowsim.connector import snippets
 from aeroflowsim.connector.settings import load_settings, save_settings
 
-INTRO = ("An AI assistant (Claude Desktop, Claude Code or any app that speaks MCP) can set up, mesh, check, run and "
+INTRO = ("An AI assistant (any app that supports MCP) can set up, mesh, check, run and "
          "report AeroFlowSim projects for you. It works only through the template inputs, the same checks and the "
          "same solver as this window, only inside the workspace folder below, never deletes anything, and asks you "
          "before long runs. The connection is local (the app starts AeroFlowSim on this computer). What the "
@@ -56,7 +56,7 @@ class ConnectorDialog(QDialog):
 
         # "Add to Claude": write the Claude plugin file of this computer (program path + workspace + skill) into the
         # workspace folder and show it; the user uploads it in Claude > Customize > Plugins > Add > Upload.
-        self.add_claude = QPushButton("Add to Claude: make the plugin file")
+        self.add_claude = QPushButton("Make the Claude plugin file")
         self.add_claude.setObjectName("add_to_claude")
         self.add_claude.setToolTip("Writes AeroFlowSim-Claude-plugin.zip into the workspace folder. In Claude: Customize "
                                    "> Plugins > Add > Upload, choose that file. Installing it is your permission for "
@@ -67,17 +67,19 @@ class ConnectorDialog(QDialog):
         python = None                                   # snippets: this Python, or the installed program itself
         program = snippets.server_entry()["command"]
         # One tab per AI app (any app that speaks MCP works; these are the common ones with their exact format)
+        # Tabs in alphabetical order ("Other" last); no app is put first or given a button outside its own tab.
         self._add_tab("Claude", snippets.claude_desktop_json(python),
-                      "Claude desktop app: easiest is the button 'Add to Claude' above (Customize > Plugins > Add > "
+                      "Claude desktop app: easiest is the button below (then in Claude: Customize > Plugins > Add > "
                       "Upload). By hand (older versions): add this to "
-                      f"{snippets.desktop_config_location()} (Settings > Developer > Edit Config), then restart.")
-        self._add_tab("VS Code", snippets.vscode_json(python), snippets.APP_NOTES["VS Code"])
-        self._add_tab("Cursor", snippets.cursor_json(python), snippets.APP_NOTES["Cursor"])
-        self._add_tab("Windsurf", snippets.windsurf_json(python), snippets.APP_NOTES["Windsurf"])
+                      f"{snippets.desktop_config_location()} (Settings > Developer > Edit Config), then restart.",
+                      extra=self.add_claude)
         self._add_tab("Claude Code", "\n".join(snippets.claude_code_plugin_commands()) + "\n\n# or the server alone:\n"
                       + snippets.claude_code_command(python),
                       "Plugin (skill + server): type the two /plugin lines in Claude Code. Server alone: run the "
                       "claude mcp add line in a terminal.\n" + program)
+        self._add_tab("Cursor", snippets.cursor_json(python), snippets.APP_NOTES["Cursor"])
+        self._add_tab("VS Code", snippets.vscode_json(python), snippets.APP_NOTES["VS Code"])
+        self._add_tab("Windsurf", snippets.windsurf_json(python), snippets.APP_NOTES["Windsurf"])
         self._add_tab("Other MCP apps", snippets.generic_json(python),
                       "Any other AI app that supports MCP servers on this computer (stdio): the common mcpServers "
                       "entry. See your app's documentation for where it goes. Tick 'Allow AI connector' above.")
@@ -95,13 +97,12 @@ class ConnectorDialog(QDialog):
         layout = QVBoxLayout(self)
         layout.addWidget(intro)
         layout.addLayout(form)
-        layout.addWidget(self.add_claude)
         layout.addWidget(self.tabs, 1)
         layout.addWidget(self.test)
         layout.addWidget(self.result)
         layout.addWidget(buttons)
 
-    def _add_tab(self, title, text, note):
+    def _add_tab(self, title, text, note, extra=None):
         page = QWidget()
         box = QVBoxLayout(page)
         label = QLabel(note)
@@ -115,6 +116,8 @@ class ConnectorDialog(QDialog):
         box.addWidget(label)
         box.addWidget(edit, 1)
         box.addWidget(copy, 0, Qt.AlignRight)
+        if extra is not None:
+            box.addWidget(extra)
         self.tabs.addTab(page, title)
 
     def _add_to_claude(self):

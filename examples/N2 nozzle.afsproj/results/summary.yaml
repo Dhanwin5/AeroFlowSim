@@ -267,7 +267,7 @@ key_numbers:
     value: 6.157521601035994e-08
     unit: m²
   wall_time:
-    value: 5.659413699992001
+    value: 6.714022100204602
     unit: s
   positivity_events:
     value: 0.0
@@ -462,7 +462,7 @@ run:
   limited_updates: 0
   cfl_reductions: 0
   cfl_final: 100.0
-  wall_time_s: 5.659413699992001
+  wall_time_s: 6.714022100204602
   limiter_frozen_at: 1408
   backend: numba
   threads: 16
@@ -508,6 +508,7 @@ boundary_conditions:
   outlet:
     type: pressure_outlet
     p: 1000.0
+    T0_back: 293.15
   wall:
     type: slip_wall
   axis:

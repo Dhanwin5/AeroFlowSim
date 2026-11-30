@@ -1,6 +1,6 @@
 # AeroFlowSim user guide
 
-AeroFlowSim 0.4.0 (2D and 3D Euler; 2D laminar and turbulent; 3D laminar). A GUI-first, open-source CFD solver for nozzle and propulsion aerodynamics, with
+AeroFlowSim 0.4.1 (2D and 3D Euler; 2D laminar and turbulent; 3D laminar). A GUI-first, open-source CFD solver for nozzle and propulsion aerodynamics, with
 built-in validity checks and published validation. This guide shows how to install it, make a first project, use
 every step page and the post-processing tools, write a report, and where your files live.
 
@@ -690,9 +690,9 @@ If the file already lists other servers, add the `aeroflowsim` entry next to the
 ask: "List the AeroFlowSim templates".
 
 
-**Claude (Desktop app), recommended:**
+**Claude (Desktop app):**
 
-1. In AeroFlowSim open **Tools > Use with AI assistants** and press **Add to Claude: make the plugin file**. It
+1. In AeroFlowSim open **Tools > Use with AI assistants**, the **Claude** tab, and press **Make the Claude plugin file**. It
    writes `AeroFlowSim-Claude-plugin.zip` into your workspace folder and opens the folder.
 2. In Claude: **Settings > Customize > Plugins > + Add > Upload**, choose that file, press **Upload**.
 3. Start a new chat and ask: "List the AeroFlowSim templates".

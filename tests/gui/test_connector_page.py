@@ -44,7 +44,7 @@ def test_snippets_and_copy(qtbot, settings_file):
     d = ConnectorDialog()
     qtbot.addWidget(d)
     assert [d.tabs.tabText(i) for i in range(d.tabs.count())] == [
-        "Claude", "VS Code", "Cursor", "Windsurf", "Claude Code", "Other MCP apps"]     # any MCP app, not only Claude
+        "Claude", "Claude Code", "Cursor", "VS Code", "Windsurf", "Other MCP apps"]     # alphabetical: no app first
     desktop = d.findChild(QPlainTextEdit, "snippet_Claude").toPlainText()
     vscode = json.loads(d.findChild(QPlainTextEdit, "snippet_VS Code").toPlainText())
     assert vscode["servers"]["aeroflowsim"]["type"] == "stdio"                         # VS Code's own key: "servers"

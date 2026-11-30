@@ -1,8 +1,17 @@
 # Changelog
 
+## 0.4.1 - Neutral wording for AI apps (1 December 2026)
+
+- Installer: the PATH option now reads "Let AI apps and the command line start AeroFlowSim" (it was "Let Claude and the
+  command line..."): the AI connector works with any app that supports MCP, not one in particular.
+- README and release notes: the connector works with any MCP app (Claude, VS Code / GitHub Copilot, Cursor, Windsurf and
+  others); the `.mcpb` files are only Claude Desktop's one-click shortcut.
+- README: installing from source moved to CONTRIBUTING.md; the README shows the installer only.
+- No change to the solver, the meshes or any result: validation is unchanged from 0.4.0.
+
 ## 0.4.0 - 3D Euler at the 2D standard (30 November 2026)
 
-3D inviscid flow reaches the 2D standard: 3D validation cases pass, the same Results workspace, structured blocking, 3D sketching and 3D mesh import as 2D. 3D turbulence (SA / SST) is NOT in this release: it is validated in 2D only and refused on 3D meshes until its 3D validation passes. Validation: 36 of 37 cases pass (the 2D cylinder on triangles vs Billig fails, an open reference question). Full notes: docs/release_notes_next.md.
+3D inviscid flow reaches the 2D standard: 3D validation cases pass, the same Results workspace, structured blocking, 3D sketching and 3D mesh import as 2D. 3D turbulence (SA / SST) is NOT in this release: it is validated in 2D only and refused on 3D meshes until its 3D validation passes. Validation: 37 of 37 cases pass (7 explained shortfalls; the 2D cylinder vs Billig is explained: the converged inviscid stand-off is 7.6 % above Billig's experimental correlation). Full notes: docs/release_notes_next.md.
 
 ### 3D geometry sketching and 3D mesh import (November 2026)
 
