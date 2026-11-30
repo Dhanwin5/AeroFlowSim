@@ -10,11 +10,11 @@ AeroFlowSim is a free, open-source CFD software for nozzle aerodynamics and prop
 
 ## Status
 
-**Next release: version 0.4.0 (draft, not yet released).** Last published version: 0.3.2 (0.3.3 was never published; its changes are in 0.4.0). Inputs, file formats and
-results may still change between versions. Installers for Windows, macOS (Apple silicon and Intel) and Linux
-(AppImage): see the GitHub releases; or `pip install aeroflowsim` (Python 3.13), or install from source (below). User
-guide: [docs/user_guide.md](docs/user_guide.md). What changed: [CHANGELOG.md](CHANGELOG.md) and the release notes
-draft [docs/release_notes_next.md](docs/release_notes_next.md).
+**Version 0.4.0** (30 November 2026). Inputs, file formats and results may still change between versions.
+Installers for Windows, macOS (Apple silicon and Intel) and Linux: [GitHub releases](https://github.com/Dhanwin5/AeroFlowSim/releases/latest)
+(see [Install](#install)). Step-by-step manual with pictures: [docs/manual/AeroFlowSim_0.4.0_manual.pdf](docs/manual/AeroFlowSim_0.4.0_manual.pdf).
+User guide: [docs/user_guide.md](docs/user_guide.md). What changed: [CHANGELOG.md](CHANGELOG.md) and the release
+notes [docs/release_notes_next.md](docs/release_notes_next.md).
 
 > **Correction to 0.3.0.** The 0.3.0 release was described as a "full 3D release" with "3D completeness". That was
 > not true: at that time four 3D validation cases failed and the 3D Results, geometry and mesh-import steps were well
@@ -121,7 +121,24 @@ before long runs; the same rules and the template guide are sent to every AI app
 
 ## Install
 
-You need Python 3.13 and Git. In a terminal (PowerShell on Windows), from the project folder:
+**Most people: download the installer.** Nothing else is needed (no Python, no Git, no terminal).
+
+1. Open the [latest release](https://github.com/Dhanwin5/AeroFlowSim/releases/latest) and download the file for
+   your computer:
+   - Windows: `AeroFlowSim-0.4.0-setup.exe`
+   - macOS: `AeroFlowSim-0.4.0-macOS-arm64.dmg` (Apple silicon) or `...-macOS-x86_64.dmg` (Intel)
+   - Linux: `AeroFlowSim-0.4.0-x86_64.AppImage`
+2. Windows: double-click the `.exe`. The installer is not signed yet, so Windows may say *"Windows protected your
+   PC"*: click **More info**, then **Run anyway**. It installs for your user only (no administrator rights) and adds
+   AeroFlowSim to the Start menu.
+   macOS: open the `.dmg`, drag AeroFlowSim to Applications, and the first time right-click it and choose **Open**.
+   Linux: `chmod +x AeroFlowSim-*.AppImage`, then run it.
+3. Start AeroFlowSim and follow the [step-by-step manual](docs/manual/AeroFlowSim_0.4.0_manual.pdf).
+
+### From source (developers only)
+
+Only if you want to change the software itself. You need Python 3.13 and Git. In a terminal (PowerShell on
+Windows), from the project folder:
 
 ```bash
 python -m venv .venv

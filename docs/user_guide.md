@@ -1,6 +1,6 @@
 # AeroFlowSim user guide
 
-AeroFlowSim 0.2.0a1 (2D alpha). A GUI-first, open-source CFD solver for nozzle and propulsion aerodynamics, with
+AeroFlowSim 0.4.0 (2D and 3D Euler; 2D laminar and turbulent; 3D laminar). A GUI-first, open-source CFD solver for nozzle and propulsion aerodynamics, with
 built-in validity checks and published validation. This guide shows how to install it, make a first project, use
 every step page and the post-processing tools, write a report, and where your files live.
 
@@ -11,13 +11,13 @@ Contents: [Install](#install) · [First project](#first-project) · [The steps](
 
 ## Install
 
-**Windows installer.** Run `AeroFlowSim-0.2.0a1-setup.exe`. It installs for your user only (no administrator
+**Windows installer.** Download `AeroFlowSim-<version>-setup.exe` from the GitHub releases page and run it. It installs for your user only (no administrator
 rights) into `%LOCALAPPDATA%\Programs\AeroFlowSim`, adds AeroFlowSim to the Start menu and lets you open a project by
 double-clicking the file `project.afsproj` inside its folder. Uninstall from Windows Settings > Apps, or the
 "Uninstall AeroFlowSim" Start-menu entry; your projects are never deleted.
 
 The installer is **not code-signed** yet. Windows SmartScreen may say "Windows protected your PC": click
-*More info*, then *Run anyway*. The download size is about 400 MB (Qt, VTK, Gmsh, NumPy/SciPy are included).
+*More info*, then *Run anyway*. The download size is about 240 MB (Qt, VTK, Gmsh, NumPy/SciPy are included).
 
 **macOS installer** (Apple silicon: `AeroFlowSim-<version>-macOS-arm64.dmg`; Intel Macs: `...-macOS-x86_64.dmg`).
 Open the .dmg and drag AeroFlowSim onto Applications. The app is **not signed by Apple** yet, so the first time
