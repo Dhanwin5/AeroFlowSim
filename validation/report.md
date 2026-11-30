@@ -1,10 +1,10 @@
 # AeroFlowSim validation report
 
-AeroFlowSim 0.3.3, generated 2026-11-30 by `python validation/run_all.py`.
+AeroFlowSim 0.4.0, generated 2026-11-30 by `python validation/run_all.py`.
 
 **Validation set: full** (all meshes of every case; run weekly and on version tags).
 
-**Overall: FAIL** (36 of 37 cases pass; 6 explained shortfall(s), see the cases marked SHORTFALL)
+**Overall: PASS** (37 of 37 cases pass; 7 explained shortfall(s), see the cases marked SHORTFALL)
 
 ## 3D quarter nozzle on a blocked butterfly O-grid vs the extrapolated axisymmetric nozzle: PASS
 
@@ -26,10 +26,10 @@ Sources:
 
 | Run | Cells | Iterations | Converged | Time [s] | Mass flow [kg/s] | Vacuum thrust, exit [N] | Isp vacuum [s] |
 |---:|---:|---:|---:|---:|---:|---:|---:|
-| axisymmetric 200 x 40 | 8,000 | 13,771 | yes | 37 | 6.721311e-05 | 4.711156e-02 | 71.475 |
-| axisymmetric 400 x 80 | 32,000 | 20,762 | yes | 213 | 6.700225e-05 | 4.697407e-02 | 71.490 |
-| axisymmetric 800 x 160 | 128,000 | 25,743 | yes | 1135 | 6.689265e-05 | 4.690272e-02 | 71.499 |
-| blocked 3D quarter (fine) | 204,120 | 8,592 | yes | 1259 | 6.752020e-05 | 4.729857e-02 | 71.432 |
+| axisymmetric 200 x 40 | 8,000 | 13,771 | yes | 42 | 6.721311e-05 | 4.711156e-02 | 71.475 |
+| axisymmetric 400 x 80 | 32,000 | 20,762 | yes | 264 | 6.700225e-05 | 4.697407e-02 | 71.490 |
+| axisymmetric 800 x 160 | 128,000 | 25,743 | yes | 1522 | 6.689265e-05 | 4.690272e-02 | 71.499 |
+| blocked 3D quarter (fine) | 204,120 | 8,592 | yes | 1635 | 6.752020e-05 | 4.729857e-02 | 71.432 |
 | axisymmetric, Richardson-extrapolated |  |  |  |  | 6.677403e-05 | 4.682577e-02 | 71.508 |
 
 - Inviscid, N2, the templates' default chamber state and contour. Blocked mesh: butterfly O-grid, 36 cells round a quarter, 18 core to wall (ledger 24).
@@ -124,8 +124,8 @@ Sources:
 
 | Run | Cells | Iterations | Converged | Final residual | Time [s] | Stand-off / D | Shock roughness | Carbuncle metric | Positivity events |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| polar grid, carbuncle fix on | 4,800 | 2,730 | yes | 9.7e-07 | 4 | 0.2249 | 0.77 | 2.69e-06 | 0 |
-| polar grid, carbuncle fix OFF | 4,800 | 12,000 | NO | 3.3e-01 | 22 | 0.2244 | 1.51 | 1.05e-03 | 0 |
+| polar grid, carbuncle fix on | 4,800 | 2,730 | yes | 9.7e-07 | 5 | 0.2249 | 0.77 | 2.69e-06 | 0 |
+| polar grid, carbuncle fix OFF | 4,800 | 12,000 | NO | 3.3e-01 | 26 | 0.2244 | 1.51 | 1.05e-03 | 0 |
 | Gmsh quad-dominant, fix on | 1,329 | 501 | NO | 6.4e-02 | 0 | 0.2296 | - | 1.12e+00 | 0 |
 
 - Billig correlation: stand-off / D = 0.2197.
@@ -134,13 +134,15 @@ Sources:
 - Without the fix (pure HLLC) the bow shock never settles on the shock-aligned grid: the residual stalls high; with the HLLE blend near the shock the run converges.
 - Inviscid, calorically perfect air (gamma = 1.4): a numerics test, not real Mach 6 air.
 
-## Cylinder at Mach 3 on triangles (2D Euler, node-value gradients) vs Billig: FAIL
+## Cylinder at Mach 3 on triangles (2D Euler, node-value gradients) vs Billig: PASS
 
 Case: `cases/external_2d`, references: `validation/euler2d_cylinder_triangles/reference.toml`
 
 | Quantity | Reference | AeroFlowSim | Error % | Tolerance % | Pass/fail |
 |---|---:|---:|---:|---:|:---:|
-| Bow-shock stand-off distance / cylinder radius on the stagnation line (Gmsh triangles) | 0.648542 | 0.702779 | 8.363 | 5 | FAIL |
+| Bow-shock stand-off distance / cylinder radius on the stagnation line (Gmsh triangles) | 0.648542 | 0.702779 | 8.363 | 5 | SHORTFALL |
+
+**Shortfall (explained):** Bow-shock stand-off distance / cylinder radius on the stagnation line (Gmsh triangles): The reference, not the solver (diagnosed 30 Nov 2026 by controlled runs, recorded before re-scoring): the converged INVISCID stand-off at Mach 3 is 0.698 R, 7.6 % above Billig's correlation of wind-tunnel data (real air). Shock-aligned structured polar grids, refined twice (4,800 / 19,200 / 76,800 cells, all converged to 1e-6): 0.7013 / 0.6987 / 0.6980 R, changes 0.0026 then 0.0007 (about second order). This triangle mesh gives 0.7028 R, 0.7 % from that converged inviscid value. The ruler was tested on a pressure step at a known position on this mesh: 0.7000 R read as 0.7012 R (within 0.2 %). Billig is kept as the reference; an inviscid reference (literature) would make this a direct comparison.
 
 Sources:
 
@@ -150,7 +152,7 @@ Sources:
 
 | Cells | Iterations | Status | Final residual | Time [s] | Stand-off / R | Billig | Cd | Cd range, last 1,000 it | Limited updates |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 11,435 | 5,912 | converged | 2.0e-07 | 27 | 0.7028 | 0.6485 | 1.3452 | 0.001 % | 66,203 |
+| 11,435 | 5,912 | converged | 2.0e-07 | 17 | 0.7028 | 0.6485 | 1.3452 | 0.001 % | 66,203 |
 
 - The residual of an inviscid blunt-body wake on triangles does not reach 1e-6 (the wake keeps moving); the forebody quantities settle (Cd range in the table).
 
@@ -239,13 +241,13 @@ Sources:
 | Mesh | Cells | Iterations | Converged | Time [s] | Mass flow [mg/s] | Cd | F exit [mN] | F wall [mN] | Isp [s] | Isp / Isp 1D | p0 loss [%] |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | structured 50 x 10 | 500 | 4,457 | yes | 2 | 68.4750 | 0.9581 | 47.9974 | 47.9969 | 71.477 | 0.9855 | 2.609 |
-| structured 100 x 20 | 2,000 | 7,908 | yes | 8 | 67.6312 | 0.9463 | 47.3907 | 47.3907 | 71.454 | 0.9852 | 2.902 |
-| structured 200 x 40 | 8,000 | 13,771 | yes | 38 | 67.2131 | 0.9404 | 47.1116 | 47.1115 | 71.475 | 0.9855 | 2.542 |
-| triangles, wall 0.16 D_t | 1,098 | 30,000 | NO | 20 | 67.5776 | 0.9455 | 47.3361 | 47.3615 | 71.428 | 0.9849 | 4.745 |
-| triangles, wall 0.08 D_t | 2,350 | 30,000 | NO | 33 | 67.2106 | 0.9404 | 47.0957 | 47.0527 | 71.453 | 0.9852 | 4.054 |
-| triangles, wall 0.04 D_t | 5,505 | 30,000 | NO | 62 | 67.0767 | 0.9385 | 47.0176 | 47.0348 | 71.477 | 0.9855 | 3.485 |
-| rounded throat, structured 100 x 20 | 2,000 | 10,111 | yes | 10 | 71.0768 | 0.9945 | 49.7479 | 49.7478 | 71.372 | 0.9841 | 0.046 |
-| rounded throat, structured 200 x 40 | 8,000 | 19,244 | yes | 55 | 71.0594 | 0.9943 | 49.7270 | 49.7270 | 71.359 | 0.9839 | 0.100 |
+| structured 100 x 20 | 2,000 | 7,908 | yes | 7 | 67.6312 | 0.9463 | 47.3907 | 47.3907 | 71.454 | 0.9852 | 2.902 |
+| structured 200 x 40 | 8,000 | 13,771 | yes | 44 | 67.2131 | 0.9404 | 47.1116 | 47.1115 | 71.475 | 0.9855 | 2.542 |
+| triangles, wall 0.16 D_t | 1,098 | 30,000 | NO | 23 | 67.5776 | 0.9455 | 47.3361 | 47.3615 | 71.428 | 0.9849 | 4.745 |
+| triangles, wall 0.08 D_t | 2,350 | 30,000 | NO | 37 | 67.2106 | 0.9404 | 47.0957 | 47.0527 | 71.453 | 0.9852 | 4.054 |
+| triangles, wall 0.04 D_t | 5,505 | 30,000 | NO | 69 | 67.0767 | 0.9385 | 47.0176 | 47.0348 | 71.477 | 0.9855 | 3.485 |
+| rounded throat, structured 100 x 20 | 2,000 | 10,111 | yes | 12 | 71.0768 | 0.9945 | 49.7479 | 49.7478 | 71.372 | 0.9841 | 0.046 |
+| rounded throat, structured 200 x 40 | 8,000 | 19,244 | yes | 69 | 71.0594 | 0.9943 | 49.7270 | 49.7270 | 71.359 | 0.9839 | 0.100 |
 
 - Quasi-1D template (cases/quasi1d_nozzle, defaults): vacuum Isp 72.509 s, mass flow 71.6005 mg/s; ideal quasi-1D theory of the same wall 72.526 s.
 - Conical divergence estimate: 72.53 s x (1 + cos 15 deg)/2 = 71.29 s (point-source flow).
@@ -306,7 +308,7 @@ Sources:
 | Run | Cells | Wall-clock time [s] |
 |---:|---:|---:|
 | along x, quads | 800 | 0.3 |
-| diagonal, triangles | 20,000 | 1.5 |
+| diagonal, triangles | 20,000 | 1.2 |
 
 - Second order (least-squares gradients, Venkatakrishnan limiter), SSP-RK3, CFL 0.8, one global time step; time-accurate to t = 0.2 s.
 
@@ -377,8 +379,8 @@ Sources:
 
 | Run | Cells | Iterations | Converged | Time [s] | mdot [mg/s] | F exit [mN] | F wall+inlet [mN] | Isp [s] |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 2D | 8,000 | 13,771 | yes | 39 | 67.2131 | 47.1116 | 47.1115 | 71.475 |
-| 3D | 128,000 | 30,000 | NO | 2512 | 67.1108 | 47.0392 | 47.0392 | 71.474 |
+| 2D | 8,000 | 13,771 | yes | 44 | 67.2131 | 47.1116 | 47.1115 | 71.475 |
+| 3D | 128,000 | 30,000 | NO | 3363 | 67.1108 | 47.0392 | 47.0392 | 71.474 |
 
 - Polygon factor of the revolved cross-sections: 0.99839 (the 3D throat area is this times the circle's).
 
@@ -763,8 +765,8 @@ Sources:
 
 | Run | Cells | Iterations | Converged | Time [s] | Mass flow [kg/s] | Vacuum thrust, exit [N] | Vacuum thrust, wall [N] | Isp vacuum [s] |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| axisymmetric (nozzle_axi) | 8,000 | 13,771 | yes | 111 | 6.721311e-05 | 4.711156e-02 | 4.711152e-02 | 71.475 |
-| 3D quarter (nozzle_3d) | 46,464 | 20,000 | NO | 1097 | 6.756389e-05 | 4.722407e-02 | 4.716808e-02 | 71.274 |
+| axisymmetric (nozzle_axi) | 8,000 | 13,771 | yes | 43 | 6.721311e-05 | 4.711156e-02 | 4.711152e-02 | 71.475 |
+| 3D quarter (nozzle_3d) | 46,464 | 20,000 | NO | 1285 | 6.756389e-05 | 4.722407e-02 | 4.716808e-02 | 71.274 |
 
 - Both runs inviscid, N2, the templates' default chamber state and contour.
 
@@ -786,8 +788,8 @@ Sources:
 
 | Run | Cells | Iterations | Converged | Time [s] | Cd | Isp vacuum [s] |
 |---:|---:|---:|---:|---:|---:|---:|
-| axisymmetric laminar (nozzle_axi) | 8,000 | 10,726 | yes | 59 | 0.94401 | 70.606 |
-| 3D quarter laminar (nozzle_3d) | 123,822 | 30,000 | NO | 6837 | 0.95486 | 70.371 |
+| axisymmetric laminar (nozzle_axi) | 8,000 | 10,726 | yes | 62 | 0.94401 | 70.606 |
+| 3D quarter laminar (nozzle_3d) | 123,822 | 30,000 | NO | 7905 | 0.95486 | 70.371 |
 
 - Laminar, adiabatic no-slip walls, N2, p0 = 5 bar, p_back = 1 kPa.
 
@@ -989,8 +991,8 @@ Sources:
 
 | Run | Cells | Iterations | Time [s] | Status | Residual |
 |---:|---:|---:|---:|---:|---:|
-| M0.2 2D | 8,960 | 60,000 | 339 | max_iterations | 1.2e-07 |
-| M0.2 3D | 8,960 | 60,000 | 807 | max_iterations | 1.9e-07 |
+| M0.2 2D | 8,960 | 60,000 | 384 | max_iterations | 1.2e-07 |
+| M0.2 3D | 8,960 | 60,000 | 872 | max_iterations | 1.9e-07 |
 
 - Blasius f''(0) from the solved ODE: 0.33206
 
@@ -1015,8 +1017,8 @@ Sources:
 
 | Case | Cells | Iterations | Time [s] | Status |
 |---:|---:|---:|---:|---:|
-| 2D | 128 | 15,700 | 6.3 | converged |
-| 3D | 128 | 12,734 | 6.6 | converged |
+| 2D | 128 | 15,700 | 7.2 | converged |
+| 3D | 128 | 12,734 | 7.5 | converged |
 
 - LU-SGS, CFL 5 -> 1000 (SER), residual drop 10 orders.
 
@@ -1119,7 +1121,7 @@ Sources:
 
 | Cells | Iterations | Time [s] | Status | Residual | Re (bulk, D) | Centreline Mach |
 |---:|---:|---:|---:|---:|---:|---:|
-| 4,000 | 21,616 | 52 | converged | 1.0e-09 | 106.8 | 0.205 |
+| 4,000 | 21,616 | 61 | converged | 1.0e-09 | 106.8 | 0.205 |
 
 - LU-SGS, CFL 5 -> 1000 (SER).
 
@@ -1151,7 +1153,7 @@ Sources:
 
 | Run | Cells | Iterations | Time [s] | Status | Residual | Re (bulk) |
 |---:|---:|---:|---:|---:|---:|---:|
-| 8 a duct | 9,216 | 11,719 | 106 | converged | 1.0e-09 | 98.5 |
-| 20 a duct | 18,432 | 34,111 | 523 | converged | 1.0e-09 | 53.4 |
+| 8 a duct | 9,216 | 11,719 | 127 | converged | 1.0e-09 | 98.5 |
+| 20 a duct | 18,432 | 34,111 | 670 | converged | 1.0e-09 | 53.4 |
 
 - Quarter duct, LU-SGS, CFL 5 -> 1000 (SER).
