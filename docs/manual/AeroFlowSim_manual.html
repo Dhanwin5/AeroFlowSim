@@ -1,0 +1,519 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>AeroFlowSim 0.4.0 - Step-by-step manual</title>
+<style>
+  @page { size: A4; margin: 16mm 14mm 18mm 14mm; }
+  body { font-family: "Segoe UI", Arial, sans-serif; font-size: 10.5pt; line-height: 1.5; color: #1f2328; max-width: 900px;
+         margin: 0 auto; padding: 0 18px; }
+  h1 { font-size: 26pt; margin: 0.2em 0 0.1em; color: #0b4f8a; }
+  h2 { font-size: 17pt; color: #0b4f8a; border-bottom: 2px solid #cfe0f0; padding-bottom: 3px; margin-top: 1.6em;
+       page-break-after: avoid; }
+  h3 { font-size: 13pt; color: #123; margin-top: 1.3em; page-break-after: avoid; }
+  .cover { text-align: center; padding: 70px 0 40px; page-break-after: always; }
+  .cover .sub { font-size: 14pt; color: #444; }
+  .cover img { max-width: 70%; border: 1px solid #ccd; margin: 30px 0; }
+  figure { margin: 12px 0 18px; page-break-inside: avoid; }
+  figure img { width: 100%; border: 1px solid #c9d1d9; border-radius: 3px; }
+  figure.small img { width: 60%; }
+  figcaption { font-size: 9pt; color: #555; margin-top: 4px; }
+  ol.steps > li { margin-bottom: 6px; }
+  .note, .tip, .warn { border-left: 4px solid; padding: 6px 12px; margin: 10px 0; border-radius: 2px;
+                       page-break-inside: avoid; }
+  .note { border-color: #3b82f6; background: #eef5ff; }
+  .tip { border-color: #16a34a; background: #eefaf1; }
+  .warn { border-color: #d97706; background: #fff7e8; }
+  table { border-collapse: collapse; width: 100%; margin: 8px 0 14px; font-size: 9.5pt; page-break-inside: avoid; }
+  th, td { border: 1px solid #d0d7de; padding: 4px 8px; text-align: left; vertical-align: top; }
+  th { background: #f0f4f8; }
+  code, kbd { font-family: Consolas, monospace; font-size: 9.5pt; background: #f2f4f6; padding: 0 3px;
+              border-radius: 3px; }
+  .toc { columns: 2; font-size: 10pt; }
+  .toc a { color: #0b4f8a; text-decoration: none; }
+  .chapter { page-break-before: always; }
+  .chip { display: inline-block; padding: 0 7px; border-radius: 9px; font-size: 9pt; color: white; }
+</style>
+</head>
+<body>
+
+<div class="cover">
+  <h1>AeroFlowSim</h1>
+  <div class="sub">Step-by-step manual for version 0.4.0</div>
+  <div class="sub" style="margin-top:6px">Free, open-source CFD for nozzle aerodynamics and propulsion</div>
+  <img src="images/07_nozzle_results.png" alt="AeroFlowSim showing the Mach number in a nozzle">
+  <p>For students, engineers and researchers who want to set up, mesh, solve and look at a flow<br>
+     without writing any code. No programming knowledge is needed.</p>
+  <p style="color:#666">Author of the software: Dhanwin Mehta &middot; Licence: GPL-3.0-or-later</p>
+</div>
+
+<h2>Contents</h2>
+<div class="toc">
+<ol>
+  <li><a href="#about">What AeroFlowSim does</a></li>
+  <li><a href="#install">Install and start</a></li>
+  <li><a href="#window">A tour of the window</a></li>
+  <li><a href="#tutorial1">Tutorial 1: your first nozzle (2D)</a></li>
+  <li><a href="#results">Looking at results</a></li>
+  <li><a href="#tutorial2">Tutorial 2: an airfoil in your own geometry (2D)</a></li>
+  <li><a href="#tutorial3">Tutorial 3: a body in 3D</a></li>
+  <li><a href="#sketch">Drawing your own 3D shape</a></li>
+  <li><a href="#blocking">Structured (hexahedral) meshes</a></li>
+  <li><a href="#imported">Using a mesh from another program</a></li>
+  <li><a href="#settings">Gases, units, preferences, AI assistants</a></li>
+  <li><a href="#checks">Validity checks: can I trust this result?</a></li>
+  <li><a href="#projects">Projects, files and sharing</a></li>
+  <li><a href="#trouble">When something goes wrong</a></li>
+  <li><a href="#limits">What this version does not do</a></li>
+  <li><a href="#glossary">Glossary</a></li>
+</ol>
+</div>
+
+<!-- ============================================================================================ -->
+<h2 id="about" class="chapter">1. What AeroFlowSim does</h2>
+<p>AeroFlowSim computes how a gas flows: through a rocket or cold-gas nozzle, around a wing, a cone, a sphere or any
+shape you draw or import. You get pictures of the flow (Mach number, pressure, temperature), forces (lift, drag,
+thrust), and numbers such as mass flow and specific impulse.</p>
+<p>Every calculation goes through the same five steps, always in this order:</p>
+<table>
+  <tr><th>Step</th><th>What you do there</th></tr>
+  <tr><td><b>1. Geometry</b></td><td>The shape: a ready-made one from the template, or your own (draw, import a CAD file).</td></tr>
+  <tr><td><b>2. Mesh</b></td><td>The flow region is divided into many small cells. More cells = more detail, but slower.</td></tr>
+  <tr><td><b>3. Setup</b></td><td>The gas, the pressures and temperatures, what happens at each boundary (inlet, outlet, wall...).</td></tr>
+  <tr><td><b>4. Run</b></td><td>The solver computes the flow. You watch it settle (converge).</td></tr>
+  <tr><td><b>5. Results</b></td><td>Pictures, plots, forces, a printable report.</td></tr>
+</table>
+<div class="note"><b>Why you can trust it.</b> AeroFlowSim checks its own results (the <i>Validity checks</i>
+panel tells you if a run has not settled, if mass is not conserved, if the gas would condense...), and the
+software is validated against 37 published test cases from textbooks and wind-tunnel experiments.</div>
+
+<!-- ============================================================================================ -->
+<h2 id="install" class="chapter">2. Install and start</h2>
+<h3>Windows</h3>
+<ol class="steps">
+  <li>Open the project's <b>Releases</b> page on GitHub (<code>github.com/Dhanwin5/AeroFlowSim/releases</code>) and
+      download <code>AeroFlowSim-0.4.0-setup.exe</code> (about 240 MB).</li>
+  <li>Double-click the file. Windows may show <i>"Windows protected your PC"</i> because the installer is not yet
+      signed: click <b>More info</b>, then <b>Run anyway</b>.</li>
+  <li>Follow the installer. It needs <b>no administrator rights</b> and installs only for you.</li>
+  <li>Start AeroFlowSim from the <b>Start menu</b>. The very first calculation takes 20-40 seconds longer once
+      (the solver prepares itself for your computer); after that it starts at once.</li>
+</ol>
+<h3>macOS and Linux</h3>
+<p>macOS: download the <code>.dmg</code> (Apple silicon or Intel), drag AeroFlowSim to Applications; the first time,
+right-click it and choose <b>Open</b>. Linux: download the <code>.AppImage</code>, make it runnable
+(<code>chmod +x</code>) and start it.</p>
+<div class="tip">You do <b>not</b> need Python, Git or any programming tool. Those are only for people who want to
+change the software itself.</div>
+<h3>Uninstall</h3>
+<p>Windows: Settings &gt; Apps &gt; AeroFlowSim &gt; Uninstall. Your projects are never deleted.</p>
+
+<!-- ============================================================================================ -->
+<h2 id="window" class="chapter">3. A tour of the window</h2>
+<p>When AeroFlowSim starts, it shows the start page.</p>
+<figure><img src="images/01_start_page.png" alt="Start page">
+<figcaption>Figure 1 - The start page: templates on the left, ready-made example projects in the middle, your recent
+projects on the right.</figcaption></figure>
+<ul>
+  <li><b>Templates</b> are the kinds of problems AeroFlowSim can solve (a nozzle, a body in a free stream, your own
+      2D geometry, a 3D body, a mesh from another program...). Double-click one to start a new project from it.</li>
+  <li><b>Example projects</b> are complete, ready-to-run cases. Double-click one to open it and look around: the
+      quickest way to learn.</li>
+  <li>The <b>tool bar</b> at the top: New project, Open project, Save, Undo, Redo, Generate mesh, Run, Stop, Fit view,
+      Dark theme.</li>
+</ul>
+<p>Once a project is open, the window has these parts (see Figure 2):</p>
+<table>
+  <tr><th>Part</th><th>Where</th><th>What it is for</th></tr>
+  <tr><td>Inputs panel</td><td>left</td><td>All the numbers and choices of the current step. Click an input and the
+      <i>Details</i> box below explains it, its unit and its allowed range.</td></tr>
+  <tr><td>Main view</td><td>centre</td><td>The geometry, the mesh, the run progress or the results.</td></tr>
+  <tr><td>Workflow strip</td><td>bottom of the centre</td><td>The five steps as buttons. Their colour tells you their
+      state (below). Click one to go to that step.</td></tr>
+  <tr><td>Properties</td><td>top right</td><td>The values of whatever you clicked (a face, a cell, a point).</td></tr>
+  <tr><td>Validity checks</td><td>right</td><td>Ticks and warnings about the mesh and the result.</td></tr>
+  <tr><td>Messages</td><td>bottom</td><td>What the program did, step by step.</td></tr>
+</table>
+<p><b>Colours of the workflow strip:</b>
+<span class="chip" style="background:#16a34a">green</span> up to date,
+<span class="chip" style="background:#d97706">amber</span> needs update (you changed something it depends on),
+<span class="chip" style="background:#9ca3af">grey</span> not done yet,
+<span class="chip" style="background:#dc2626">red</span> failed. Old results are always marked out of date, never
+shown as current.</p>
+<p>The panels can be moved, closed and re-opened from the <b>View</b> menu. <b>Edit &gt; Undo</b> (Ctrl+Z) takes
+back any change of an input or of the geometry.</p>
+
+<!-- ============================================================================================ -->
+<h2 id="tutorial1" class="chapter">4. Tutorial 1: your first nozzle (2D)</h2>
+<p>A small converging-diverging nozzle with nitrogen at 5 bar, exhausting into 1 kPa: a typical cold-gas thruster.
+It takes about one minute from start to finish.</p>
+
+<h3>Step 1 - Create the project</h3>
+<ol class="steps">
+  <li>Click <b>New project</b> (or File &gt; New project, Ctrl+N).</li>
+  <li>Choose the template <b>Axisymmetric nozzle (2D Euler)</b>, type a name, keep the folder (projects are stored
+      in <code>Documents\AeroFlowSim Projects</code>) and click <b>OK</b>.</li>
+</ol>
+<figure class="small"><img src="images/02_new_project_dialog.png" alt="New project dialog">
+<figcaption>Figure 3 - The New project dialog: a template, a name and a folder.</figcaption></figure>
+
+<h3>Step 2 - Geometry</h3>
+<p>The nozzle shape comes from a few numbers in the Inputs panel: inlet, throat and exit diameters and the angles.
+Change any of them and the drawing follows at once. The coloured lines are the named boundaries: inlet, wall,
+outlet and the axis (the flow is computed in a half plane and turned about the axis).</p>
+<figure><img src="images/03_nozzle_geometry.png" alt="Nozzle geometry">
+<figcaption>Figure 4 - Geometry step of the nozzle. The shape follows the inputs on the left.</figcaption></figure>
+
+<h3>Step 3 - Mesh</h3>
+<p>Click <b>Generate mesh</b> (or simply Run later: it makes the mesh first). Choose the fineness with the
+<i>mesh preset</i> (Coarse, Medium, Fine). The view shows the cells; <i>Colour by</i> shows their quality, and a
+click on a cell shows its values in Properties.</p>
+<figure><img src="images/04_nozzle_mesh.png" alt="Nozzle mesh">
+<figcaption>Figure 5 - Mesh step: the structured mesh of the nozzle, finer near the throat.</figcaption></figure>
+<div class="tip">Start with <b>Coarse</b> to see quickly if everything works; go finer for the final answer.</div>
+
+<h3>Step 4 - Setup</h3>
+<p>Here you choose the gas and the conditions:</p>
+<ul>
+  <li><b>Gas</b>: from the built-in library (air, nitrogen, helium, CO2, ...), or <i>Custom...</i> for your own.</li>
+  <li><b>Operating conditions</b>: chamber (total) pressure and temperature, back pressure.</li>
+  <li><b>Flow model</b>: Euler (no viscosity: fast, good for thrust), Laminar, or turbulent (Spalart-Allmaras,
+      k-omega SST) for 2D runs.</li>
+  <li><b>Boundary conditions</b>: one block per boundary (inlet, outlet, wall, axis). Each starts with a sensible
+      type; changed ones are marked, and <i>Default</i> puts one back.</li>
+  <li><b>Numerics</b> (further down): how the solver works. The defaults are good; leave them at first.</li>
+</ul>
+<figure><img src="images/05_nozzle_setup.png" alt="Setup step">
+<figcaption>Figure 6 - Setup step: gas, pressures and the boundary-condition table in the Inputs panel.</figcaption></figure>
+
+<h3>Step 5 - Run</h3>
+<p>Click <b>Run</b> (F5). The Run step shows the <b>residual</b> (how much the flow still changes; it should fall by
+several powers of ten) and <b>monitors</b> such as thrust and mass flow (they should become flat lines).</p>
+<figure><img src="images/06_nozzle_run.png" alt="Run step">
+<figcaption>Figure 7 - Run step: the residual falls and the monitors settle. "Converged" appears when both have
+settled.</figcaption></figure>
+<ul>
+  <li><b>Stop</b> (Shift+F5) stops cleanly and keeps the flow of that moment. <b>Run</b> again continues from it.</li>
+  <li>The <b>✕</b> in the Run chip of the workflow strip cancels a run at once.</li>
+  <li>If you change an input afterwards, the result is marked out of date and Run continues from the old flow.</li>
+</ul>
+
+<h3>Step 6 - Results</h3>
+<p>The Results step opens with the key numbers at the top (exit Mach number, mass flow, thrust, specific impulse,
+discharge coefficient), a picture of the flow and plots underneath. For this nozzle the wall pressure is compared
+with the classical quasi-1D nozzle theory: the two lines should lie on top of each other except near the throat.</p>
+<figure><img src="images/07_nozzle_results.png" alt="Results">
+<figcaption>Figure 8 - Results: key numbers, Mach number contours and the wall pressure against theory.</figcaption></figure>
+
+<!-- ============================================================================================ -->
+<h2 id="results" class="chapter">5. Looking at results</h2>
+<p>The Results step is a full post-processing workspace. Seven tabs on its left edge hold the tools; the views on the
+right show the flow. Hover over the flow to read the value under the mouse; click a cell for all its values;
+right-click for more (probe, start a line, seed a streamline, save the picture).</p>
+
+<h3>Display</h3>
+<p>What the view shows: the field (Mach number, pressure, temperature, density, velocity, Cp, schlieren, vorticity,
+mesh quality, your own fields...), smooth colours or bands, contour lines with labels, colour map and range, mesh
+edges, velocity vectors, streamlines, one, two or four linked views, and <b>Picture</b> to save a high-resolution
+image for your report.</p>
+<figure><img src="images/08_results_display.png" alt="Display tab">
+<figcaption>Figure 9 - The Display tab.</figcaption></figure>
+
+<h3>Surfaces</h3>
+<p>Named lines, points and rakes (for plots, integrals and streamline seeds). Type the coordinates, or make them by
+clicking in the view. They stay in the project and survive a new mesh.</p>
+<figure><img src="images/09_results_surfaces.png" alt="Surfaces tab">
+<figcaption>Figure 10 - The Surfaces tab.</figcaption></figure>
+
+<h3>Reports</h3>
+<p>Numbers on a surface or a region: area, averages, mass flow, momentum and energy fluxes, forces and moments with
+coefficients, the flux balance of all boundaries. <i>Keep as report definition</i> makes any of them a named quantity
+that is recomputed after every run, and can be watched live during the run.</p>
+<figure><img src="images/10_results_reports.png" alt="Reports tab">
+<figcaption>Figure 11 - The Reports tab.</figcaption></figure>
+
+<h3>XY plot</h3>
+<p>Any field along one or more surfaces, against x, y, distance or another field; add measured data from a CSV file
+as markers; save as PNG, SVG, PDF or CSV.</p>
+<figure><img src="images/11_results_xy_plot.png" alt="XY plot tab">
+<figcaption>Figure 12 - The XY plot tab.</figcaption></figure>
+
+<h3>Snapshots</h3>
+<p>Keep a result under a name before you change something, and compare later: four views show the current
+result, the snapshot, their difference and a table of key numbers.</p>
+<figure><img src="images/12_results_snapshots.png" alt="Snapshots tab">
+<figcaption>Figure 13 - The Snapshots tab.</figcaption></figure>
+
+<h3>Fields</h3>
+<p>Your own quantities from a formula, for example <code>p / 1e5</code> (pressure in bar) or
+<code>sqrt(u**2 + v**2)</code>. The formula is checked as you type and can only do arithmetic.</p>
+<figure><img src="images/13_results_fields.png" alt="Fields tab">
+<figcaption>Figure 14 - The Fields tab.</figcaption></figure>
+
+<h3>Animation</h3>
+<p>Play back how the flow developed during the run (shocks forming and moving into place); save it as an animated
+GIF (or MP4) for a presentation.</p>
+<figure><img src="images/14_results_animation.png" alt="Animation tab">
+<figcaption>Figure 15 - The Animation tab.</figcaption></figure>
+
+<h3>Export and the automatic report</h3>
+<ul>
+  <li><b>Export...</b> (under the views): the fields as CSV for Excel, VTU for ParaView, or Tecplot.</li>
+  <li><b>Report...</b>: one HTML file and a PDF with everything about the run: geometry, mesh, gas, boundary
+      conditions, convergence, key numbers, checks, pictures and how to reproduce the result. Ready to attach to an
+      assignment or a thesis appendix.</li>
+</ul>
+
+<!-- ============================================================================================ -->
+<h2 id="tutorial2" class="chapter">6. Tutorial 2: an airfoil in your own geometry (2D)</h2>
+<p>The template <b>Body in free stream (2D Euler)</b> puts a body (airfoil, wedge, cylinder, cone, or your own
+coordinates) in a flow. Its Geometry step is a small CAD program, the <b>geometry workspace</b>.</p>
+<figure><img src="images/20_workspace_2d.png" alt="2D geometry workspace">
+<figcaption>Figure 16 - The 2D geometry workspace: a NACA 0012 airfoil inside its far field.</figcaption></figure>
+<h3>What you can do in the workspace</h3>
+<table>
+  <tr><th>Tool</th><th>What it does</th></tr>
+  <tr><td>Import</td><td>Coordinates (CSV, .dat), nozzle wall profiles, DXF, STEP or IGES files.</td></tr>
+  <tr><td>Sketch</td><td>Draw lines, arcs, splines, rectangles and circles with the mouse. The cursor snaps to
+      corners, middles, centres and crossings; you can also type points (<code>25</code>, <code>25&lt;30</code>,
+      <code>@3,4</code>, <code>12,5</code> - in mm).</td></tr>
+  <tr><td>Constrain</td><td>Horizontal, vertical, parallel, perpendicular, tangent, equal, fixed, and
+      <b>dimensions</b>: type a length or angle and the shape follows.</td></tr>
+  <tr><td>Edit</td><td>Move, rotate (angle of attack), scale, mirror, fillet, chamfer, split, trim, extend, offset,
+      pattern, fill, merge, booleans (union, subtract, intersect).</td></tr>
+  <tr><td>Enclosure</td><td>The flow region round the body: a circle, a rectangle, a C-shape (airfoils), or a plume
+      region behind a nozzle.</td></tr>
+  <tr><td>Name</td><td>Click edges and give them a boundary name and type (wall, inlet, outlet, far field,
+      symmetry). <i>Accept suggestions</i> does it for you in most cases.</td></tr>
+  <tr><td>Refinement</td><td>Boxes, circles or wake lines where the cells must be smaller.</td></tr>
+  <tr><td>Suggest</td><td>Proposed cell sizes and far-field size, each with its reason; nothing changes until you
+      accept.</td></tr>
+</table>
+<p>Every change is one step in the <b>History</b> tab (on the right) and can be undone. Click a step to change its
+numbers later: everything after it follows.</p>
+<figure><img src="images/22_workspace_sketching.png" alt="Sketching">
+<figcaption>Figure 17 - Sketching with the mouse: the rubber band shows the next line and the snap markers.</figcaption></figure>
+<figure><img src="images/21_workspace_boundaries.png" alt="Boundaries tab">
+<figcaption>Figure 18 - The Boundaries tab: every boundary edge needs a name and a type; they become the mesh patches.</figcaption></figure>
+<p>Then mesh as before. The workspace geometry is meshed with triangles (or quadrilaterals), with thin layers along
+the walls if you switch them on.</p>
+<figure><img src="images/23_mesh_2d.png" alt="2D mesh">
+<figcaption>Figure 19 - The mesh of the airfoil case.</figcaption></figure>
+
+<!-- ============================================================================================ -->
+<h2 id="tutorial3" class="chapter">7. Tutorial 3: a body in 3D</h2>
+<p>The template <b>Body in free stream (3D Euler)</b> works the same way in 3D: a sphere, cylinder, nose cone, box,
+or your own STEP/IGES solid in a box, cylinder or sphere far field. With the symmetry options you compute only half
+or a quarter of the body (much faster; the result is mirrored for you).</p>
+<h3>Geometry (3D workspace)</h3>
+<p>Drag with the left mouse button to rotate, the middle button (or Shift + left) to pan, the wheel to zoom. Click a
+face to select it (Shift adds more). <b>Hide</b>, <b>Isolate</b> and <b>Section</b> help you reach faces inside
+others.</p>
+<figure><img src="images/30_geometry_3d.png" alt="3D geometry">
+<figcaption>Figure 20 - The 3D geometry workspace: a quarter sphere in its box far field.</figcaption></figure>
+<p>Tools: bodies (box, cylinder, sphere, cone, revolve, extrude, <b>sketch on a plane</b> - chapter 8), import STEP
+or IGES, transform, booleans, fillet and chamfer of edges, split by a plane, shell, pattern, enclosure, name boundary,
+refinement, and <b>measure</b> (select two faces or edges: their distance and angle appear in Properties).</p>
+<h3>Mesh</h3>
+<p>3D meshes are tetrahedra, with optional prism layers on the walls (for viscous flow), or structured hexahedra
+(chapter 9). <b>Cut</b> x / y / z shows the cells a plane passes through; <i>Worst cell</i> zooms to the poorest
+cell.</p>
+<figure><img src="images/31_mesh_3d.png" alt="3D mesh">
+<figcaption>Figure 21 - The 3D mesh on the surfaces.</figcaption></figure>
+<figure><img src="images/32_mesh_3d_cut.png" alt="3D mesh cut">
+<figcaption>Figure 22 - A cut through the volume cells.</figcaption></figure>
+<h3>Setup, Run and Results</h3>
+<p>Setup and Run are the same as in 2D (Mach number, pressure, temperature, angle of attack and sideslip, the
+boundary table). The checks tell you before the run how much memory it will need. 3D runs take minutes to hours,
+depending on the number of cells.</p>
+<figure><img src="images/33_setup_3d.png" alt="3D setup">
+<figcaption>Figure 23 - Setup of the 3D case.</figcaption></figure>
+<p>The Results workspace is the same as in 2D, with 3D surfaces: planes, iso-surfaces (e.g. the sonic surface
+M = 1), clips, lines and points, 3D streamlines, and the symmetry mirror.</p>
+<figure><img src="images/34_results_3d.png" alt="3D results">
+<figcaption>Figure 24 - 3D results: the symmetry plane coloured by Mach number, the sonic surface, streamlines and
+mesh edges.</figcaption></figure>
+
+<!-- ============================================================================================ -->
+<h2 id="sketch" class="chapter">8. Drawing your own 3D shape</h2>
+<p>To make a body that is not in the library (a nozzle, a fin, a fuselage), draw its outline on a plane and turn it
+(revolve) or pull it (extrude) into a solid, as in SolidWorks or Fusion 360.</p>
+<ol class="steps">
+  <li>In the 3D Geometry step, choose <b>Bodies &gt; Sketch on a plane...</b>. Pick the XY, YZ or ZX plane (and how
+      far it is moved), or first click a <b>flat face</b> of a body to draw on it.</li>
+  <li>The page turns flat: you now see the plane from the front, with the same drawing tools as in 2D (chapter 6).
+      Grey lines are the 3D model seen on the plane; you can snap to them.</li>
+  <li>Draw the closed outline (click the first point again to close it). Add dimensions with <b>Constrain &gt;
+      Dimension</b> if you need exact sizes.</li>
+  <li>Click <b>Finish and revolve...</b> (about an axis) or <b>Finish and extrude...</b> (straight out of the plane,
+      optionally both ways and with a <b>draft angle</b>). The result can be a new body, or joined to / cut from an
+      existing body.</li>
+  <li>To change the shape later: click the sketch in the <b>History</b> tab and press <b>Edit sketch</b>. The solid
+      follows, and boundary names given to its faces are kept.</li>
+</ol>
+<figure><img src="images/40_sketch_on_plane.png" alt="Sketch on a plane">
+<figcaption>Figure 25 - Sketching a nozzle profile on the XY plane. The bar at the top says where you are drawing and
+offers Finish / Finish and revolve / Finish and extrude.</figcaption></figure>
+<figure><img src="images/41_sketch_revolved.png" alt="Revolved sketch">
+<figcaption>Figure 26 - The outline revolved into a solid (red: the sketch).</figcaption></figure>
+
+<!-- ============================================================================================ -->
+<h2 id="blocking" class="chapter">9. Structured (hexahedral) meshes</h2>
+<p>For the most accurate results on simple shapes, the <b>Blocking</b> tab of the 3D Geometry step builds a structured
+mesh of hexahedra (brick cells), in the style of ICEM CFD. Templates are proposed from the geometry, with their
+reasons: an O-grid round a sphere or a cone, a "butterfly" grid inside a duct or nozzle, a C-grid round a wing. You
+can then split blocks, change the number of cells and the spacing on any edge (click it), and the quality is checked
+before meshing. Every edit can be undone.</p>
+<figure><img src="images/45_blocking_tab.png" alt="Blocking tab">
+<figcaption>Figure 27 - The Blocking tab with the O-grid template round a sphere.</figcaption></figure>
+<div class="note">You can also keep blocks only near the body and let the rest be filled with tetrahedra
+(<i>mixed mesh</i>): delete the outer blocks.</div>
+
+<!-- ============================================================================================ -->
+<h2 id="imported" class="chapter">10. Using a mesh from another program</h2>
+<p>If you already have a mesh (from Gmsh, ICEM, Pointwise, Fluent Meshing, SU2...), start a project from the template
+<b>Start from an existing mesh (2D or 3D Euler)</b>.</p>
+<ol class="steps">
+  <li><b>Mesh file &gt; Browse...</b>: a Gmsh <code>.msh</code>, SU2 <code>.su2</code>, CGNS or Fluent ASCII
+      <code>.msh</code> file (2D or 3D). The file is copied into the project.</li>
+  <li>Choose the <b>length unit</b> of the file (m, mm, inch...). The numbers under the inputs show the size of the mesh
+      so you can check.</li>
+  <li><b>Boundary types &gt; Table...</b>: one row for each boundary name in the file; choose its type (inlet, outlet,
+      wall, far field, symmetry, axis). Names that say what they are, and Fluent's own zone types, are suggested.</li>
+  <li>Continue with Mesh (the mesh is read and checked), Setup, Run and Results as usual.</li>
+</ol>
+<figure><img src="images/50_imported_mesh_inputs.png" alt="Imported mesh inputs">
+<figcaption>Figure 28 - The inputs of an imported mesh.</figcaption></figure>
+<figure class="small"><img src="images/51_boundary_type_table.png" alt="Boundary type table">
+<figcaption>Figure 29 - The boundary-type table.</figcaption></figure>
+<figure><img src="images/52_imported_mesh_view.png" alt="Imported mesh">
+<figcaption>Figure 30 - The imported mesh in the Mesh step.</figcaption></figure>
+<div class="warn">Fluent files must be saved as <b>ASCII</b> (not binary). In Fluent: type
+<code>file/binary-files? no</code> in the console, then write the mesh again.</div>
+
+<!-- ============================================================================================ -->
+<h2 id="settings" class="chapter">11. Gases, units, preferences, AI assistants</h2>
+<h3>Units (View &gt; Units)</h3>
+<p>Choose how numbers are shown: mm or m or inches, kPa or bar or psi, and so on. Only the display changes;
+everything is stored in SI units, so a project looks the same on every computer.</p>
+<figure class="small"><img src="images/16_units_dialog.png" alt="Units dialog">
+<figcaption>Figure 31 - View &gt; Units.</figcaption></figure>
+<h3>Gas library (Tools &gt; Gas library)</h3>
+<p>Every built-in gas has its properties with their sources (NIST). <i>Custom...</i> makes your own gas from a copy
+of an existing one; it is copied into the project so the project stays complete.</p>
+<figure class="small"><img src="images/60_gas_library.png" alt="Gas library">
+<figcaption>Figure 32 - The gas library.</figcaption></figure>
+<h3>Preferences (Tools &gt; Preferences)</h3>
+<p>The number of processor cores the solver uses (more = faster, same result), the theme, and other settings.</p>
+<figure class="small"><img src="images/61_preferences.png" alt="Preferences">
+<figcaption>Figure 33 - Preferences.</figcaption></figure>
+<h3>Dark theme</h3>
+<p>Ctrl+T or the <b>Dark theme</b> button. Pictures you save for reports always use a light, paper style.</p>
+<figure><img src="images/15_dark_theme.png" alt="Dark theme">
+<figcaption>Figure 34 - The dark theme.</figcaption></figure>
+<h3>Using it with an AI assistant (optional)</h3>
+<p><b>Tools &gt; Use with AI assistants</b> lets an AI app on your computer (Claude, VS Code Copilot, Cursor, ...) set
+up and run AeroFlowSim projects for you, in your own words. It is off until you switch it on, works only in a folder
+you choose, and AeroFlowSim's own checks decide whether a result is valid.</p>
+<figure class="small"><img src="images/62_ai_assistants.png" alt="AI assistants">
+<figcaption>Figure 35 - Tools &gt; Use with AI assistants.</figcaption></figure>
+
+<!-- ============================================================================================ -->
+<h2 id="checks" class="chapter">12. Validity checks: can I trust this result?</h2>
+<p>The <b>Validity checks</b> panel (right) runs automatically. A <b>green tick</b> means fine, an <b>orange
+warning</b> means look carefully, a <b>red error</b> means the result must not be used (or, for the mesh, that the
+run cannot start).</p>
+<table>
+  <tr><th>Check</th><th>What it tells you</th><th>What to do</th></tr>
+  <tr><td>Convergence</td><td>Did the residual fall enough and did the monitors settle?</td><td>Run longer (Run
+      again continues), or see chapter 14.</td></tr>
+  <tr><td>Mass balance</td><td>Does as much gas leave as enters?</td><td>Run longer; refine the mesh.</td></tr>
+  <tr><td>Mesh quality</td><td>Cells with negative volume or bad shape.</td><td>Change sizes, or the geometry.</td></tr>
+  <tr><td>Wall y+</td><td>(viscous runs) Are the wall cells thin enough?</td><td>Switch on wall layers; use the
+      suggested first-layer height.</td></tr>
+  <tr><td>Ideal gas / condensation</td><td>Is the gas still a gas, and is it far from condensing?</td><td>Lower the
+      expansion, or accept with care.</td></tr>
+  <tr><td>Run memory (3D)</td><td>Will the run fit in your computer's memory?</td><td>Coarser mesh, or a half /
+      quarter domain.</td></tr>
+  <tr><td>Setup checks</td><td>Inputs that cannot work (e.g. a flow through a symmetry plane).</td><td>Follow the
+      message.</td></tr>
+</table>
+<div class="tip">A good habit: run a <b>coarse</b> and a <b>finer</b> mesh. If the key numbers barely change, the mesh
+is fine enough.</div>
+
+<!-- ============================================================================================ -->
+<h2 id="projects" class="chapter">13. Projects, files and sharing</h2>
+<ul>
+  <li>A project is one folder, <code>&lt;name&gt;.afsproj</code>, in <code>Documents\AeroFlowSim Projects</code>. It
+      holds the inputs, the geometry files, the mesh and the exact result.</li>
+  <li><b>Save</b> with Ctrl+S. AeroFlowSim asks before closing a project with unsaved changes.</li>
+  <li>To <b>share</b> a project (with a supervisor, a classmate): zip its folder and send it. Opening it on another
+      computer reproduces the result exactly.</li>
+  <li>Open a project: File &gt; Open project, or double-click the file <code>project.afsproj</code> inside its folder.</li>
+</ul>
+<table>
+  <tr><th>Keys</th><th>Action</th></tr>
+  <tr><td>Ctrl+N / Ctrl+O / Ctrl+S</td><td>New, open, save project</td></tr>
+  <tr><td>Ctrl+Z / Ctrl+Y</td><td>Undo / redo</td></tr>
+  <tr><td>F5 / Shift+F5</td><td>Run (continue) / Stop</td></tr>
+  <tr><td>Ctrl+T</td><td>Light / dark theme</td></tr>
+  <tr><td>F</td><td>Fit the view</td></tr>
+  <tr><td>F1</td><td>The user guide</td></tr>
+</table>
+
+<!-- ============================================================================================ -->
+<h2 id="trouble" class="chapter">14. When something goes wrong</h2>
+<table>
+  <tr><th>What you see</th><th>What it means and what to do</th></tr>
+  <tr><td>The residual stops falling (a flat line).</td><td>Often the flow has settled anyway: look at the monitors
+      (thrust, drag...). If they are flat, the result is usable; the checks say so. Otherwise: <i>What to try</i> in
+      the Run step lists fixes (smaller start CFL, more first-order iterations, a finer mesh).</td></tr>
+  <tr><td>"The run diverged".</td><td>The flow became impossible (negative pressure). Start again with a smaller CFL
+      or more first-order iterations (Setup &gt; Numerics), or refine the mesh near sharp corners.</td></tr>
+  <tr><td>A step is amber ("needs update").</td><td>You changed an input it depends on. Press Run: it updates
+      everything that is needed.</td></tr>
+  <tr><td>"Windows protected your PC".</td><td>More info &gt; Run anyway (the installer is not yet signed).</td></tr>
+  <tr><td>The 3D view is empty.</td><td>Click <b>Fit view</b> (F). Check Hide / Isolate / Section.</td></tr>
+  <tr><td>You want to report a problem.</td><td>Help &gt; Copy diagnostic info, and paste it in an issue on the GitHub
+      page or an e-mail. It contains no personal data.</td></tr>
+</table>
+
+<!-- ============================================================================================ -->
+<h2 id="limits" class="chapter">15. What this version does not do</h2>
+<p>To avoid surprises, these are the known limits of version 0.4.0:</p>
+<ul>
+  <li><b>Turbulence in 3D</b> (Spalart-Allmaras, k-omega SST) is not available yet; in 2D it is available and
+      validated. 3D runs are inviscid (Euler) or laminar.</li>
+  <li><b>Very slow flows</b> (below about Mach 0.1) converge slowly; a special method for them comes later.</li>
+  <li><b>A 3D nozzle with a plume region</b> runs but does not settle completely (the edge of the jet keeps moving in an
+      inviscid calculation); read its numbers with care, as its checks say.</li>
+  <li><b>Blunt bodies at supersonic speed on plain tetrahedra</b>: use prism layers that reach past the shock, or a
+      structured mesh, for an accurate shock position.</li>
+  <li>No rotating machinery, free surfaces, combustion or structures.</li>
+</ul>
+<p>The complete, up-to-date list is in the project's <i>gap register</i> on GitHub.</p>
+
+<!-- ============================================================================================ -->
+<h2 id="glossary" class="chapter">16. Glossary</h2>
+<table>
+  <tr><th>Word</th><th>Meaning</th></tr>
+  <tr><td>Axisymmetric</td><td>A flow that is the same in every plane through an axis (a round nozzle); computed in
+      one half plane, much faster than 3D.</td></tr>
+  <tr><td>Boundary condition</td><td>What happens at an edge of the flow region: gas enters (inlet), leaves (outlet),
+      slides along a wall, etc.</td></tr>
+  <tr><td>CFL number</td><td>How big a step the solver takes each iteration. Smaller = more robust, slower.</td></tr>
+  <tr><td>Converged</td><td>The flow has stopped changing: the result is the steady answer.</td></tr>
+  <tr><td>Euler / laminar / turbulent</td><td>Flow models: without viscosity / with viscosity, smooth / with
+      turbulence.</td></tr>
+  <tr><td>Iteration</td><td>One step of the solver towards the steady answer.</td></tr>
+  <tr><td>Mesh / cell</td><td>The flow region divided into small pieces; the solver computes one value per cell.</td></tr>
+  <tr><td>Monitor</td><td>A number (thrust, drag, mass flow) watched during the run.</td></tr>
+  <tr><td>Residual</td><td>How much the flow still changes in one iteration. It should fall by 4-6 powers of ten.</td></tr>
+  <tr><td>Specific impulse (Isp)</td><td>Thrust per weight of propellant used per second, in seconds.</td></tr>
+  <tr><td>Template</td><td>A ready-made kind of problem (nozzle, body in a free stream...) that a project starts from.</td></tr>
+  <tr><td>y+</td><td>How thin the first wall cell is, in boundary-layer units (about 1 for turbulent runs).</td></tr>
+</table>
+<p style="margin-top:30px;color:#666;font-size:9pt">AeroFlowSim 0.4.0 manual. Pictures taken from the program itself.
+Full user guide, theory manual and validation report: in the program's Help menu and on the GitHub page.</p>
+</body>
+</html>
