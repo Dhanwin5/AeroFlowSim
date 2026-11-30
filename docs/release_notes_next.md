@@ -71,6 +71,10 @@ an extruded flat plate and ONERA M6 with Spalart-Allmaras pass.
   new validity check "Unsteady wake". The default is unchanged.
 
 ### Fixed
+- **Pressure outlets with back-flow** (gas drawn in, e.g. at the side of a plume region): it now enters from the
+  surroundings at the back pressure and a back-flow total temperature (new input, default 293.15 K). Before, next to a
+  near-vacuum it entered at an enormous speed and could make a 3D nozzle with a plume region diverge. Outlets without
+  back-flow give the same results as before (re-validated).
 - 3D flux balance showed z-momentum as energy; the shock indicator ignored the z velocity.
 - Stand-off measurement on coarse cells (empty bins counted as zero pressure; a ruler reading 2 % high).
 - CAD projection past the edge of a face (wall nodes up to 3.3 % inside the wall at a sharp throat).
@@ -126,8 +130,8 @@ unchanged; see CHANGELOG.md). Others moved in the 6th digit.
 - Strong shocks on plain fine **tetrahedra** can go unstable or stand about 5 % too far off a blunt body. Use prism
   layers that reach past the bow shock, or a blocked hexahedral mesh. There is no automatic suggestion for this yet.
 - Prism layers fail at sharp tips (clear message); sliver tetrahedra at a cone tip.
-- **3D nozzle with the plume region:** on the default mesh it needs a longer first-order start (Numerics > First-order
-  iterations at the start: 500); with the default 100 the run can diverge early. The shipped example is set this way.
+- **3D nozzle with the plume region:** runs, but does not converge fully (residual down about 4 orders; the jet's edge is
+  most likely unsteady in inviscid flow). The validity checks say so; read the integrated numbers with that in mind.
 - Not available: Fluent mesh export, binary Fluent and polyhedral meshes, a draft on a face of an existing body, an
   offset of a whole body.
 - Large 3D runs take hours and about 4 GB per million cells; opening a large 3D result is slow (about 3 s and 1.6 GB
