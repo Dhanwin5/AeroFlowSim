@@ -35,9 +35,9 @@ Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdi
 [Tasks]
 ; A tick box on the installer's "Additional tasks" page (ticked by default)
 Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Shortcuts:"
-; The program folder on the user's PATH, so that Claude (the AeroFlowSim plugin) and terminals can start it by its name
+; The program folder on the user's PATH, so that AI apps (the AI connector) and terminals can start it by its name
 ; "AeroFlowSim" (the folder holds only AeroFlowSim.exe and _internal\; removed again on uninstall)
-Name: "addtopath"; Description: "Let Claude and the command line start AeroFlowSim (add it to PATH)"; GroupDescription: "AI assistants:"
+Name: "addtopath"; Description: "Let AI apps and the command line start AeroFlowSim (add it to PATH)"; GroupDescription: "AI assistants:"
 
 [Icons]
 Name: "{userprograms}\AeroFlowSim"; Filename: "{app}\AeroFlowSim.exe"
