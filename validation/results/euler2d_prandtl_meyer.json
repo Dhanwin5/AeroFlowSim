@@ -2,7 +2,7 @@
  "name": "euler2d_prandtl_meyer",
  "title": "Prandtl-Meyer expansion round a 10 deg corner at Mach 2 (2D Euler, geometry_2d)",
  "case": "cases/geometry_2d",
- "date": "2026-11-19",
+ "date": "2026-11-30",
  "comparisons": [
   {
    "reference": {
@@ -48,7 +48,7 @@
     "5,267",
     "897",
     "yes",
-    "1",
+    "2",
     "2.3662",
     "0.5480"
    ]

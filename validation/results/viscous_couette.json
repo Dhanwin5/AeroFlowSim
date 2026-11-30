@@ -2,7 +2,7 @@
  "name": "viscous_couette",
  "title": "Plane Couette flow with viscous heating (laminar, 2D and 3D)",
  "case": "aeroflowsim/euler (EulerSolver, viscous=Laminar)",
- "date": "2026-11-20",
+ "date": "2026-11-30",
  "comparisons": [
   {
    "reference": {
@@ -75,14 +75,14 @@
     "2D",
     "128",
     "15,700",
-    "7.6",
+    "6.3",
     "converged"
    ],
    [
     "3D",
     "128",
     "12,734",
-    "7.8",
+    "6.6",
     "converged"
    ]
   ],

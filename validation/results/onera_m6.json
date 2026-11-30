@@ -2,7 +2,7 @@
  "name": "onera_m6",
  "title": "ONERA M6 wing, M 0.8395, 3.06 deg: Cp at six sections (3D Euler)",
  "case": "cases/external_3d",
- "date": "2026-11-20",
+ "date": "2026-11-30",
  "comparisons": [
   {
    "reference": {
@@ -52,7 +52,7 @@
    ]
   ],
   "notes": [
-   "Euler, 612,023 cells, 7,427 iterations, converged: True, 6102 s; CL (side force) 0.2883, CD 0.0163.",
+   "Euler, 612,023 cells, 7,427 iterations, converged: True, 10518 s; CL (side force) 0.2883, CD 0.0163.",
    "Spalart-Allmaras not run in this stage (time box): SHORTFALL."
   ]
  }

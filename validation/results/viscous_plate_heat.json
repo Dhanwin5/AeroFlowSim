@@ -2,7 +2,7 @@
  "name": "viscous_plate_heat",
  "title": "Laminar flat plate at Mach 2: recovery temperature and wall heat flux",
  "case": "aeroflowsim/euler (EulerSolver, viscous=Laminar)",
- "date": "2026-11-20",
+ "date": "2026-11-30",
  "comparisons": [
   {
    "reference": {
@@ -48,7 +48,7 @@
     "M2 adiabatic",
     "8,960",
     "10,829",
-    "41",
+    "60",
     "converged",
     "1.0e-08"
    ],
@@ -56,7 +56,7 @@
     "M2 isothermal",
     "8,960",
     "5,041",
-    "21",
+    "27",
     "converged",
     "1.0e-08"
    ]
