@@ -135,38 +135,12 @@ before long runs; the same rules and the template guide are sent to every AI app
    Linux: `chmod +x AeroFlowSim-*.AppImage`, then run it.
 3. Start AeroFlowSim and follow the [step-by-step manual](docs/manual/AeroFlowSim_0.4.0_manual.pdf).
 
-### From source (developers only)
-
-Only if you want to change the software itself. You need Python 3.13 and Git. In a terminal (PowerShell on
-Windows), from the project folder:
-
-```bash
-python -m venv .venv
-```
-
-Activate the virtual environment (Windows; on Linux/macOS use `source .venv/bin/activate`):
-
-```bash
-.venv\Scripts\activate
-```
-
-Install AeroFlowSim and its dependencies (`-e` = "editable": your edits take effect at once):
-
-```bash
-python -m pip install -e .
-```
-
-This also installs Gmsh (meshes and the geometry workspace's CAD kernel, OpenCASCADE) and ezdxf
-(DXF files). The old command `python -m pip install -e ".[mesh]"` still works.
-
-`requirements.txt` lists the exact versions used during development
-(`python -m pip install -r requirements.txt`).
+Want to change the code itself (Python)? See [CONTRIBUTING.md](CONTRIBUTING.md) for installing from source.
 
 ## Start the GUI
 
-```bash
-python -m aeroflowsim gui
-```
+Installed with the installer: start AeroFlowSim from the Start menu (Windows), Applications (macOS) or the AppImage
+(Linux). From source: `python -m aeroflowsim gui`.
 
 The desktop GUI opens; optionally add a project folder (`<name>.afsproj`) to open it. It makes no network
 connections. The old browser GUI (Streamlit, `python -m streamlit run app.py`) still works and listens only on your

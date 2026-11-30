@@ -5,6 +5,12 @@ comes with tests, and every physics case with a validation against theory or pub
 
 ## Set up and run everything locally
 
+You need Python 3.13 and Git. In a terminal (PowerShell on Windows), from the project folder: create a virtual
+environment, activate it (Linux/macOS: `source .venv/bin/activate`) and install AeroFlowSim with its dependencies
+(`-e` = "editable": your edits take effect at once). This also installs Gmsh (meshes and the CAD kernel,
+OpenCASCADE) and ezdxf (DXF files); `requirements.txt` lists the exact versions used during development
+(`python -m pip install -r requirements.txt`).
+
 ```bash
 python -m venv .venv
 ```
