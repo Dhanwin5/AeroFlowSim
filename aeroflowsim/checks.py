@@ -206,6 +206,14 @@ def ideal_gas_validity(case, params, mesh, result):
                            "(Custom... next to the gas, or Tools > Gas library).")
     crit = (data.T_critical, data.p_critical, data.acentric_factor)
     deviation = 100.0 * np.abs(peng_robinson_z(p, T, *crit) - 1.0)     # [%] per cell
+    outside = int(np.count_nonzero(np.isnan(deviation)))          # cells where the cubic has no gas root
+    if outside:
+        k = int(np.flatnonzero(np.isnan(deviation))[0])
+        return CheckResult("Ideal gas", "warning",
+                           f"In {outside} cell(s) the state is outside what the Peng-Robinson estimate can describe "
+                           f"(no gas root; e.g. p = {p[k]:.4g} Pa, T = {T[k]:.4g} K): the flow there is not physical "
+                           "for this gas model. Look at the temperature field; such states usually mean the run is "
+                           "not converged or has gone wrong there.", float(outside), "cells")
     i = int(np.argmax(deviation))
     flow, tank = _Numbers(), _Numbers()
     worst, where, n = deviation[i], f"in the flow ({_state(flow, p[i], T[i])})", flow

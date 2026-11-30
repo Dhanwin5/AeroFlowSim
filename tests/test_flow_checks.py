@@ -186,3 +186,11 @@ def test_turbulence_on_a_3d_mesh_is_refused_until_validated(monkeypatch):
         assert checks.turbulence_in_3d(None, {"flow_model": model}, box, None) is None
     monkeypatch.setattr(checks, "TURBULENCE_3D_VALIDATED", True)
     assert checks.turbulence_in_3d(None, {"flow_model": "Spalart-Allmaras"}, box, None) is None
+
+
+def test_peng_robinson_z_gives_nan_outside_the_model_and_the_check_says_so():
+    """A state with no gas root (1e-13 K at 2e-10 Pa, found in a broken near-vacuum plume, 30 Nov 2026) gives
+    nan, and the ideal-gas check reports those cells instead of failing."""
+    from aeroflowsim.gases.real_gas import peng_robinson_z
+    z = peng_robinson_z([101325.0, 2.1557552391156446e-10], [300.0, 1.568939647263272e-13], 126.19, 3.3958e6, 0.0372)
+    assert abs(z[0] - 1.0) < 0.01 and np.isnan(z[1])

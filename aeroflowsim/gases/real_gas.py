@@ -44,5 +44,6 @@ def peng_robinson_z(p, T, T_critical, p_critical, acentric_factor):
         roots = np.roots([1.0, -(1.0 - B[i]), A[i] - 3.0 * B[i] ** 2 - 2.0 * B[i],
                           -(A[i] * B[i] - B[i] ** 2 - B[i] ** 3)])
         real = roots.real[np.abs(roots.imag) < 1e-9 * max(1.0, np.abs(roots).max())]
-        Z[i] = real[real > B[i]].max()                             # physical roots have v > b, i.e. Z > B
-    return Z if Z.ndim else float(Z)
+        physical = real[real > B[i]]                               # physical roots have v > b, i.e. Z > B
+        Z[i] = physical.max() if physical.size else np.nan         # nan: no gas root (a state outside the model,
+    return Z if Z.ndim else float(Z)                               # e.g. a few kelvin in a near-vacuum plume)
