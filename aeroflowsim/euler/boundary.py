@@ -194,6 +194,9 @@ def mass_flow_inlet(Wi, normals, values, gas, patch):
     return Wg
 
 
+DEFAULT_BACKFLOW_T0 = 293.15     # [K] total temperature of gas flowing back in through a pressure outlet (room)
+
+
 def pressure_outlet(Wi, normals, values, gas, patch):
     """Static pressure outlet. Subsonic outflow: p = p_back imposed, rho and u corrected along the
     outgoing characteristics (Blazek 2015 eq. 8.30):  rho_b = rho_i + (p_b - p_i)/c²,
@@ -207,7 +210,20 @@ def pressure_outlet(Wi, normals, values, gas, patch):
     Wg[0] = np.maximum(Wi[0] - dp / c**2, 1e-6 * Wi[0])
     Wg[1:-1] = Wi[1:-1] + (dp / (Wi[0] * c)) * normals.T
     Wg[-1] = p_b
-    return np.where(un >= c, Wi, Wg)
+    Wg = np.where(un >= c, Wi, Wg)
+    # Back-flow (gas coming IN through the outlet, e.g. entrainment at the side of a plume region): the outlet is then
+    # an inlet from the surroundings - total pressure p_b, total temperature T0_back, direction normal into the
+    # domain, speed from inside (as Fluent's "backflow total temperature" and SU2's outlet). The outflow formula above
+    # would give u_b = u_i + n dp / (rho c), which next to a near-vacuum (tiny rho c) shoots gas in at enormous speed
+    # and heats it far above any total temperature in the flow (found 30 Nov 2026: 576 K, later 25,000 K, in a 3D
+    # nozzle plume with T0 = 293 K). Faces with outflow are unchanged, so outlets without back-flow give the same
+    # results as before, bit for bit.
+    inflow = un < 0.0
+    if np.any(inflow):
+        T0_back = float(values.get("T0_back", DEFAULT_BACKFLOW_T0))
+        back = _isentropic_inflow(np.maximum(-un, 0.0), -normals.T, p_b, T0_back, gas)
+        Wg = np.where(inflow, back, Wg)
+    return Wg
 
 
 # ---- the table of types ----------------------------------------------------------------------------
@@ -280,7 +296,10 @@ BC_TYPES = {
     "pressure_outlet": BCType(
         "Pressure outlet", pressure_outlet, "Static (back) pressure fixed where the outflow is subsonic; "
         "extrapolated automatically where it is supersonic.",
-        (_p("p", "Back pressure", "Pa", 101325.0, 1e-3, 1e9, "Static pressure outside the outlet."),),
+        (_p("p", "Back pressure", "Pa", 101325.0, 1e-3, 1e9, "Static pressure outside the outlet."),
+         _p("T0_back", "Back-flow total temperature", "K", DEFAULT_BACKFLOW_T0, 1.0, 1e5, "Where gas flows back IN "
+            "through the outlet (e.g. drawn in at the side of a plume region), it comes from the surroundings at the "
+            "back pressure and this total temperature.")),
         ("outlet",)),
 }
 

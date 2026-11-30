@@ -155,3 +155,23 @@ def test_disturbed_flow_returns_to_the_free_stream_through_a_far_field():
     out = EulerSolver(mesh, AIR, bcs, Numerics(max_iterations=3000, residual_drop=8.0)).solve(W0)
     assert out.status == "converged"
     assert np.allclose(out.W[-1], 1e5, rtol=1e-6) and np.allclose(mach_number(out.W, AIR), 0.5, rtol=1e-6)
+
+
+def test_pressure_outlet_backflow_comes_from_the_surroundings():
+    """Gas flowing IN through a pressure outlet next to a near-vacuum: the ghost state is an inflow from the
+    surroundings (total pressure = back pressure, total temperature T0_back), never the enormous inward velocity of
+    the outflow formula (found in a 3D nozzle plume, 30 Nov 2026). Outflow faces are unchanged."""
+    import numpy as np
+    from aeroflowsim.euler.boundary import pressure_outlet
+    from aeroflowsim.gases import gas_model
+    gas = gas_model("N2")
+    normals = np.array([[1.0, 0.0, 0.0], [1.0, 0.0, 0.0]])
+    rho, T = np.array([1e-6, 1e-6]), np.array([10.0, 10.0])          # near-vacuum inside, cold
+    p = rho * gas.R * T
+    Wi = np.array([rho, [-50.0, 50.0], [0.0, 0.0], [0.0, 0.0], p])     # face 0 back-flow, face 1 outflow
+    Wg = pressure_outlet(Wi, normals, {"p": 1000.0, "T0_back": 300.0}, gas, None)
+    T_back = Wg[-1, 0] / (Wg[0, 0] * gas.R)
+    assert 290.0 < T_back <= 300.0 and Wg[-1, 0] <= 1000.0           # cold inflow from 300 K, static p below p0
+    assert Wg[1, 0] == pytest.approx(-50.0) and abs(Wg[1, 0]) < 100.0  # inward, at the inside speed
+    old = pressure_outlet(Wi[:, 1:], normals[1:], {"p": 1000.0}, gas, None)
+    assert np.allclose(Wg[:, 1], old[:, 0])                            # outflow face as before
