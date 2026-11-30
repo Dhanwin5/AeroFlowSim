@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased - 3D geometry sketching and 3D mesh import (November 2026)
+## 0.4.0 - 3D Euler at the 2D standard (30 November 2026)
+
+3D inviscid flow reaches the 2D standard: 3D validation cases pass, the same Results workspace, structured blocking, 3D sketching and 3D mesh import as 2D. 3D turbulence (SA / SST) is NOT in this release: it is validated in 2D only and refused on 3D meshes until its 3D validation passes. Validation: 36 of 37 cases pass (the 2D cylinder on triangles vs Billig fails, an open reference question). Full notes: docs/release_notes_next.md.
+
+### 3D geometry sketching and 3D mesh import (November 2026)
 
 - **Sketch on a plane in 3D**: *Bodies > Sketch on a plane…* (XY / YZ / ZX moved by an offset, or a picked flat face that
   the sketch then follows) opens the 2D sketch workspace on that plane: the same tools, snapping, constraints and
@@ -19,7 +23,7 @@
 - Structured blocking: faces made by a split are checked for sagging and tied on the sphere O-grid; the cone and
   nozzle templates were measured to have no split face on a round surface.
 
-## Unreleased - Wing tip blocking (November 2026)
+### Wing tip blocking (November 2026)
 
 Nothing is released or announced. **No solver code changed; `validation/report.md` is untouched.**
 
@@ -35,7 +39,7 @@ Nothing is released or announced. **No solver code changed; `validation/report.m
   sides, the up / lo points and the wake (the template now passes its own spacing rules at every level).
 - New study tool `tools/blocked_wing_study.py` (ONERA M6 on the blocked C-grid, three levels).
 
-## Unreleased - Structured blocking, Session B: GUI, templates and export (November 2026)
+### Structured blocking, Session B: GUI, templates and export (November 2026)
 
 Nothing is released or announced. **Solver change:** the monotone limiter freeze (a frozen limiter may only fall and is never above the live one; the HLLC/HLLE weight may only rise), which removed the positivity fallbacks of the sphere wake. **Validated numbers that moved** (full run read 20 Nov 2026; 35 of 36 cases pass, the cylinder on triangles fails as before): NACA 0012 Mach 0.8 Cl 0.3352 -> 0.3436 on the fine mesh (SHORTFALL -> PASS, error 4.8 -> 2.4 %, tolerance 3 %; all three meshes now converge, the middle one had a limit cycle), Cd 0.02174 -> 0.02220; ONERA M6 mean Cp RMS 0.0996 -> 0.0945, CL 0.2875 -> 0.2883, CD 0.0158 -> 0.0163; Mach 3 cylinder on triangles converges now (5,912 iterations; was 20,000) with stand-off 0.70271 -> 0.70278 R (still FAIL); 3D quarter nozzle mass-flow ratio 1.00507 -> 1.00522, thrust 1.00222 -> 1.00239; sphere (forebody convergence, rerun) converges in 1,366 iterations (was 20,000, not converged), stand-off 0.215423 R, nose entropy 1.00584 -> 1.00587; other changes in the 6th digit.
 
@@ -48,7 +52,7 @@ Nothing is released or announced. **Solver change:** the monotone limiter freeze
 - **Fixed: CAD projection past the edge of a face** (block meshes): OpenCASCADE's closest point lies on the untrimmed surface, so wall nodes just past a sharp nozzle throat were placed up to 3.3 % inside the wall; now kept on the face. **New validation case** `blocked_nozzle`: the 3D nozzle on a blocked butterfly O-grid vs the extrapolated axisymmetric nozzle, PASS (mass flow 1.1 %, thrust 1.0 %, Isp 0.11 %; tolerances agreed with the user). 36 of 37 cases pass (the cylinder on triangles fails as before).
 - Fixed: spacing laws could give a negative cell (two-sided geometric law with end cells out of reach) or cells shrunk to zero (tanh with a large first cell); such laws are now refused in plain words. The 3D workspace drew nothing for a cone (the drawing triangulation failed at the tip).
 
-## Unreleased - Structured blocking, Session A: the mesher without a GUI (November 2026)
+### Structured blocking, Session A: the mesher without a GUI (November 2026)
 
 Nothing is released or announced. **No solver code changed; `validation/report.md` is untouched.** No template uses
 the new mesher yet; the GUI comes in Session B.
@@ -75,7 +79,7 @@ the new mesher yet; the GUI comes in Session B.
   iteration limit with positivity fallbacks behind the shoulder (theory manual 13o.7). Lesson: interior faces made by
   a split must be tied to a surface, or the shell sags and the flow is wrong.
 
-## Unreleased - 3D Results workspace (November 2026)
+### 3D Results workspace (November 2026)
 
 Nothing is released or announced. **No solver code changed; `validation/report.md` is untouched.**
 
@@ -107,7 +111,7 @@ Nothing is released or announced. **No solver code changed; `validation/report.m
 - **Planned next:** 3D geometry sketching and 3D mesh import
   (`docs/roadmap/3d_geometry_sketching_and_mesh_import.md`).
 
-## Unreleased - The Mach 3 sphere: cause found (November 2026)
+### The Mach 3 sphere: cause found (November 2026)
 
 Nothing is released or announced. **No solver code changed; every 2D number in `validation/report.md` is identical.**
 
@@ -130,7 +134,7 @@ Nothing is released or announced. **No solver code changed; every 2D number in `
 - **User guide:** blunt bodies in supersonic flow need prism layers that reach past the bow shock.
 - **Planned:** structured multi-block meshing (`docs/roadmap/structured_blocking.md`).
 
-## Unreleased - 3D accuracy on tetrahedra (November 2026)
+### 3D accuracy on tetrahedra (November 2026)
 
 Three of the four failing 3D validation cases now pass; nothing is released or announced (3D is not yet at the 2D
 standard). The full validation report: 34 of 36 cases pass (was 31 of 35). No solver code changed: every 2D number in

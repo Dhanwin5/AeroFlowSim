@@ -1,6 +1,6 @@
-# AeroFlowSim X.Y.Z - 3D Euler at the 2D standard (DRAFT, not released)
+# AeroFlowSim 0.4.0 - 3D Euler at the 2D standard (DRAFT, not released)
 
-> **Draft for the maintainer's review.** Nothing is tagged, released or published. The version number `X.Y.Z` and the
+> **Draft for the maintainer's review.** Nothing is tagged, released or published. The version number `0.4.0` and the
 > wording are the maintainer's to choose. Every number below is copied from `validation/report.md` (full set,
 > generated 29 Nov 2026 with 0.3.3 code on branch wip/wing-cgrid); re-check them against the report of the release
 > build before publishing.
