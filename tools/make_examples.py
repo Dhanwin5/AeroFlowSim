@@ -44,7 +44,9 @@ EXAMPLES = {
                                      "boundaries": {"inlet": {"type": "total_pressure_inlet", "p0": 500000.0,
                                                               "T0": 293.15},
                                                     "outlet": {"type": "pressure_outlet", "p": 1000.0}}}, True),
-    "N2 nozzle 3D with plume": ("nozzle_3d", {"plume": True, "max_iter": 20000}, True),   # full 3D release stage
+    # full 3D release stage; 0.4.0: 500 first-order iterations at the start (the default 100 diverges at iteration
+    # 2,559 on the finer default mesh of 0.4.0, 80,661 cells: controlled test 30 Nov 2026, gap register)
+    "N2 nozzle 3D with plume": ("nozzle_3d", {"plume": True, "max_iter": 20000, "first_order_iterations": 500}, True),
 }
 
 
