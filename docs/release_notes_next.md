@@ -141,7 +141,7 @@ flat plate (SA 0.64 %, SST 0.99 %, tolerance 1 %) and the laminar cases.
 ### Validated numbers that moved since 0.3.2 (code of 0.3.3 = 0.3.2 for the solver)
 The monotone limiter freeze changed: NACA 0012 Mach 0.8 Cl 0.3352 -> 0.3436 (fine mesh; SHORTFALL -> PASS),
 Cd 0.02174 -> 0.02220; ONERA M6 mean Cp RMS 0.0996 -> 0.0945; Mach 3 cylinder on triangles stand-off
-0.70271 -> 0.70278 R (still FAIL); 3D nozzle mass-flow ratio 1.00507 -> 1.00522, thrust 1.00222 -> 1.00239. The cone,
+0.70271 -> 0.70278 R (now an explained shortfall, see above); 3D nozzle mass-flow ratio 1.00507 -> 1.00522, thrust 1.00222 -> 1.00239. The cone,
 ramp and sphere rows changed from FAIL to PASS (re-registered set-ups agreed beforehand, references and tolerances
 unchanged; see CHANGELOG.md). Others moved in the 6th digit.
 
