@@ -34,6 +34,13 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install -e ".[ai]" pyinstaller
+      - name: cryptography with its own OpenSSL (macOS Intel)
+        # cryptography 47+ ships no Intel-Mac wheel: pip builds it from source against the runner's OpenSSL, and the
+        # app then fails at start (Symbol not found: _SSL_get0_group_name in the bundled libssl; v0.3.1, v0.3.2 and
+        # v0.4.0 builds). 46.0.3 ships a universal2 wheel with OpenSSL built in. Used only by the AI connector (mcp).
+        if: matrix.name == 'macOS Intel'
+        shell: bash
+        run: python -m pip install --only-binary=:all: "cryptography==46.0.3"
       - name: Inno Setup (Windows)
         if: runner.os == 'Windows'
         run: choco install innosetup --no-progress -y
