@@ -1,10 +1,10 @@
 format_version: 1
-aeroflowsim_version: 0.3.0
+aeroflowsim_version: 0.4.0
 template: external_3d
 template_title: Body in free stream (3D Euler)
-template_fingerprint: 3b1a18c5dd42aeda6df8ce60784261d5e53aa393b7f33da74a565200b610ab5d
-created: '2026-11-08T17:32:25'
-modified: '2026-11-08T17:32:25'
+template_fingerprint: 3e860e006dae8f26e28359ccee7dc3235c264ec03e013d517daa396ec1c1a915
+created: '2026-11-30T11:03:14'
+modified: '2026-11-30T11:03:14'
 inputs:
   body_shape: Sphere
   diameter: 0.1
@@ -51,6 +51,7 @@ inputs:
   tol: 1.0e-06
   monitor_tol: 0.0001
   monitor_window: 300
+  convergence: Residual and monitors
   update_limit: 0.2
   carbuncle_fix: true
 steps: {}

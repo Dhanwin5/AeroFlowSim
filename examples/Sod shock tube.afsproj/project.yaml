@@ -1,10 +1,10 @@
 format_version: 1
-aeroflowsim_version: 0.3.0
+aeroflowsim_version: 0.4.0
 template: sod_shock_tube
 template_title: Sod shock tube
 template_fingerprint: 66c6230c79bc1f1f6986c509f6a3aed6c88bcf380ecd6452783663a6c11d62b0
-created: '2026-11-08T17:32:24'
-modified: '2026-11-08T17:32:25'
+created: '2026-11-30T11:03:13'
+modified: '2026-11-30T11:03:14'
 inputs:
   rho_L: 1.0
   u_L: 0.0
@@ -20,12 +20,12 @@ inputs:
   cfl: 0.5
 steps:
   mesh:
-    fingerprint: c367997132ceb2c26d40f9023700b6a28b031691f8a25bf25ed800b3c2501e42
-    time: '2026-11-08T17:32:24'
+    fingerprint: f15f0a7ea8d4e813a4ce28b3fcb3f52ab53def96cc51c88a0ccb5acd8b58356a
+    time: '2026-11-30T11:03:13'
     cells: 400
   run:
-    fingerprint: f49beb4fb6d6be36f29aa3f63df84254af097c3a2411c40c40496257eb969bb8
-    time: '2026-11-08T17:32:25'
+    fingerprint: 5aaf59794226051fd37e8446f2329f8db9fbbad392177a58fd2e94d4a3c2d6ab
+    time: '2026-11-30T11:03:14'
     converged: true
     iterations: 349
     run_s: null

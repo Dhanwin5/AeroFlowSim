@@ -193,6 +193,10 @@ parameters:
     value: 300
     unit: '-'
     label: Monitor window
+  convergence:
+    value: Residual and monitors
+    unit: ''
+    label: Convergence judged on
   update_limit:
     value: 0.2
     unit: '-'
@@ -203,49 +207,49 @@ parameters:
     label: Carbuncle fix (HLLE near strong shocks)
 converged: false
 iterations: 20000
-final_residual: 0.00011185135064006181
+final_residual: 0.00011717968188404489
 key_numbers:
   mdot:
-    value: 6.839017188035497e-05
+    value: 6.838769152870457e-05
     unit: kg/s
   mdot_inlet:
-    value: 6.838124636061722e-05
+    value: 6.837508022459674e-05
     unit: kg/s
   mdot_exit:
-    value: 6.839017188035497e-05
+    value: 6.838769152870457e-05
     unit: kg/s
   mdot_1D:
     value: 7.146926742576222e-05
     unit: kg/s
   discharge_coefficient:
-    value: 0.9569172085245506
+    value: 0.9568825033744947
     unit: '-'
   M_exit:
-    value: 3.808855112842091
+    value: 3.80833571222733
     unit: '-'
   p_exit:
-    value: 3662.0910047637376
+    value: 3662.7926041401365
     unit: Pa
   F_vacuum:
-    value: 0.047659856199270455
+    value: 0.04765704365711995
     unit: N
   F_vacuum_wall:
-    value: 0.04766910423633841
+    value: 0.04766612956293259
     unit: N
   thrust_difference:
-    value: 0.019404248785999906
+    value: 0.0190651897713376
     unit: '%'
   F_at_p_back:
-    value: 0.04701262560144927
+    value: 0.047009813059298765
     unit: N
   Isp_vacuum:
-    value: 71.06215226306936
+    value: 71.06053588512275
     unit: s
   Isp_vacuum_wall:
-    value: 71.07594133988718
+    value: 71.07408371114177
     unit: s
   Cf_vacuum:
-    value: 1.5480207553393488
+    value: 1.5479294022810004
     unit: '-'
   Isp_quasi1D:
     value: 72.53919442258162
@@ -257,7 +261,7 @@ key_numbers:
     value: 1.0
     unit: '-'
   wall_time:
-    value: 78.64101300016046
+    value: 99.29140850016847
     unit: s
   positivity_events:
     value: 0.0
@@ -269,14 +273,14 @@ max_error_vs_reference: {}
 checks:
 - name: Convergence
   level: warning
-  message: 'The residual dropped only 4.0 orders of magnitude (at least 6 expected
+  message: 'The residual dropped only 3.9 orders of magnitude (at least 6 expected
     for a steady case): the result may not be converged.'
-  value: 3.951358767293911
+  value: 3.9311476853367924
   unit: orders
 - name: Mass balance
   level: info
-  message: Inlet and exit mass flow agree within 0.013 %.
-  value: 0.013051732375885236
+  message: Inlet and exit mass flow agree within 0.018 %.
+  value: 0.018442598005524932
   unit: '%'
 - name: Run status
   level: info
@@ -286,14 +290,14 @@ checks:
 - name: Monitors settled
   level: info
   message: 'The monitors changed less than 0.01 % over the last 300 iterations (largest:
-    Thrust (vacuum), exit plane, 0.00095 %).'
-  value: 0.0009503093543428544
+    Thrust (vacuum), exit plane, 0.0013 %).'
+  value: 0.0013384715431519361
   unit: '%'
 - name: Thrust two ways
   level: info
   message: The exit-plane and wall-pressure thrusts agree within 0.019 % (momentum
     balance).
-  value: 0.019404248785999906
+  value: 0.0190651897713376
   unit: '%'
 - name: Positivity
   level: info
@@ -308,15 +312,15 @@ checks:
 - name: Ideal gas
   level: info
   message: The ideal-gas law holds within 0.36 % (largest |Z - 1|, Peng-Robinson estimate,
-    in the flow (72.47 kPa, 167 K)).
-  value: 0.36137291740434563
+    in the flow (72.42 kPa, 167 K)).
+  value: 0.36137826865554334
   unit: '%'
   quantities:
-  - value: 72465.31401870906
+  - value: 72424.66426953198
     unit: Pa
     digits: 4
     delta: false
-  - value: 167.0386808645034
+  - value: 167.0073773356835
     unit: K
     digits: 4
     delta: false
@@ -329,30 +333,30 @@ checks:
     pressure the frost temperature is estimated by extending the vapour-pressure curve
     (Clausius-Clapeyron); the true frost point is somewhat higher (N2 at the default
     exit: about 0.6 K), so read this margin as an upper limit.'
-  value: 16.015203720622253
+  value: 16.034979573524865
   unit: K
   quantities:
   - value: 0.6
     unit: K
     digits: 2
     delta: true
-  - value: 293.1688147639876
+  - value: 293.1675794599691
     unit: K
     digits: 4
     delta: false
-  - value: 500024.11549641023
+  - value: 500017.0234590781
     unit: Pa
     digits: 4
     delta: false
-  - value: 93.99567111844013
+  - value: 93.99549014002011
     unit: K
     digits: 4
     delta: false
-  - value: 199.17314364554747
+  - value: 199.17208931994898
     unit: K
     digits: 3
     delta: true
-  - value: 16.015203720622253
+  - value: 16.034979573524865
     unit: K
     digits: 3
     delta: true
@@ -363,16 +367,16 @@ checks:
     exit: about {0}), so read this margin as an upper limit.'
 - name: Temperature range
   level: info
-  message: Temperatures 72.48 K to 293.4 K are inside the valid range of the gas data
+  message: Temperatures 72.5 K to 293.3 K are inside the valid range of the gas data
     (63.15 K to 521.2 K).
-  value: 72.48236671754064
+  value: 72.50385058981264
   unit: K
   quantities:
-  - value: 72.48236671754064
+  - value: 72.50385058981264
     unit: K
     digits: 4
     delta: false
-  - value: 293.3513999148323
+  - value: 293.3485220309665
     unit: K
     digits: 4
     delta: false
@@ -430,7 +434,7 @@ checks:
   template: The smallest cell is {0} thick.
 - name: Run memory
   level: info
-  message: The run needs about 0.04 GB of memory (14.4 GB free).
+  message: The run needs about 0.04 GB of memory (16.9 GB free).
   value: 0.041553
   unit: GB
 run:
@@ -452,7 +456,7 @@ run:
   limited_updates: 0
   cfl_reductions: 0
   cfl_final: 100.0
-  wall_time_s: 78.64101300016046
+  wall_time_s: 99.29140850016847
   limiter_frozen_at: 1669
   backend: numba
   threads: 16
@@ -476,6 +480,10 @@ run:
   converge_on:
   - thrust
   - mdot_out
+  all_monitors:
+  - thrust
+  - mdot_out
+  convergence: Residual and monitors
   monitor_rules: {}
   monitor_tol: 0.0001
   monitor_window: 300

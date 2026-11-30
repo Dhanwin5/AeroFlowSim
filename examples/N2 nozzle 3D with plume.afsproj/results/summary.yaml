@@ -55,7 +55,7 @@ parameters:
     unit: '-'
     label: Plume region radius / exit diameter
   surface_size:
-    value: 0.2
+    value: 0.1
     unit: '-'
     label: Cell size on the wall / throat diameter
   farfield_size:
@@ -170,6 +170,10 @@ parameters:
     value: 300
     unit: '-'
     label: Monitor window
+  convergence:
+    value: Residual and monitors
+    unit: ''
+    label: Convergence judged on
   update_limit:
     value: 0.2
     unit: '-'
@@ -180,49 +184,49 @@ parameters:
     label: Carbuncle fix (HLLE near strong shocks)
 converged: false
 iterations: 20000
-final_residual: 0.0005259137691410171
+final_residual: 0.00015554095080477066
 key_numbers:
   mdot:
-    value: 6.891555242827648e-05
+    value: 6.756321691377414e-05
     unit: kg/s
   mdot_inlet:
-    value: 6.92854079773215e-05
+    value: 6.750550533499112e-05
     unit: kg/s
   mdot_exit:
-    value: 6.891555242827648e-05
+    value: 6.756321691377414e-05
     unit: kg/s
   mdot_1D:
     value: 7.146926742576222e-05
     unit: kg/s
   discharge_coefficient:
-    value: 0.9642683479281724
+    value: 0.9453464313728214
     unit: '-'
   M_exit:
-    value: 9.079870281452498
+    value: 4.458565353733324
     unit: '-'
   p_exit:
-    value: 11.397014504781517
+    value: 978.377170348321
     unit: Pa
   F_vacuum:
-    value: 0.048202673583345484
+    value: 0.04722237165204432
     unit: N
   F_vacuum_wall:
-    value: 0.048233672795490845
+    value: 0.047202695309285
     unit: N
   thrust_difference:
-    value: 0.06431015095409802
+    value: 0.041667417520452645
     unit: '%'
   F_at_p_back:
-    value: 0.047552440091376984
+    value: 0.046570982025982935
     unit: N
   Isp_vacuum:
-    value: 71.32359246916882
+    value: 71.27164778183003
     unit: s
   Isp_vacuum_wall:
-    value: 71.36946077915162
+    value: 71.24195072677506
     unit: s
   Cf_vacuum:
-    value: 1.5656517900070535
+    value: 1.5338109944786633
     unit: '-'
   Isp_quasi1D:
     value: 72.52552406093923
@@ -234,10 +238,10 @@ key_numbers:
     value: 4.0
     unit: '-'
   wall_time:
-    value: 183.9477599998936
+    value: 2429.9824079999235
     unit: s
   positivity_events:
-    value: 1388.0
+    value: 0.0
     unit: '-'
   cfl_final:
     value: 100.0
@@ -246,15 +250,14 @@ max_error_vs_reference: {}
 checks:
 - name: Convergence
   level: warning
-  message: 'The residual dropped only 3.3 orders of magnitude (at least 6 expected
+  message: 'The residual dropped only 3.8 orders of magnitude (at least 6 expected
     for a steady case): the result may not be converged.'
-  value: 3.279085458614793
+  value: 3.8081552505782508
   unit: orders
 - name: Mass balance
-  level: warning
-  message: 'Inlet and exit mass flow differ by 0.535 % (more than 0.5 %): mass is
-    not conserved well, the run may not be converged.'
-  value: 0.5352430952137364
+  level: info
+  message: Inlet and exit mass flow agree within 0.085 %.
+  value: 0.08545513398242333
   unit: '%'
 - name: Run status
   level: info
@@ -263,21 +266,20 @@ checks:
   unit: ''
 - name: Monitors settled
   level: warning
-  message: 'Mass flow out still changed by 0.0187 % over the last 300 iterations (allowed
+  message: 'Mass flow out still changed by 0.0389 % over the last 300 iterations (allowed
     0.01 %): the integrated results are not settled yet.'
-  value: 0.01872206088642211
+  value: 0.038865225961554915
   unit: '%'
 - name: Thrust two ways
   level: info
-  message: The exit-plane and wall-pressure thrusts agree within 0.064 % (momentum
+  message: The exit-plane and wall-pressure thrusts agree within 0.042 % (momentum
     balance).
-  value: 0.06431015095409802
+  value: 0.041667417520452645
   unit: '%'
 - name: Positivity
   level: info
-  message: 1,388 face events fell back to first order during the run (start-up transients),
-    none at the end.
-  value: 1388.0
+  message: The reconstruction never gave a negative density or pressure.
+  value: 0.0
   unit: ''
 - name: CFL number
   level: info
@@ -286,66 +288,66 @@ checks:
   unit: ''
 - name: Ideal gas
   level: info
-  message: The ideal-gas law holds within 0.38 % (largest |Z - 1|, Peng-Robinson estimate,
-    in the flow (106.9 kPa, 185.6 K)).
-  value: 0.38176565978143007
+  message: The ideal-gas law holds within 0.45 % (largest |Z - 1|, Peng-Robinson estimate,
+    in the flow (130.4 kPa, 187.6 K)).
+  value: 0.44940916321890567
   unit: '%'
   quantities:
-  - value: 106863.21230790565
+  - value: 130382.74812921658
     unit: Pa
     digits: 4
     delta: false
-  - value: 185.56117662661893
+  - value: 187.57030029784957
     unit: K
     digits: 4
     delta: false
-  template: The ideal-gas law holds within 0.38 % (largest |Z - 1|, Peng-Robinson
+  template: The ideal-gas law holds within 0.45 % (largest |Z - 1|, Peng-Robinson
     estimate, in the flow ({0}, {1})).
 - name: Condensation
   level: warning
-  message: 'Nitrogen is colder than its saturation temperature in 4594 cell(s) (down
-    to 25.1 K below, at 4.412 Pa, 12.3 K): it may condense there, which this model
-    does not include; exit: T = 33.59 K at 2.084 Pa, saturation temperature 36.05
-    K, margin -2.46 K. Below the triple-point pressure the frost temperature is estimated
+  message: 'Nitrogen is colder than its saturation temperature in 422 cell(s) (down
+    to 26.8 K below, at 59.18 Pa, 16.36 K): it may condense there, which this model
+    does not include; exit: T = 292.6 K at 993.9 Pa, saturation temperature 51.81
+    K, margin 241 K. Below the triple-point pressure the frost temperature is estimated
     by extending the vapour-pressure curve (Clausius-Clapeyron); the true frost point
     is somewhat higher (N2 at the default exit: about 0.6 K), so read this margin
     as an upper limit.'
-  value: -25.13817011196519
+  value: -26.816809117575804
   unit: K
   quantities:
   - value: 0.6
     unit: K
     digits: 2
     delta: true
-  - value: 33.59030647680397
+  - value: 292.6402947835567
     unit: K
     digits: 4
     delta: false
-  - value: 2.084204456402173
+  - value: 993.9246641165163
     unit: Pa
     digits: 4
     delta: false
-  - value: 36.05227988211119
+  - value: 51.811504177264794
     unit: K
     digits: 4
     delta: false
-  - value: -2.4619734053072264
+  - value: 240.82879060629193
     unit: K
     digits: 3
     delta: true
-  - value: 25.13817011196519
+  - value: 26.816809117575804
     unit: K
     digits: 3
     delta: true
-  - value: 4.412160074427396
+  - value: 59.176456857264945
     unit: Pa
     digits: 4
     delta: false
-  - value: 12.298838004885166
+  - value: 16.361049406921094
     unit: K
     digits: 4
     delta: false
-  template: 'Nitrogen is colder than its saturation temperature in 4594 cell(s) (down
+  template: 'Nitrogen is colder than its saturation temperature in 422 cell(s) (down
     to {5} below, at {6}, {7}): it may condense there, which this model does not include;
     exit: T = {1} at {2}, saturation temperature {3}, margin {4}. Below the triple-point
     pressure the frost temperature is estimated by extending the vapour-pressure curve
@@ -353,17 +355,17 @@ checks:
     exit: about {0}), so read this margin as an upper limit.'
 - name: Temperature range
   level: warning
-  message: Temperatures 11.84 K to 316.1 K leave the range 63.15 K to 521.2 K of the
+  message: Temperatures 16.36 K to 395.5 K leave the range 63.15 K to 521.2 K of the
     gas data of Nitrogen (where its constant cp is within 2 % of the real cp; the
     lower end is often the triple point, below which the source has no gas data).
-  value: 11.844598534920598
+  value: 16.361049406921094
   unit: K
   quantities:
-  - value: 11.844598534920598
+  - value: 16.361049406921094
     unit: K
     digits: 4
     delta: false
-  - value: 316.06439474043384
+  - value: 395.4530194958212
     unit: K
     digits: 4
     delta: false
@@ -385,69 +387,69 @@ checks:
   unit: cells
 - name: Aspect ratio
   level: info
-  message: Largest aspect ratio 3.88.
-  value: 3.8840214850231014
+  message: Largest aspect ratio 4.22.
+  value: 4.217675943755397
   unit: '-'
 - name: Non-orthogonality
   level: info
-  message: Largest non-orthogonality 69°.
-  value: 68.95609721210613
+  message: Largest non-orthogonality 69.5°.
+  value: 69.51939134043572
   unit: deg
 - name: Cell growth
   level: info
-  message: Largest volume ratio of neighbouring cells 5.34.
-  value: 5.339245571045674
+  message: Largest volume ratio of neighbouring cells 5.82.
+  value: 5.8236229702103035
   unit: '-'
 - name: Skewness
   level: info
-  message: Largest skewness 0.918 (equivolume for tetrahedra, equiangle for the other
+  message: Largest skewness 0.911 (equivolume for tetrahedra, equiangle for the other
     cells).
-  value: 0.918000017225579
+  value: 0.9112751424261728
   unit: '-'
 - name: Dihedral angle
   level: info
-  message: The smallest dihedral angle of the tetrahedra is 11.6°.
-  value: 11.579701327050056
+  message: The smallest dihedral angle of the tetrahedra is 11.3°.
+  value: 11.27001922981847
   unit: deg
 - name: Smallest cell
   level: info
-  message: The smallest cell is 5.1 µm thick.
-  value: 5.0996462774562995e-06
+  message: The smallest cell is 2.247 µm thick.
+  value: 2.2470381549475647e-06
   unit: m
   quantities:
-  - value: 5.0996462774562995e-06
+  - value: 2.2470381549475647e-06
     unit: m
     digits: 4
     delta: false
   template: The smallest cell is {0} thick.
 - name: Run memory
   level: info
-  message: The run needs about 0.10 GB of memory (14.2 GB free).
-  value: 0.1013535
+  message: The run needs about 0.36 GB of memory (9.7 GB free).
+  value: 0.3629745
   unit: GB
 run:
   status: max_iterations
   first_iteration: 1
-  mesh_signature: 8ae2a42b651d2644
+  mesh_signature: b2ea6e9c5dc88855
   continued_from: null
   residual_norm:
-  - 1457157.6492807993
-  - 1148529202.7707794
-  - 274887566.30705184
-  - 282172559.90766084
-  - 449196305007.5296
+  - 2457214.612158824
+  - 2058859622.6559496
+  - 292621519.79996955
+  - 286398685.6991699
+  - 748510262095.0145
   message: ''
   kind: nozzle
   axisymmetric: false
-  positivity_events: 1388
+  positivity_events: 0
   positivity_last: 0
-  limited_updates: 825346
+  limited_updates: 874343
   cfl_reductions: 0
   cfl_final: 100.0
-  wall_time_s: 183.9477599998936
-  limiter_frozen_at: 5200
+  wall_time_s: 2429.9824079999235
+  limiter_frozen_at: 1531
   backend: numba
-  threads: 16
+  threads: 4
   backend_note: ''
   diverged_at: null
   L_ref: 0.0002799999999999999
@@ -468,6 +470,10 @@ run:
   converge_on:
   - thrust
   - mdot_out
+  all_monitors:
+  - thrust
+  - mdot_out
+  convergence: Residual and monitors
   monitor_rules: {}
   monitor_tol: 0.0001
   monitor_window: 300
@@ -488,5 +494,6 @@ boundary_conditions:
   plume_outlet:
     type: pressure_outlet
     p: 1000.0
+    T0_back: 293.15
   plume_base:
     type: slip_wall
