@@ -103,6 +103,10 @@ Poiseuille, Re 40 cylinder, Mach 2 heated plate, geometry and mesh cases) pass.
 
 ## Use it with an AI assistant (optional)
 
+Works with any AI app that supports MCP (Claude, VS Code / GitHub Copilot, Cursor, Windsurf and others): set-up in
+**Tools > Use with AI assistants**. The `.mcpb` files on the release page are a one-click shortcut for Claude Desktop
+only.
+
 Ask an AI assistant in plain English, for example "thrust and Isp of an N2 thruster, 5 bar, 1 mm throat, area ratio
 25": it sets up, meshes, checks, runs and reports the project through the same input checks, solver and validity
 checks as the GUI, and reports the software's own verdict. AeroFlowSim speaks **MCP** (Model Context Protocol), the

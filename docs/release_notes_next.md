@@ -25,6 +25,8 @@ message (Euler and laminar 3D runs are available).
   exact set-up text for Claude, VS Code (GitHub Copilot), Cursor, Windsurf, Claude Code and other MCP apps. The server's
   instructions (sent to every app) carry the template chooser, units, mesh advice and the honesty rules. Tested so
   far: Claude.
+- The `.mcpb` files on this page are only a one-click shortcut for **Claude Desktop** (its own extension format);
+  every other app needs no download, only the set-up text from Tools > Use with AI assistants.
 
 ### 3D Results workspace
 - A 3D result opens in the **same Results workspace as 2D**: seven tabs on the left (Display, Surfaces, Reports,
