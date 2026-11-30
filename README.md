@@ -10,7 +10,7 @@ AeroFlowSim is a free, open-source CFD software for nozzle aerodynamics and prop
 
 ## Status
 
-**Next release: version 0.4.0 (draft, not yet released).** Last published version: 0.3.3. Inputs, file formats and
+**Next release: version 0.4.0 (draft, not yet released).** Last published version: 0.3.2 (0.3.3 was never published; its changes are in 0.4.0). Inputs, file formats and
 results may still change between versions. Installers for Windows, macOS (Apple silicon and Intel) and Linux
 (AppImage): see the GitHub releases; or `pip install aeroflowsim` (Python 3.13), or install from source (below). User
 guide: [docs/user_guide.md](docs/user_guide.md). What changed: [CHANGELOG.md](CHANGELOG.md) and the release notes

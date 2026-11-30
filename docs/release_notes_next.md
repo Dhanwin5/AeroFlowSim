@@ -24,7 +24,13 @@ an extruded flat plate and ONERA M6 with Spalart-Allmaras pass.
 <!-- Maintainer: the recommendation is to hide SA / SST for 3D meshes in this build. If they stay visible, add:
 "If you select them on a 3D mesh anyway, treat the results as unvalidated." -->
 
-## New since 0.3.3
+## New since 0.3.2 (the last published version)
+
+### Any AI app, not only Claude (prepared as 0.3.3, never published)
+- AeroFlowSim works with any AI app that supports MCP servers on your computer: Tools > Use with AI assistants gives the
+  exact set-up text for Claude, VS Code (GitHub Copilot), Cursor, Windsurf, Claude Code and other MCP apps. The server's
+  instructions (sent to every app) carry the template chooser, units, mesh advice and the honesty rules. Tested so
+  far: Claude.
 
 ### 3D Results workspace
 - A 3D result opens in the **same Results workspace as 2D**: seven tabs on the left (Display, Surfaces, Reports,
@@ -117,7 +123,7 @@ All 2D cases other than the cylinder on triangles pass, including Sod, quasi-1D 
 15 deg cone, Prandtl-Meyer, Mach 6 cylinder, NACA 0012 (Vassberg & Jameson), the N2 nozzle, MMS, the TMR turbulent
 flat plate (SA 0.64 %, SST 0.99 %, tolerance 1 %) and the laminar cases.
 
-### Validated numbers that moved since 0.3.3
+### Validated numbers that moved since 0.3.2 (code of 0.3.3 = 0.3.2 for the solver)
 The monotone limiter freeze changed: NACA 0012 Mach 0.8 Cl 0.3352 -> 0.3436 (fine mesh; SHORTFALL -> PASS),
 Cd 0.02174 -> 0.02220; ONERA M6 mean Cp RMS 0.0996 -> 0.0945; Mach 3 cylinder on triangles stand-off
 0.70271 -> 0.70278 R (still FAIL); 3D nozzle mass-flow ratio 1.00507 -> 1.00522, thrust 1.00222 -> 1.00239. The cone,
