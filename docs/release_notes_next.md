@@ -109,6 +109,12 @@ shortfalls; the report counts a case with an explained shortfall as passing and 
 | 3D geometry workspace, 3D mesh study | exact volumes, areas, face ids; first layer 0.4 % | | PASS |
 | ONERA M6 with Spalart-Allmaras | **not run** | | - |
 
+### Re-validation after the pressure-outlet fix (30 Nov 2026)
+Every case that uses an outlet was run again after the back-flow fix: 14 cases, all 54 compared numbers identical to
+the validated values. The turbulent flat plate (6 h) was checked instead by counting back-flow at its outlet over a
+full coarse-grid run of each model (SA: 43.2 million face checks, SST: 28.8 million): zero back-flow, so the fix never
+acts there and its validated numbers cannot change.
+
 ### Failing and open
 - **FAIL: Cylinder, Mach 3, 2D Euler on triangles vs Billig:** stand-off 0.7028 R vs 0.6485 R (8.36 %, tolerance
   5 %). Open question: Billig is a correlation of experiments, not an inviscid answer; the measurement ruler of this
