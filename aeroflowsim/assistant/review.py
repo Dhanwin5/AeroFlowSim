@@ -10,7 +10,8 @@ A proposal becomes a row of the review table only when:
   - the unit belongs to the input's quantity and is converted to the input's unit;
   - the value is inside the input's [min, max] (parameters.clean_value, the same check as typing it);
   - the input is used with the current choices (show_if), counting the other proposals;
-  - for a language model: the number appears in the user's own text, and the field is not a gas property.
+  - for a language model: the number appears in the user's own text, and the field is not a gas property;
+  - an input without a unit never takes a number the user wrote only with a unit ("2 mm" is not a ratio).
 Everything else is REJECTED with a message; nothing is dropped silently. Nothing here changes a project.
 """
 
@@ -20,7 +21,8 @@ from dataclasses import dataclass, field
 
 from aeroflowsim.assistant.context import SchemaContext
 from aeroflowsim.assistant.proposal import Proposal
-from aeroflowsim.assistant.units_map import dimension_of, readings_of, to_schema_unit
+from aeroflowsim.assistant.units_map import (AMBIGUOUS_UNIT_WORDS, dimension_of, find_unit, readings_of,
+                                             to_schema_unit)
 from aeroflowsim.parameters import clean_value, is_shown
 
 NUMBER = re.compile(r"(?<![\w.])[-+]?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?")
@@ -105,6 +107,27 @@ def _traceable(p, value, text: str) -> bool:
     return False
 
 
+UNIT_AFTER = re.compile(r"\s*([A-Za-z°µ][A-Za-z°µ/²^0-9]*)")
+
+
+def _written_only_with_unit(value, text: str) -> str | None:
+    """The unit, if every time the user wrote this number it carried a clear physical unit ("2 mm"), else None.
+
+    Such a number is a length, pressure, ... and never the value of an input without a unit (a ratio, a Mach
+    number): "2 mm throat radius" must not become a radius RATIO of 2 (2 Dec 2026 trial)."""
+    units = []
+    for match in NUMBER.finditer(text):
+        if not math.isclose(float(match.group()), float(value), rel_tol=1e-9, abs_tol=1e-12):
+            continue
+        after = UNIT_AFTER.match(text, match.end())
+        word = after.group(1) if after else ""
+        unit = find_unit(word) or (find_unit(word.rstrip("sS")) if word else None)
+        if unit is None or word.lower() in AMBIGUOUS_UNIT_WORDS:
+            return None                              # written at least once as a plain number
+        units.append(word)
+    return units[0] if units else None
+
+
 def review_proposals(context: SchemaContext, proposals, *, from_model=False, text="") -> Review:
     """Check proposals; returns the rows to show and the rejections. `text` is the user's description."""
     review = Review()
@@ -134,6 +157,12 @@ def review_proposals(context: SchemaContext, proposals, *, from_model=False, tex
                 reject(f"'{p.label}' = {proposal.value} {proposal.unit}: that number is not in your text. "
                        "The assistant may not supply numbers from memory.")
                 continue
+            if p.is_number and dimension_of(p.unit) == "dimensionless" and text:
+                written = _written_only_with_unit(proposal.value, text)
+                if written:
+                    reject(f"'{p.label}' has no unit, but you wrote {proposal.value:g} {written}: "
+                           "a value with a unit cannot go into it.")
+                    continue
             accepted[proposal.field] = (new, proposal)
 
     merged = {**context.values, **{name: new for name, (new, _) in accepted.items()}}

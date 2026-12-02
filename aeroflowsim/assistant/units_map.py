@@ -27,6 +27,9 @@ ALIASES = {"degrees": "deg", "degree": "deg", "°": "deg", "radians": "rad", "ra
            "lbs/s": "lb/s", "m^2": "m²", "mm^2": "mm²"}
 LOWER = {name.lower(): unit for name, unit in UNITS.items()}
 LOWER.update({alias: UNITS[target] for alias, target in ALIASES.items()})
+# Unit names that are also ordinary words or letters ("Mach 2 in a duct"): after these, a number may still be
+# a plain number. After any other unit ("2 mm", "10 bar") it is never a dimensionless value.
+AMBIGUOUS_UNIT_WORDS = {"in", "c", "k", "m", "n"}
 
 
 def find_unit(text):

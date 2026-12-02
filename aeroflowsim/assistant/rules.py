@@ -21,7 +21,7 @@ import re
 from aeroflowsim.assistant.context import SchemaContext
 from aeroflowsim.assistant.provider import AssistantProvider
 from aeroflowsim.assistant.proposal import Proposal
-from aeroflowsim.assistant.units_map import LOWER, dimension_of, find_unit
+from aeroflowsim.assistant.units_map import AMBIGUOUS_UNIT_WORDS, LOWER, dimension_of, find_unit
 from aeroflowsim.parameters import is_shown
 
 NUMBER = r"[-+]?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?"
@@ -40,6 +40,10 @@ GENERIC = {"number", "pressure", "temperature", "diameter", "length", "angle", "
 THRESHOLD = 0.8                 # a number is placed on an input only with at least this much label evidence
 MAX_WORDS = 4                   # label words looked at on each side of a number
 BARE_DEFAULTS = {"pressure": ("p0", "p_inf"), "temperature": ("T0", "T_inf")}
+# Words that name a different quantity from each other: a radius is never put into a diameter input.
+EXCLUSIVE = [{"radius", "diameter"}, {"total", "static"}]
+# A number right after one of these words is a name, not a quantity ("NACA 0012" is not Mach 12).
+DESIGNATION_WORDS = {"naca"}
 
 GAS_WORDS = {"nitrogen": "N2", "oxygen": "O2", "argon": "Ar", "helium": "He", "krypton": "Kr", "xenon": "Xe",
              "hydrogen": "H2", "carbon dioxide": "CO2", "steam": "H2O", "water vapour": "H2O", "water vapor": "H2O",
@@ -56,7 +60,7 @@ def unit_of(match):
 def canonical(word: str) -> str:
     """A word in a comparable form: synonyms joined, plurals removed ('cells' -> 'cell')."""
     word = SYNONYMS.get(word, word)
-    if len(word) > 3 and word.endswith("s") and not word.endswith("ss"):
+    if len(word) > 3 and word.endswith("s") and not word.endswith(("ss", "us")):     # not "radius"
         word = word[:-1]
     return SYNONYMS.get(word, word)
 
@@ -94,8 +98,23 @@ def word_weight(token: str) -> float:
     return 0.4 if token in GENERIC else 1.0
 
 
+def is_designation(text: str, match) -> bool:
+    """True for a number that names something instead of measuring it: '0012' (a leading zero), 'NACA 2412'."""
+    number = match.group("num").lstrip("+-")
+    if len(number) > 1 and number[0] == "0" and number[1].isdigit():
+        return True
+    before = re.findall(r"[a-z0-9]+", text[:match.start()].lower())
+    return bool(before) and before[-1] in DESIGNATION_WORDS
+
+
 def score(field_tokens, words) -> tuple[float, list[str]]:
-    """Label evidence of `words` for an input: matched weight, minus a little for label words not mentioned."""
+    """Label evidence of `words` for an input: matched weight, minus a little for label words not mentioned.
+
+    No evidence at all if the words name a different quantity than the label (radius / diameter)."""
+    for group in EXCLUSIVE:
+        said, label = group & set(words), group & set(field_tokens)
+        if said and label and not said & label:
+            return 0.0, []
     matched = [t for t in field_tokens if t in words]
     missing = [t for t in field_tokens if t not in words]
     return sum(map(word_weight, matched)) - 0.05 * sum(map(word_weight, missing)), matched
@@ -160,7 +179,7 @@ class RulesProvider(AssistantProvider):
     # ---------------------------------------------------------------------------------- numbers
 
     def _numbers(self, text, context, merged):
-        matches = list(QUANTITY.finditer(text))
+        matches = [m for m in QUANTITY.finditer(text) if not is_designation(text, m)]
         fields = [p for p in context.editable() if p.is_number and is_shown(p, merged, context.parameters)]
         field_tokens = {p.name: tokens_of(p.label, p.name.replace(".", " ").replace("_", " ")) for p in fields}
         pairs = []                                          # (score, number index, input, interpretation, matched words)
@@ -168,7 +187,10 @@ class RulesProvider(AssistantProvider):
             before = text[matches[i - 1].end() if i else 0:m.start()]
             after = text[m.end():matches[i + 1].start() if i + 1 < len(matches) else len(text)]
             unit = unit_of(m)
-            for with_unit in ([True, False] if unit and unit.quantity not in BARE_DEFAULTS else [True] if unit else [False]):
+            # A unit word that is also an ordinary word ("in") may be a plain number; "2 mm" is always a length.
+            ambiguous = unit is not None and m.group("unit").lower() in AMBIGUOUS_UNIT_WORDS
+            for with_unit in ([True, False] if ambiguous and unit.quantity not in BARE_DEFAULTS
+                              else [True] if unit else [False]):
                 words_after = after if with_unit or not m.group("unit") else f"{m.group('unit')} {after}"
                 words = side_words(before, "left") + side_words(words_after, "right")
                 dimension = unit.quantity if with_unit else "dimensionless"

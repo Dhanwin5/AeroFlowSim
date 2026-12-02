@@ -120,6 +120,19 @@ def test_unchanged_values_and_duplicates_are_reported_not_applied():
     assert "proposed twice" in review.rejected[0].message
 
 
+def test_a_number_written_with_a_unit_never_goes_into_an_input_without_a_unit():
+    ctx = context("nozzle_axi")
+    unitless = next(p.name for p in ctx.editable() if p.is_number and p.unit in ("", "-") and p.max is not None
+                    and p.max >= 2 and (p.min is None or p.min <= 2))
+    for model in (False, True):
+        bad = review_proposals(ctx, [Proposal(unitless, 2, "")], from_model=model, text="2 mm throat radius")
+        assert not bad.rows and "has no unit, but you wrote 2 mm" in bad.rejected[0].message
+    plain = review_proposals(ctx, [Proposal(unitless, 2, "")], text=f"{unitless} 2, throat 2 mm")
+    assert [r.name for r in plain.rows] == [unitless]                   # also written as a plain number: allowed
+    inch = review_proposals(ctx, [Proposal(unitless, 2, "")], text="value 2 in the nozzle")
+    assert [r.name for r in inch.rows] == [unitless]                    # "in" is also an ordinary word
+
+
 def test_a_models_numbers_must_come_from_the_text_and_it_may_not_type_gas_properties():
     ctx = context()
     text = "nitrogen at 300 bar chamber pressure and 400 K"
@@ -162,6 +175,11 @@ PHRASES = [      # (case, text, expected {input: value}); every value in the inp
     ("external_2d", "M = 3", {"mach": 3}),
     ("external_2d", "Mach 2.4 flow of nitrogen over a 10 degree wedge", {"mach": 2.4, "gas": "N2", "shape": "Wedge"}),
     ("external_2d", "12 degree wedge", {"shape": "Wedge", "wedge.half_angle": 12}),
+    # 2 Dec 2026 trial: "0012" gave Mach 12, "2 mm throat radius" gave a radius RATIO of 2
+    ("external_2d", "NACA 0012 airfoil at Mach 0.8 and 1.25 degrees angle of attack", {"mach": 0.8, "alpha": 1.25}),
+    ("external_2d", "NACA 2412 at Mach 0.7", {"mach": 0.7}),
+    ("nozzle_axi", "Axisymmetric nozzle with 20 bar total pressure and 2 mm throat radius", {"p0": 2e6}),
+    ("quasi1d_nozzle", "throat radius 2 mm", {}),                         # never a diameter of 2 mm
     ("external_2d", "angle of attack 4 degrees", {"alpha": 4}),
     ("external_2d", "alpha = 2 deg, Mach 0.8", {"alpha": 2, "mach": 0.8}),
     ("external_2d", "free stream 50 kPa and 250 K", {"p_inf": 5e4, "T_inf": 250}),
@@ -269,6 +287,46 @@ def test_the_local_provider_reads_a_servers_answer_strictly(monkeypatch):
     monkeypatch.setattr(net, "post_json", lambda *a, **k: {"message": {"content": "Sure, here you go: p0 = 300 bar"}})
     with pytest.raises(AssistantError):
         LocalModelProvider("llama").propose("300 bar", ctx)
+
+
+def test_the_local_provider_sends_a_short_field_list_and_a_reading_window_that_fits_it(monkeypatch):
+    """2 Dec 2026 trial (Ollama + qwen3:8b): Ollama's default window (a few thousand tokens) cut the 41 000-character
+    field list of external_2d, the model never saw the answer format and every answer was discarded."""
+    from aeroflowsim.assistant import net
+    from aeroflowsim.assistant.context import build_messages
+    from aeroflowsim.assistant.local import MAX_WINDOW, MIN_WINDOW, LocalModelProvider, reading_window
+    seen = {}
+    monkeypatch.setattr(net, "post_json", lambda url, payload, headers=None, *, use_proxy=True:
+                        seen.update(payload=payload) or {"message": {"content": '{"proposals": []}'}})
+    ctx = context("external_2d")
+    text = "NACA 0012 airfoil at Mach 0.8 and 1.25 degrees angle of attack"
+    LocalModelProvider("m").propose(text, ctx)
+    messages = seen["payload"]["messages"]
+    window = seen["payload"]["options"]["num_ctx"]
+    sent_chars = sum(len(m["content"]) for m in messages)
+    assert sent_chars < len(json.dumps(build_messages(text, ctx))) / 2              # much shorter than the full list
+    assert MIN_WINDOW <= window <= MAX_WINDOW and window * 3.0 >= sent_chars          # the whole prompt fits
+    assert reading_window([{"content": "x"}]) == MIN_WINDOW
+    assert reading_window([{"content": "x" * 10_000_000}]) == MAX_WINDOW
+    sent = {d["field"] for d in json.loads(messages[0]["content"].split("Fields:\n", 1)[1])}
+    assert {"shape", "mach", "alpha", "naca4.digits"} <= sent                      # the named shape's inputs come along
+    assert not any(name.startswith("wedge.") for name in sent)                      # other shapes' inputs do not
+    wedge = {d["field"] for d in ctx.definitions(compact_for="supersonic wedge at Mach 3")}
+    assert "wedge.half_angle" in wedge
+
+
+def test_the_short_field_list_keeps_shown_inputs_and_cuts_help_to_one_sentence():
+    from aeroflowsim.assistant.context import first_sentence, option_named
+    ctx = context("nozzle_axi")
+    full = {d["field"]: d for d in ctx.definitions()}
+    short = {d["field"]: d for d in ctx.definitions(compact_for="20 bar")}
+    from aeroflowsim.parameters import is_shown
+    shown = {p.name for p in ctx.editable() if is_shown(p, ctx.values, ctx.parameters)}
+    assert shown == set(short) and set(short) <= set(full)
+    assert all(len(d.get("description", "")) <= 160 for d in short.values())
+    assert first_sentence("Total pressure. Measured in the chamber.") == "Total pressure."
+    assert option_named("NACA 4-digit airfoil", "naca 0012 at mach 0.8")
+    assert not option_named("NACA 4-digit airfoil", "a 4-digit airfoil")              # only distinctive words count
 
 
 def test_only_the_users_text_and_field_definitions_are_sent():

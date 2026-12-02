@@ -18,6 +18,21 @@ from aeroflowsim.assistant.provider import AssistantProvider
 DEFAULT_HOST = "localhost"
 DEFAULT_PORT = 11434
 
+# Ollama reads only a few thousand tokens unless told more ("num_ctx") and silently drops the start of a
+# longer prompt - with it the answer format, so every answer was discarded (2 Dec 2026 trial). The window
+# is sized to the prompt: big enough to read all of it and write the answer, no bigger (a bigger window
+# needs more graphics memory and spills onto the processor, about ten times slower).
+CHARS_PER_TOKEN = 3.0           # JSON field lists: about 3 characters per token (measured: 41 645 -> 12 979)
+ANSWER_TOKENS = 1024            # room for the answer (60 proposals at most)
+MIN_WINDOW, MAX_WINDOW, WINDOW_STEP = 4096, 32768, 1024
+
+
+def reading_window(messages) -> int:
+    """num_ctx for Ollama: the prompt's estimated tokens + room for the answer, rounded up."""
+    tokens = sum(len(m["content"]) for m in messages) / CHARS_PER_TOKEN + ANSWER_TOKENS
+    window = -(-int(tokens) // WINDOW_STEP) * WINDOW_STEP
+    return max(MIN_WINDOW, min(MAX_WINDOW, window))
+
 
 def local_url(host: str, port: int, path: str = "/api/chat") -> str:
     if not is_local_host(host):
@@ -42,8 +57,9 @@ class LocalModelProvider(AssistantProvider):
 
     def propose(self, description: str, context: SchemaContext) -> list[Proposal]:
         self.notes = []
-        answer = net.post_json(self.url, {"model": self.model, "messages": build_messages(description, context),
-                                          "stream": False, "format": "json", "options": {"temperature": 0}},
+        messages = build_messages(description, context, compact=True)
+        answer = net.post_json(self.url, {"model": self.model, "messages": messages, "stream": False, "format": "json",
+                                          "options": {"temperature": 0, "num_ctx": reading_window(messages)}},
                                use_proxy=False)
         try:
             content = answer["message"]["content"]

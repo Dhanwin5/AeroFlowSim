@@ -2424,6 +2424,9 @@ things that judge a typed value: the range and unit in `schema.toml`, and after 
 3. *Traceability*, for a language model only: the number must be one the user wrote, read in some unit of the input's
    quantity ($|x - u(n)| \le 10^{-6}|x|$ for a number $n$ in the text). A model may therefore not supply a number "from
    memory". Fields that are gas properties ($\gamma$, viscosity, $c_p$, ...) are refused for a model.
+   For every provider: an input *without* a unit (a ratio, a Mach number) never takes a number the user wrote only with a
+   physical unit ("2 mm throat radius" is a length, not a radius ratio of 2). Unit words that are also ordinary words
+   ("in", "m") do not count, so "Mach 2 in a duct" still works.
 4. *Review table*: field, current value, proposed value, unit, reason; one tick box per row.
 5. *Apply*: the ticked rows are checked once more against the current values and applied as **one** undo step.
 
@@ -2436,7 +2439,11 @@ s(i,f) = \sum_{t \in T_f \cap W_i} w_t \;-\; 0.05 \sum_{t \in T_f \setminus W_i}
 w_t = \begin{cases} 0.4 & t \in \{\text{pressure, temperature, diameter, angle, number, ...}\}\\ 1 & \text{otherwise.}\end{cases}
 $$
 
-A pair needs $s \ge 0.8$ and a unit of the input's quantity (a pressure never goes into a temperature). Pairs are taken
+A pair needs $s \ge 0.8$ and a unit of the input's quantity (a pressure never goes into a temperature, and a number with a
+clear unit never goes into an input without one). Words that name different quantities exclude each other: if the text
+says "radius" and the label says "diameter" (or "static" against "total"), $s = 0$. A number that *names* something is
+not a quantity: one written with a leading zero ("0012") or right after "NACA" is skipped, so "NACA 0012 at Mach 0.8"
+gives Mach 0.8, not Mach 12 (both bugs found in the 2 Dec 2026 trial with a real model). Pairs are taken
 greedily from the highest score, each number and each input once. A pressure or a temperature with *no* label words is
 placed on the total pressure / temperature (or the static one when the template has no total), and the reason says it
 was assumed. A gas name or formula selects the library gas (never typed properties); a choice option named in full
@@ -2446,6 +2453,26 @@ was assumed. A gas name or formula selects the library gas (never typed properti
 **What it cannot do (on purpose).** It does not choose numerics, meshes or boundary conditions for you, does not
 convert a radius to a diameter, does not read "two" as 2, and does not understand a shape named only by a part of
 its name. These limits are the price of a rule you can read in one sitting.
+
+**Small local models: the short field list and the reading window.** A language model reads at most a fixed number of
+*tokens* (pieces of words, here about 3 characters each) - its context window. Ollama uses only a few thousand unless the
+request sets `num_ctx`, and it silently drops the *start* of a longer prompt, which holds the answer rules. The full field
+list of `external_2d` is 41 600 characters $\approx$ 13 000 tokens (132 inputs, 105 of them belonging to shapes not
+chosen), so in the first real trial every answer for it was discarded. The local provider therefore (`local.py`,
+`context.py`):
+
+1. sends the *short* list: the inputs shown with the current choices, plus those of an option the text names by a
+   distinctive word ("NACA 0012" names "NACA 4-digit airfoil", so its inputs come along; "wedge" brings the wedge's),
+   each help text cut to its first sentence (at most 160 characters) - about a third of the full list;
+2. sets the window to fit: $n_\text{ctx} = \lceil (N_\text{chars}/3 + 1024) / 1024 \rceil \cdot 1024$, between 4 096 and
+   32 768 tokens (1 024 tokens of room for the answer). A bigger window than needed costs graphics memory: on an 8 GB
+   card a 16 384-token window of an 8-billion-parameter model spilled 22 % onto the processor and took about 70 s per
+   answer instead of 12-39 s.
+
+The online provider keeps the full list (online models have large windows). Measured on 2 Dec 2026 (Ollama 0.40.19,
+qwen3:8b, RTX 5070 Laptop 8 GB), five typical requests: before, 2 of 5 answered (3 discarded); after, 5 of 5, every
+number right, 12-39 s each. One open point: the model may still propose a *choice* the text does not name (it set the gas
+to "air" for a request that named no gas); the review table shows it with the model's reason, and the user unticks it.
 
 **Privacy.** See the table in the user guide: the rules provider never leaves the program, the local provider only talks
 to this computer, the online provider sends the description (and the field definitions, never the current values, project

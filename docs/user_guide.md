@@ -641,7 +641,14 @@ solver; type gas properties (the gas comes from the library); put a pressure int
 The first provider, **Rules (no AI)**, reads phrases such as `Mach 2.4`, `300 bar chamber pressure`, `5 bar back pressure`,
 `10 degree wedge`, `angle of attack 4 degrees`, `throat diameter 2 mm`, `500 cells`, `nitrogen`. A pressure or temperature
 with no label ("300 bar", "300 K") goes to the total (chamber) value, and the reason says so. Name a shape in full
-(for example `wedge`). What it cannot place is listed under the table.
+(for example `wedge`). A radius is never put into a diameter box (type the diameter), and "NACA 0012" is read as a name,
+not as a number. What it cannot place is listed under the table.
+
+**A local model (free, private):** install Ollama (ollama.com), then download a model, for example `ollama pull qwen3:8b`
+(about 5 GB; runs well on a graphics card with 8 GB). Choose **Local model** in Tools > Assistant settings and type the
+model name. The first answer after starting the computer takes a minute or two (the model is loaded); after that,
+10-40 seconds. AeroFlowSim sends a small model only the inputs that matter for your text, so it fits in its memory.
+Always read the table before applying: a model may suggest a choice you did not ask for (for example a gas).
 
 | Provider | Where your text goes | Needs |
 |---|---|---|
