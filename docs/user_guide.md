@@ -17,7 +17,7 @@ double-clicking the file `project.afsproj` inside its folder. Uninstall from Win
 "Uninstall AeroFlowSim" Start-menu entry; your projects are never deleted.
 
 The installer is **not code-signed** yet. Windows SmartScreen may say "Windows protected your PC": click
-*More info*, then *Run anyway*. The download size is about 240 MB (Qt, VTK, Gmsh, NumPy/SciPy are included).
+*More info*, then *Run anyway*. The download size is about 250 MB (Qt, VTK, Gmsh, NumPy/SciPy are included).
 
 **macOS installer** (Apple silicon: `AeroFlowSim-<version>-macOS-arm64.dmg`; Intel Macs: `...-macOS-x86_64.dmg`).
 Open the .dmg and drag AeroFlowSim onto Applications. The app is **not signed by Apple** yet, so the first time
@@ -205,8 +205,8 @@ Export writes Gmsh (2.2 or 4.1), SU2 and CGNS, with the patch names as the bound
 ## 3D geometry and meshing
 
 The template **Body in free stream (3D Euler)** makes 3D meshes: tetrahedra in the volume and, if you want them,
-prism layers on the walls. Its Geometry step is the **3D workspace**. The 3D flow solver comes in the next development
-stage; until then you can check the mesh here and export it for another solver.
+prism layers on the walls, or structured hexahedral blocks (see *Structured blocks* below). Its Geometry step is the
+**3D workspace**. The mesh is solved in 3D (see *3D runs and 3D results*) or exported for another solver.
 
 **Geometry step (3D workspace).** The geometry is a list of steps (History tab), replayed from the top. The
 template's own body and far field are the first two steps; they follow the geometry inputs (body, diameter,
@@ -666,7 +666,7 @@ An AI assistant can drive AeroFlowSim for you: you say in plain English what you
 thruster, 5 bar, 1 mm throat, area ratio 25"), and the assistant chooses the template, fills the inputs, meshes,
 checks, runs, reads the results and writes the report. It works with **any AI app that supports MCP servers on
 your computer** (MCP, Model Context Protocol, is the open standard for connecting AI apps to local tools): for example
-Claude (desktop app and Claude Code), VS Code with GitHub Copilot, Cursor and Windsurf. Tested so far: Claude. AI
+Claude (desktop app and Claude Code), Cursor, VS Code with GitHub Copilot and Windsurf. Tested so far: Claude. AI
 chats in a web browser cannot start a program on your computer. The workflow, the template guide and the honesty
 rules are sent by AeroFlowSim's server to every app, so every assistant follows the same rules.
 AeroFlowSim itself works fully without it; nothing of it is loaded until you use it.
@@ -778,8 +778,9 @@ report; the validation report; search this guide, the theory manual and the gap 
 ## Troubleshooting
 
 - **The run does not converge / the residual stalls.** Look at the *Residual of the last iteration* field in the
-  Results view: it shows where. On triangle meshes and at attached shocks the explicit solver can stall near
-  1e-3-1e-4 while forces have settled (see the gap register; implicit time stepping comes in the speed stage). The
+  Results view: it shows where. On triangle meshes, at attached shocks and behind blunt bodies the residual can stall
+  near 1e-3-1e-4 while the forces have settled: watch the force monitors; when they are flat the result is usable.
+  Try Green-Gauss gradients and the implicit update limit (section *Triangle and tetrahedron meshes*). The
   "What to try" button lists fixes.
 - **"Results of an older mesh"** - the mesh changed after the run: press Run (it starts from the interpolated old
   solution).
