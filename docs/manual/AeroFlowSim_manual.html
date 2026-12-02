@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>AeroFlowSim 0.4.0 - Step-by-step manual</title>
+<title>AeroFlowSim 0.4.1 - Step-by-step manual</title>
 <style>
   @page { size: A4; margin: 16mm 14mm 18mm 14mm; }
   body { font-family: "Segoe UI", Arial, sans-serif; font-size: 10.5pt; line-height: 1.5; color: #1f2328; max-width: 900px;
@@ -39,7 +39,7 @@
 
 <div class="cover">
   <h1>AeroFlowSim</h1>
-  <div class="sub">Step-by-step manual for version 0.4.0</div>
+  <div class="sub">Step-by-step manual for version 0.4.1</div>
   <div class="sub" style="margin-top:6px">Free, open-source CFD for nozzle aerodynamics and propulsion</div>
   <img src="images/07_nozzle_results.png" alt="AeroFlowSim showing the Mach number in a nozzle">
   <p>For students, engineers and researchers who want to set up, mesh, solve and look at a flow<br>
@@ -92,10 +92,12 @@ software is validated against 37 published test cases from textbooks and wind-tu
 <h3>Windows</h3>
 <ol class="steps">
   <li>Open the project's <b>Releases</b> page on GitHub (<code>github.com/Dhanwin5/AeroFlowSim/releases</code>) and
-      download <code>AeroFlowSim-0.4.0-setup.exe</code> (about 240 MB).</li>
+      download <code>AeroFlowSim-0.4.1-setup.exe</code> (about 250 MB).</li>
   <li>Double-click the file. Windows may show <i>"Windows protected your PC"</i> because the installer is not yet
       signed: click <b>More info</b>, then <b>Run anyway</b>.</li>
-  <li>Follow the installer. It needs <b>no administrator rights</b> and installs only for you.</li>
+  <li>Follow the installer. It needs <b>no administrator rights</b> and installs only for you. On the page
+      <i>Select Additional Tasks</i> you can leave both boxes ticked (desktop shortcut; let AI apps and the command
+      line start AeroFlowSim). A newer version installs over an older one; your projects are kept.</li>
   <li>Start AeroFlowSim from the <b>Start menu</b>. The very first calculation takes 20-40 seconds longer once
       (the solver prepares itself for your computer); after that it starts at once.</li>
 </ol>
@@ -412,11 +414,12 @@ of an existing one; it is copied into the project so the project stays complete.
 <figure><img src="images/15_dark_theme.png" alt="Dark theme">
 <figcaption>Figure 34 - The dark theme.</figcaption></figure>
 <h3>Using it with an AI assistant (optional)</h3>
-<p><b>Tools &gt; Use with AI assistants</b> lets an AI app on your computer (Claude, VS Code Copilot, Cursor, ...) set
+<p><b>Tools &gt; Use with AI assistants</b> lets an AI app on your computer (any app that supports MCP, for example Claude, Cursor, VS Code with GitHub Copilot or
+Windsurf) set
 up and run AeroFlowSim projects for you, in your own words. It is off until you switch it on, works only in a folder
 you choose, and AeroFlowSim's own checks decide whether a result is valid.</p>
 <figure class="small"><img src="images/62_ai_assistants.png" alt="AI assistants">
-<figcaption>Figure 35 - Tools &gt; Use with AI assistants.</figcaption></figure>
+<figcaption>Figure 35 - Tools &gt; Use with AI assistants: allow the connector, choose the folder, copy your app's text.</figcaption></figure>
 
 <!-- ============================================================================================ -->
 <h2 id="checks" class="chapter">12. Validity checks: can I trust this result?</h2>
@@ -480,7 +483,7 @@ is fine enough.</div>
 
 <!-- ============================================================================================ -->
 <h2 id="limits" class="chapter">15. What this version does not do</h2>
-<p>To avoid surprises, these are the known limits of version 0.4.0:</p>
+<p>To avoid surprises, these are the known limits of version 0.4.1:</p>
 <ul>
   <li><b>Turbulence in 3D</b> (Spalart-Allmaras, k-omega SST) is not available yet; in 2D it is available and
       validated. 3D runs are inviscid (Euler) or laminar.</li>
@@ -513,7 +516,7 @@ is fine enough.</div>
   <tr><td>Template</td><td>A ready-made kind of problem (nozzle, body in a free stream...) that a project starts from.</td></tr>
   <tr><td>y+</td><td>How thin the first wall cell is, in boundary-layer units (about 1 for turbulent runs).</td></tr>
 </table>
-<p style="margin-top:30px;color:#666;font-size:9pt">AeroFlowSim 0.4.0 manual. Pictures taken from the program itself.
+<p style="margin-top:30px;color:#666;font-size:9pt">AeroFlowSim 0.4.1 manual. Pictures taken from the program itself.
 Full user guide, theory manual and validation report: in the program's Help menu and on the GitHub page.</p>
 </body>
 </html>

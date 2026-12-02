@@ -12,7 +12,7 @@ AeroFlowSim is a free, open-source CFD software for nozzle aerodynamics and prop
 
 **Version 0.4.1** (1 December 2026). Inputs, file formats and results may still change between versions.
 Installers for Windows, macOS (Apple silicon and Intel) and Linux: [GitHub releases](https://github.com/Dhanwin5/AeroFlowSim/releases/latest)
-(see [Install](#install)). Step-by-step manual with pictures: [docs/manual/AeroFlowSim_0.4.0_manual.pdf](docs/manual/AeroFlowSim_0.4.0_manual.pdf).
+(see [Install](#install)). Step-by-step manual with pictures: [docs/manual/AeroFlowSim_0.4.1_manual.pdf](docs/manual/AeroFlowSim_0.4.1_manual.pdf); the full user guide with pictures: [docs/manual/AeroFlowSim_0.4.1_user_guide.pdf](docs/manual/AeroFlowSim_0.4.1_user_guide.pdf).
 User guide: [docs/user_guide.md](docs/user_guide.md). What changed: [CHANGELOG.md](CHANGELOG.md) and the release
 notes [docs/release_notes_next.md](docs/release_notes_next.md).
 
@@ -137,7 +137,7 @@ before long runs; the same rules and the template guide are sent to every AI app
    AeroFlowSim to the Start menu.
    macOS: open the `.dmg`, drag AeroFlowSim to Applications, and the first time right-click it and choose **Open**.
    Linux: `chmod +x AeroFlowSim-*.AppImage`, then run it.
-3. Start AeroFlowSim and follow the [step-by-step manual](docs/manual/AeroFlowSim_0.4.0_manual.pdf).
+3. Start AeroFlowSim and follow the [step-by-step manual](docs/manual/AeroFlowSim_0.4.1_manual.pdf).
 
 Want to change the code itself (Python)? See [CONTRIBUTING.md](CONTRIBUTING.md) for installing from source.
 
