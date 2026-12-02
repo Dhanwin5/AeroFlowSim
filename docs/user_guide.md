@@ -648,7 +648,8 @@ not as a number. What it cannot place is listed under the table.
 (about 5 GB; runs well on a graphics card with 8 GB). Choose **Local model** in Tools > Assistant settings and type the
 model name. The first answer after starting the computer takes a minute or two (the model is loaded); after that,
 10-40 seconds. AeroFlowSim sends a small model only the inputs that matter for your text, so it fits in its memory.
-Always read the table before applying: a model may suggest a choice you did not ask for (for example a gas).
+Always read the table before applying. A model may only use numbers, gases and options your text names; anything else it
+suggests is listed as REJECTED under the table, with the reason.
 
 | Provider | Where your text goes | Needs |
 |---|---|---|

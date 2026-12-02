@@ -11,6 +11,7 @@ A proposal becomes a row of the review table only when:
   - the value is inside the input's [min, max] (parameters.clean_value, the same check as typing it);
   - the input is used with the current choices (show_if), counting the other proposals;
   - for a language model: the number appears in the user's own text, and the field is not a gas property;
+    a gas or drop-down option it picks is named in the text;
   - an input without a unit never takes a number the user wrote only with a unit ("2 mm" is not a ratio).
 Everything else is REJECTED with a message; nothing is dropped silently. Nothing here changes a project.
 """
@@ -107,6 +108,20 @@ def _traceable(p, value, text: str) -> bool:
     return False
 
 
+def _named_in_text(p, value, text: str) -> bool:
+    """For a model: is this gas or drop-down option named in the user's text?
+
+    A gas by its name or formula ("nitrogen", "N2"); an option by one of its distinctive words ("NACA 0012" names
+    "NACA 4-digit airfoil", "wedge" names "Wedge"). A model may not pick a gas or an option the user did not ask for
+    (2 Dec 2026 trial: it set gas = air "as the standard gas" for a request that named no gas)."""
+    from aeroflowsim.assistant.context import option_named
+    if p.type == "gas":
+        from aeroflowsim.assistant.rules import GAS_WORDS
+        words = [w for w, gas_id in GAS_WORDS.items() if gas_id == value] + [str(value)]
+        return any(re.search(rf"(?<![A-Za-z0-9]){re.escape(w)}(?![A-Za-z0-9])", text, re.IGNORECASE) for w in words)
+    return option_named(str(value), text)
+
+
 UNIT_AFTER = re.compile(r"\s*([A-Za-z°µ][A-Za-z°µ/²^0-9]*)")
 
 
@@ -156,6 +171,11 @@ def review_proposals(context: SchemaContext, proposals, *, from_model=False, tex
             if from_model and p.is_number and not _traceable(p, new, text):
                 reject(f"'{p.label}' = {proposal.value} {proposal.unit}: that number is not in your text. "
                        "The assistant may not supply numbers from memory.")
+                continue
+            if (from_model and p.type in ("gas", "choice") and not _same(context.values.get(p.name), new)
+                    and not _named_in_text(p, new, text)):            # the current value is no choice: "unchanged"
+                reject(f"'{p.label}' = {new}: your text does not name it. The assistant may not choose "
+                       "a gas or an option you did not ask for.")
                 continue
             if p.is_number and dimension_of(p.unit) == "dimensionless" and text:
                 written = _written_only_with_unit(proposal.value, text)

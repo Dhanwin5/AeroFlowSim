@@ -133,6 +133,25 @@ def test_a_number_written_with_a_unit_never_goes_into_an_input_without_a_unit():
     assert [r.name for r in inch.rows] == [unitless]                    # "in" is also an ordinary word
 
 
+def test_a_model_may_not_pick_a_gas_or_an_option_the_text_does_not_name():
+    """2 Dec 2026 trial: qwen3:8b set gas = air ("standard gas unless specified") for a text that named no gas."""
+    ctx = context("external_2d")
+    unnamed = review_proposals(ctx, [Proposal("gas", "He"), Proposal("shape", "Wedge")], from_model=True,
+                               text="Mach 3 at 20 bar")
+    assert not unnamed.rows and all("does not name it" in r.message for r in unnamed.rejected)
+    named = review_proposals(ctx, [Proposal("gas", "He"), Proposal("shape", "NACA 4-digit airfoil")], from_model=True,
+                             text="NACA 0012 airfoil in helium")
+    assert {r.name for r in named.rows} == {"gas", "shape"} and not named.rejected
+    formula = review_proposals(ctx, [Proposal("gas", "N2")], from_model=True, text="Mach 2 of nitrogen")
+    assert [r.name for r in formula.rows] == ["gas"] and not formula.rejected
+    assert review_proposals(ctx, [Proposal("gas", "N2")], from_model=True, text="an airfoil at 2 bar").rejected
+    assert review_proposals(context(), [Proposal("gas", "air")], from_model=True, text="an airfoil").rejected  # not "air"
+    current = review_proposals(ctx, [Proposal("gas", ctx.values["gas"])], from_model=True, text="Mach 3")
+    assert current.unchanged == ["gas"] and not current.rejected                # the current value: not a choice
+    rules = review_proposals(ctx, [Proposal("gas", "He")], text="Mach 3")        # the user's own pick: allowed
+    assert [r.name for r in rules.rows] == ["gas"]
+
+
 def test_a_models_numbers_must_come_from_the_text_and_it_may_not_type_gas_properties():
     ctx = context()
     text = "nitrogen at 300 bar chamber pressure and 400 K"

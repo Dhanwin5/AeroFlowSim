@@ -2423,7 +2423,8 @@ things that judge a typed value: the range and unit in `schema.toml`, and after 
    with the current choices (`show_if`), counting the other proposals.
 3. *Traceability*, for a language model only: the number must be one the user wrote, read in some unit of the input's
    quantity ($|x - u(n)| \le 10^{-6}|x|$ for a number $n$ in the text). A model may therefore not supply a number "from
-   memory". Fields that are gas properties ($\gamma$, viscosity, $c_p$, ...) are refused for a model.
+   memory". Fields that are gas properties ($\gamma$, viscosity, $c_p$, ...) are refused for a model. Likewise a gas
+   or a drop-down option a model picks must be named in the text (see "Small local models" below).
    For every provider: an input *without* a unit (a ratio, a Mach number) never takes a number the user wrote only with a
    physical unit ("2 mm throat radius" is a length, not a radius ratio of 2). Unit words that are also ordinary words
    ("in", "m") do not count, so "Mach 2 in a duct" still works.
@@ -2471,8 +2472,10 @@ chosen), so in the first real trial every answer for it was discarded. The local
 
 The online provider keeps the full list (online models have large windows). Measured on 2 Dec 2026 (Ollama 0.40.19,
 qwen3:8b, RTX 5070 Laptop 8 GB), five typical requests: before, 2 of 5 answered (3 discarded); after, 5 of 5, every
-number right, 12-39 s each. One open point: the model may still propose a *choice* the text does not name (it set the gas
-to "air" for a request that named no gas); the review table shows it with the model's reason, and the user unticks it.
+number right, 12-39 s each. The same trial showed the model also picking a *choice* the text did not name (gas = "air"
+"as the standard gas"), so the traceability rule (step 3) covers choices too: a model's gas must be named in the text by
+its name or formula, and a drop-down option by one of its distinctive words ("NACA 0012" names "NACA 4-digit airfoil").
+Proposing the value an input already has is not a choice and is listed as unchanged.
 
 **Privacy.** See the table in the user guide: the rules provider never leaves the program, the local provider only talks
 to this computer, the online provider sends the description (and the field definitions, never the current values, project
