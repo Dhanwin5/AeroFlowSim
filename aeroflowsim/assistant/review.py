@@ -11,6 +11,7 @@ A proposal becomes a row of the review table only when:
   - the value is inside the input's [min, max] (parameters.clean_value, the same check as typing it);
   - the input is used with the current choices (show_if), counting the other proposals;
   - for a language model: the number appears in the user's own text, and the field is not a gas property;
+    the text does not call that number a different quantity (a radius is not a diameter);
     a gas or drop-down option it picks is named in the text;
   - an input without a unit never takes a number the user wrote only with a unit ("2 mm" is not a ratio).
 Everything else is REJECTED with a message; nothing is dropped silently. Nothing here changes a project.
@@ -108,6 +109,33 @@ def _traceable(p, value, text: str) -> bool:
     return False
 
 
+def _other_quantity_named(p, value, text: str) -> str | None:
+    """For a model: the word, if every time the user wrote this number it names a different quantity than the input
+    ("2 mm throat radius" is not a throat DIAMETER of 2 mm; 3 Dec 2026 trial). The same rule as the Rules helper
+    (rules.EXCLUSIVE): radius / diameter, total / static. The words are those next to the number, up to the next
+    punctuation or 'and' (rules.side_words)."""
+    from aeroflowsim.assistant.rules import EXCLUSIVE, side_words, tokens_of
+    label = set(tokens_of(p.label, p.name))
+    matches = list(NUMBER.finditer(text))
+    dimension = dimension_of(p.unit)
+    found = None
+    for i, match in enumerate(matches):
+        if not any(math.isclose(r, float(value), rel_tol=1e-6, abs_tol=1e-12)
+                   for r in readings_of(float(match.group()), dimension)):
+            continue
+        before = text[matches[i - 1].end() if i else 0:match.start()]
+        after = text[match.end():matches[i + 1].start() if i + 1 < len(matches) else len(text)]
+        said = set(side_words(before, "left") + side_words(after, "right"))
+        conflict = None
+        for group in EXCLUSIVE:
+            if group & said and group & label and not group & said & label:
+                conflict = sorted(group & said)[0]
+        if conflict is None:
+            return None                              # written at least once for this quantity, or with no clue
+        found = conflict
+    return found
+
+
 def _named_in_text(p, value, text: str) -> bool:
     """For a model: is this gas or drop-down option named in the user's text?
 
@@ -171,6 +199,11 @@ def review_proposals(context: SchemaContext, proposals, *, from_model=False, tex
             if from_model and p.is_number and not _traceable(p, new, text):
                 reject(f"'{p.label}' = {proposal.value} {proposal.unit}: that number is not in your text. "
                        "The assistant may not supply numbers from memory.")
+                continue
+            other = _other_quantity_named(p, new, text) if from_model and p.is_number else None
+            if other:
+                reject(f"'{p.label}' = {proposal.value} {proposal.unit}: you wrote that number as a {other}, "
+                       "a different quantity.")
                 continue
             if (from_model and p.type in ("gas", "choice") and not _same(context.values.get(p.name), new)
                     and not _named_in_text(p, new, text)):            # the current value is no choice: "unchanged"

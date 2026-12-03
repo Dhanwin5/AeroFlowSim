@@ -152,6 +152,44 @@ def test_a_model_may_not_pick_a_gas_or_an_option_the_text_does_not_name():
     assert [r.name for r in rules.rows] == ["gas"]
 
 
+def test_a_model_may_not_put_a_radius_into_a_diameter():
+    """3 Dec 2026 trial: qwen3:8b put "2 mm throat radius" into the throat DIAMETER, on every laptop set-up."""
+    ctx = context("nozzle_axi")
+    text = "Axisymmetric nozzle with 20 bar total pressure and 2 mm throat radius, vacuum outlet"
+    review = review_proposals(ctx, [Proposal("d_throat", 2, "mm"), Proposal("p0", 20, "bar")], from_model=True, text=text)
+    assert [r.name for r in review.rows] == ["p0"]
+    assert len(review.rejected) == 1 and "radius" in review.rejected[0].message
+    said = review_proposals(ctx, [Proposal("d_throat", 4, "mm")], from_model=True, text="throat diameter 4 mm")
+    assert [r.name for r in said.rows] == ["d_throat"]                           # the right word: allowed
+    both = "throat diameter 4 mm, exit radius 4 mm"                               # written once as a diameter
+    assert [r.name for r in review_proposals(ctx, [Proposal("d_throat", 4, "mm")], from_model=True, text=both).rows] \
+        == ["d_throat"]
+    plain = review_proposals(ctx, [Proposal("d_throat", 4, "mm")], from_model=True, text="a 4 mm throat")
+    assert [r.name for r in plain.rows] == ["d_throat"]                          # no clue either way: allowed
+
+
+def test_the_local_provider_forces_the_answer_layout_and_caps_its_length(monkeypatch):
+    """3 Dec 2026 trial: a 4B model answered in its own layout (3 of 5 discarded) and a 1.7B model wrote 51 200
+    tokens for 6 minutes. Ollama gets the answer's JSON schema and a token cap; a cut-off answer is discarded."""
+    from aeroflowsim.assistant import net
+    from aeroflowsim.assistant.local import ANSWER_TOKENS, LocalModelProvider
+    seen = {}
+    monkeypatch.setattr(net, "post_json", lambda url, payload, headers=None, *, use_proxy=True:
+                        seen.update(payload=payload) or {"message": {"content": '{"proposals": []}'}, "done_reason": "stop"})
+    ctx = context("external_2d")
+    assert LocalModelProvider("m").propose("Mach 3 wedge", ctx) == []
+    layout, options = seen["payload"]["format"], seen["payload"]["options"]
+    assert options["num_predict"] == ANSWER_TOKENS
+    assert layout["required"] == ["proposals"] and layout["additionalProperties"] is False
+    item = layout["properties"]["proposals"]["items"]
+    assert set(item["required"]) == {"field", "value", "unit", "reason"}
+    assert {"mach", "shape"} <= set(item["properties"]["field"]["enum"])        # the inputs it was shown
+    monkeypatch.setattr(net, "post_json", lambda *a, **k: {"message": {"content": '{"proposals": [{"fie'},
+                                                           "done_reason": "length"})
+    with pytest.raises(AssistantError, match="loop"):
+        LocalModelProvider("m").propose("Mach 3 wedge", ctx)
+
+
 def test_a_models_numbers_must_come_from_the_text_and_it_may_not_type_gas_properties():
     ctx = context()
     text = "nitrogen at 300 bar chamber pressure and 400 K"

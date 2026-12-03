@@ -2477,6 +2477,40 @@ number right, 12-39 s each. The same trial showed the model also picking a *choi
 its name or formula, and a drop-down option by one of its distinctive words ("NACA 0012" names "NACA 4-digit airfoil").
 Proposing the value an input already has is not a choice and is listed as unchanged.
 
+**Laptops with 16 GB of memory: the answer layout, the length cap and radius $\neq$ diameter.** On 3 Dec 2026 three
+sizes of the same model family (qwen3 8B, 4B and 1.7B billion parameters; 5.2, 2.5 and 1.4 GB) were run on the same five
+requests as a 16 GB laptop would run them: processor only (8 threads), and with 18 or 30 of the 8B model's 36 layers on
+the graphics card (as on a 4 GB and a 6 GB card). Three faults appeared, and three rules fix them (`local.py`, `review.py`):
+
+1. *Answer layout.* The 4B model often answered in its own layout (`{"p0": 20}`), so 2-3 of 5 answers were discarded.
+   The local provider now gives Ollama the answer's JSON schema as `format` ("structured outputs"): the server turns it
+   into a grammar and the model can then write only `{"proposals": [{"field", "value", "unit", "reason"}]}`, with
+   `field` one of the inputs it was shown. The schema fixes only the *form*; every value is still reviewed.
+2. *Length cap.* The 1.7B model sometimes looped: once 51 200 tokens in 6 minutes, once no end within 30 minutes. The
+   request now sets `num_predict` = 1 024 tokens (real answers are 40-250); an answer cut off at the cap
+   (`done_reason = "length"`) is discarded with a message that the model may be stuck.
+3. *Radius is not diameter, for a model too.* The 8B model put "2 mm throat radius" into the throat *diameter* on every
+   set-up, and the review let it pass (the number 2 mm is in the text). The rule of the rules provider now also holds for
+   a model: for each place the number is written, the words next to it (up to punctuation or "and") are compared with
+   the input's label words; if every place names the other word of an exclusive pair (radius / diameter, total /
+   static), the proposal is refused. A number written at least once with the right word, or with no such word, passes.
+
+Results, five requests each (right = every wanted value and nothing else in the table):
+
+| Model | Set-up | Before | After | Time per request |
+|---|---|---|---|---|
+| 8B | processor only | 4 (1 radius as diameter) | 5 | 24-122 s |
+| 8B | 18 layers on card (4 GB) | 4 (same) | 5 | 15-28 s |
+| 8B | 30 layers on card (6 GB) | 4 (same) | 4 (one value not proposed) | 9-18 s |
+| 4B | processor only | 3 (2 discarded) | 5 | 14-73 s |
+| 4B | 30 layers on card | 2 (3 discarded) | 5 | 6-13 s |
+| 4B | all on card | 2 (3 discarded) | 5 | 4-9 s |
+| 1.7B | all on card | 0 (one 6-minute loop) | 0 (values missed, nothing wrong set) | 3-9 s |
+
+Memory: the 8B model takes about 6 GB (processor only 5.8 GB of RAM), the 4B about 3.5 GB. The first request after a
+pause is slower (the prompt is read in full); a follow-up reuses the read start of the prompt (prefix cache). With the
+review in place, even the model that fails sets nothing wrong: a missed value stays as it was.
+
 **Privacy.** See the table in the user guide: the rules provider never leaves the program, the local provider only talks
 to this computer, the online provider sends the description (and the field definitions, never the current values, project
 files, geometry or results) over the internet, only after an explicit opt-in. The only network code is `net.py`; the

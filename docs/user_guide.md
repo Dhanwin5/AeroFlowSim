@@ -645,9 +645,11 @@ with no label ("300 bar", "300 K") goes to the total (chamber) value, and the re
 not as a number. What it cannot place is listed under the table.
 
 **A local model (free, private):** install Ollama (ollama.com), then download a model, for example `ollama pull qwen3:8b`
-(about 5 GB; runs well on a graphics card with 8 GB). Choose **Local model** in Tools > Assistant settings and type the
-model name. The first answer after starting the computer takes a minute or two (the model is loaded); after that,
-10-40 seconds. AeroFlowSim sends a small model only the inputs that matter for your text, so it fits in its memory.
+(about 5 GB) or, for a lighter and faster one, `ollama pull qwen3:4b` (about 2.5 GB). Choose **Local model** in
+Tools > Assistant settings and type the model name. Both run on a laptop with 16 GB of memory. Measured times per
+request: with a graphics card of 4 GB or more, 15-30 s (8B) or 5-13 s (4B); on the processor alone, up to 2 minutes
+(8B) or about 15-75 s (4B). The first answer after starting the computer is slower (the model is loaded). Models
+smaller than 4B are not recommended: they miss values. AeroFlowSim sends a small model only the inputs that matter for your text, so it fits in its memory.
 Always read the table before applying. A model may only use numbers, gases and options your text names; anything else it
 suggests is listed as REJECTED under the table, with the reason.
 
