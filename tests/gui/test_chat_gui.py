@@ -80,7 +80,8 @@ def test_chat_and_workbench_switch(window):
     page = chat(window)
     assert window.chat_mode() and window.act["chat"].isChecked()
     assert not any(d.isVisible() for d in window.docks.values())             # panels belong to the workbench
-    assert kinds(page) == ["text"] and len(page.card_of("text").buttons) == 3   # welcome with three examples
+    assert kinds(page) == ["text"] and len(page.card_of("text").buttons) == 4   # three examples, Set up local AI
+    assert page.card_of("text").buttons[-1].text() == "Set up local AI"
     assert page.brain_label.text() == "Guided (no AI)"
     window.set_chat_mode(False)
     assert not window.chat_mode() and window.docks["inputs"].isVisible()
@@ -118,7 +119,9 @@ def test_a_nozzle_chat_from_first_message_to_compare(qtbot, window, projects):
     assert window.project.status("run") == "ok"
     # pictures on demand (three kinds)
     for text in ("show me the Mach number", "plot the wall pressure", "residual history"):
+        before = kinds(page).count("picture")
         type_message(qtbot, page, text)
+        assert kinds(page).count("picture") == before + 1, text                      # a NEW picture each time
         card = page.card_of("picture")
         label = card.findChild(QLabel, "chatpicture")
         assert label is not None and label.pixmap() is not None and not label.pixmap().isNull(), text
@@ -287,3 +290,65 @@ def test_the_chat_never_imports_qt_free_code_into_the_window_at_start(qtbot, tmp
     done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
                           cwd=Path(__file__).resolve().parent.parent.parent)
     assert "LOADED []" in done.stdout, done.stdout + done.stderr
+
+
+# ---------------------------------------------------------------------------------- Set up local AI
+
+def test_set_up_local_ai_with_clicks_only(qtbot, window, monkeypatch):
+    """No server -> Download the installer -> Run it -> Check again -> Get the model -> Use this brain: the chat's
+    brain is the local AI. Fake server and downloads (nothing leaves the computer in this test)."""
+    from aeroflowsim.assistant import local_setup
+    from aeroflowsim.chat.hardware import Hardware
+    from aeroflowsim.gui import local_ai_dialog
+    state = {"server": False, "models": [], "opened": []}
+
+    def models(host="localhost", port=11434):
+        if not state["server"]:
+            raise local_setup.AssistantError("Could not reach the server (refused).")
+        return list(state["models"])
+
+    def pull(model, on_progress, cancelled, host="localhost", port=11434):
+        on_progress(0.5, "pulling (1.25 of 2.50 GB)")
+        state["models"].append(model)
+        return True
+
+    def download(folder, on_progress, cancelled, platform=None):
+        on_progress(10, 20)
+        path = Path(folder) / "setup.exe"
+        path.write_bytes(b"x")
+        return path
+    monkeypatch.setattr(local_setup, "server_models", models)
+    monkeypatch.setattr(local_setup, "pull_model", pull)
+    monkeypatch.setattr(local_setup, "download_installer", download)
+    monkeypatch.setattr(local_setup, "installer", lambda platform=None: ("https://example.invalid/x", "setup.exe", 1.2))
+    monkeypatch.setattr(local_ai_dialog, "downloads_folder", lambda: Path(window.settings.fileName()).parent)
+    monkeypatch.setattr(local_ai_dialog.QDesktopServices, "openUrl", lambda url: state["opened"].append(url))
+    page = chat(window)
+    dialog = local_ai_dialog.LocalAIDialog(window.settings, window, hardware=Hardware(15.6, 8, 8.0))
+    qtbot.addWidget(dialog)
+    assert dialog.suggestion.brain == "large" and dialog.radios["large"].isChecked()
+    assert "suggested" in dialog.radios["large"].text() and "qwen" not in dialog.radios["large"].text().lower()
+    qtbot.waitUntil(lambda: dialog.busy is None)
+    assert "Not found" in dialog.server_status.text() and not dialog.use_button.isEnabled()
+    dialog.radios["standard"].setChecked(True)                                   # the faster one
+    assert dialog.chosen_model() == "qwen3:4b" and not dialog.advanced.isVisible()   # the id only under Advanced
+    dialog.download_button.click()
+    qtbot.waitUntil(lambda: dialog.busy is None)
+    dialog.run_installer_button.click()
+    assert state["opened"] and state["opened"][0].isLocalFile()
+    state["server"] = True                                                        # the user installed it
+    dialog.check_button.click()
+    qtbot.waitUntil(lambda: dialog.busy is None)
+    assert dialog.server_status.text().startswith("Running") and dialog.pull_button.isEnabled()
+    dialog.pull_button.click()
+    qtbot.waitUntil(lambda: dialog.busy is None and "Ready" in dialog.model_status.text())
+    assert dialog.use_button.isEnabled()
+    dialog.use_button.click()
+    assert window.settings.value("assistant/provider") == "local"
+    assert window.settings.value("assistant/local_model") == "qwen3:4b"
+    page.choose_brain()
+    assert page.brain_label.text() == "Local AI" and page.brain.from_model
+    # back to guided mode
+    window.settings.setValue("assistant/provider", "rules")
+    page.choose_brain()
+    assert page.brain_label.text() == "Guided (no AI)"

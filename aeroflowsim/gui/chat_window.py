@@ -609,7 +609,9 @@ class ChatPage(QWidget):
             "text": ("Describe a simulation in plain words: AeroFlowSim sets it up, shows you the plan, runs it when "
                      f"you press Run, and answers with numbers, pictures and how far you can trust them. It can do: "
                      f"{in_chat}. Examples:"),
-            "actions": [{"label": e, "action": "send", "args": {"text": e}} for e in EXAMPLES]}))
+            "actions": [{"label": e, "action": "send", "args": {"text": e}} for e in EXAMPLES]
+                       + ([] if self.brain.from_model else
+                          [{"label": "Set up local AI", "action": "setup_ai", "args": {}}])}))
 
     def new_chat(self, text=""):
         if not self._may_leave():
@@ -756,6 +758,9 @@ class ChatPage(QWidget):
 
     def press(self, action, args, label):
         if self.thinking or self.session is None:
+            return
+        if action == "setup_ai":                     # a page of the window, not a step of the conversation
+            self.window.show_local_ai()
             return
         if action == "send" and self.session.project is None:
             self.session.messages = [m for m in self.session.messages if m.role == "user"]

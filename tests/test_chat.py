@@ -266,6 +266,7 @@ def test_a_nozzle_from_first_sentence_to_answer_with_only_buttons(nozzle_chat):
 def test_pictures_numbers_and_files_on_demand(nozzle_chat):
     session, host = nozzle_chat
     for text, kind in (("show me the Mach number", "picture"), ("residual history", "picture"),
+                       ("plot the wall pressure", "picture"), ("temperature along the axis", "picture"),
                        ("what is the mass flow?", "result"), ("can I trust it?", "trust"),
                        ("export a csv", "file")):
         out = session.send(text)
@@ -419,6 +420,62 @@ def test_a_model_that_answers_badly_falls_back_to_guided_mode(tmp_path):
     assert any("guided mode read it instead" in n for n in notes)
 
 
+def test_a_models_wrong_unit_conversion_is_caught_and_read_again(tmp_path):
+    """4 Dec 2026 trial with the Standard brain: it converted "10 bar" itself to 10000000 Pa (100 bar), wrote the
+    gas with unit "N2", and answered "other" to "now at 30 bar". All three must end with the user's own values."""
+    first = answer("new_case", "quasi1d_nozzle",
+                   [{"field": "gas", "value": "N2", "unit": "N2", "reason": "Nitrogen"},
+                    {"field": "p0", "value": 10000000, "unit": "Pa", "reason": "10 bar"},
+                    {"field": "T0", "value": 300, "unit": "K", "reason": "300 K"}], "numbers", None)
+    lost = answer("other", None, [], None, None)
+    session, host = chat(tmp_path, brain=FixedBrain([first, lost]))
+    session.send("quick 1D nitrogen nozzle, 10 bar, 300 K, what thrust?")
+    assert host.project.values["p0"] == pytest.approx(1e6)      # read again by the rules: 10 bar, not 100 bar
+    assert host.project.values["T0"] == 300.0 and host.project.values["gas"] == "N2"
+    warnings = [m.data["text"] for m in session.messages if m.kind == "text" and m.data.get("level") == "warning"]
+    assert not warnings                                         # nothing refused is left over
+    press(session, "question", "Use these values")
+    session.send("now at 30 bar")
+    assert last(session, "plan") is not None and host.project.values["p0"] == pytest.approx(3e6)
+
+
+def test_a_model_taking_a_request_for_a_question_is_corrected(tmp_path):
+    """Same trial: the model answered "explain" to "can I trust it?" and "compare the two runs" (the chat then showed
+    documentation). The rules see a result request in both: the trust panel and the comparison must come."""
+    session, host = chat(tmp_path)
+    session.send("quick 1D nitrogen nozzle at 5 bar, what thrust?")
+    press(session, "question", "Use these values")
+    press(session, "plan", "Run")
+    session.send("now at 7 bar")
+    press(session, "plan", "Run")
+    session.brain = FixedBrain([answer("explain", None, [], None, None), answer("explain", None, [], "compare", None),
+                                answer("explain", None, [], None, None)])
+    n = len(session.messages)
+    session.send("can I trust it?")
+    assert any(m.kind == "trust" for m in session.messages[n:])
+    n = len(session.messages)
+    session.send("compare the two runs")                                # the right kind, but called a question
+    assert any(m.kind == "compare" for m in session.messages[n:])
+    n = len(session.messages)
+    session.send("why does the flow choke at the throat?")              # a real question stays a question
+    assert not any(m.kind in ("trust", "compare", "plan") for m in session.messages[n:])
+
+
+def test_a_number_written_with_a_unit_counts_only_in_that_unit():
+    from aeroflowsim.assistant.context import SchemaContext
+    from aeroflowsim.assistant.proposal import Proposal
+    from aeroflowsim.assistant.review import review_proposals
+    from aeroflowsim.parameters import defaults
+    case = cat.templates()["quasi1d_nozzle"].case
+    ctx = SchemaContext(case.parameters(), defaults(case.parameters()))
+    bad = review_proposals(ctx, [Proposal("p0", 1e7, "Pa", "10 bar")], from_model=True, text="at 10 bar")
+    assert not bad.rows and "not in your text" in bad.rejected[0].message
+    good = review_proposals(ctx, [Proposal("p0", 10, "bar", "10 bar")], from_model=True, text="at 10 bar")
+    assert [r.new for r in good.rows] == [1e6]
+    plain = review_proposals(ctx, [Proposal("p0", 10, "MPa", "10")], from_model=True, text="pressure 10 please")
+    assert [r.new for r in plain.rows] == [1e7]                 # no unit written: any pressure unit may be meant
+
+
 def test_no_ai_installed_falls_back_to_guided_mode(tmp_path, monkeypatch):
     from aeroflowsim.assistant import net
     from aeroflowsim.assistant.config import AssistantSettings
@@ -560,3 +617,25 @@ def test_sidebar_rows_search_and_names(tmp_path):
     assert cl.when_text(datetime(2026, 12, 4, 9, 5), now) == "09:05"
     assert cl.when_text(datetime(2026, 12, 3, 9, 5), now) == "Yesterday"
     assert cl.when_text(datetime(2026, 11, 1), now) == "1 Nov"
+
+
+
+# ---------------------------------------------------------------------------------- which brain for this computer
+
+@pytest.mark.parametrize("ram, card, brain", [(15.6, 8.0, "large"), (31.4, 4.0, "large"), (15.6, None, "standard"),
+                                              (32.0, 2.0, "standard"), (8.0, None, None), (12.0, 3.0, None)])
+def test_the_suggested_brain(ram, card, brain):
+    from aeroflowsim.chat.hardware import Hardware, suggest
+    assert suggest(Hardware(ram, 8, card)).brain == brain
+
+
+def test_hardware_detection_reads_this_computer_and_nvidia_smi():
+    import subprocess
+    from aeroflowsim.chat.hardware import card_memory_gb, detect, total_ram_gb
+    assert total_ram_gb() > 1 and detect().cores >= 1
+    fake = lambda *a, **k: subprocess.CompletedProcess(a, 0, stdout="8151\n4096\n")   # noqa: E731
+    assert card_memory_gb(run=fake) == pytest.approx(8151 / 1024)
+    broken = lambda *a, **k: subprocess.CompletedProcess(a, 0, stdout="N/A\n")         # noqa: E731
+    assert card_memory_gb(run=broken) is None
+    for line in detect().lines():
+        assert "nvidia" not in line.lower()                     # no company names on the page

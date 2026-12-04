@@ -260,6 +260,8 @@ class MainWindow(QMainWindow):
             "chat": a("&Chat", lambda on: self.set_chat_mode(on), "Ctrl+Shift+C",
                       "Chat: describe a simulation in plain words; press again for the workbench", checkable=True),
             "new_chat": a("&New chat", lambda: self.new_chat(), "Ctrl+Shift+N", "Start a new chat (a new project)"),
+            "local_ai": a("Set up &local AI...", self.show_local_ai, None,
+                          "Choose the chat's brain: guided (no AI) or a local AI on this computer"),
             "copy_feedback": a("Copy &feedback", self.copy_feedback, None,
                                "Put the feedback saved in this project's chat on the clipboard (to send it yourself)"),
             "validation": a("Run &validation suite...", self.run_validation, None, "Run all validation cases"),
@@ -313,7 +315,7 @@ class MainWindow(QMainWindow):
         chat_menu = menu.addMenu("&Chat")
         chat_menu.addActions([self.act["chat"], self.act["new_chat"]])
         chat_menu.addSeparator()
-        chat_menu.addAction(self.act["copy_feedback"])
+        chat_menu.addActions([self.act["local_ai"], self.act["copy_feedback"]])
         tools_menu = menu.addMenu("&Tools")
         tools_menu.addActions([self.act[k] for k in ("generate", "run", "stop")])
         tools_menu.addSeparator()
@@ -321,6 +323,7 @@ class MainWindow(QMainWindow):
         tools_menu.addAction(self.act["validation"])
         tools_menu.addAction(self.act["gases"])
         tools_menu.addAction(self.act["assistant"])
+        tools_menu.addAction(self.act["local_ai"])
         tools_menu.addAction(self.act["connector"])
         tools_menu.addSeparator()
         tools_menu.addAction(self.act["preferences"])
@@ -1195,6 +1198,20 @@ class MainWindow(QMainWindow):
     def new_chat(self, text=""):
         self.set_chat_mode(True)
         self.chat_page.new_chat(text)
+
+    def show_local_ai(self):
+        """Tools > Set up local AI (imports the assistant package only now)."""
+        from aeroflowsim.gui.local_ai_dialog import LocalAIDialog
+        dialog = LocalAIDialog(self.settings, self)
+        if dialog.exec():
+            if self.chat_page is not None:
+                self.chat_page.choose_brain()
+            self.log(f"Chat brain: {dialog.use_button.text().replace('Use ', '')}"
+                     + (f" ({dialog.chosen_model()})" if dialog.chosen() else ""))
+            for page in self.pages.values():          # the Setup step's assistant panel reads the same settings
+                panel = getattr(page, "assistant", None)
+                if panel is not None and hasattr(panel, "refresh"):
+                    panel.refresh()
 
     def copy_feedback(self):
         from PySide6.QtWidgets import QApplication

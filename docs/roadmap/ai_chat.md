@@ -255,3 +255,35 @@ register changes, and what to check by hand before sending it to testers.
   tests/test_chat.py 45 passed.
 * No AI company or model name appears in the GUI or the screenshots ("Guided (no AI)" / "Local AI").
 * Next: Part 4, local AI setup.
+
+### Ledger entry 4 (4 Dec 2026): Part 4, local AI setup
+* Done: `chat/hardware.py` (memory from the operating system, a card's memory from nvidia-smi if present, no network,
+  no new package; suggestion: card >= 4 GB -> Large, else >= 16 GB memory -> Standard, else guided).
+  `gui/local_ai_dialog.py` = Tools > Set up local AI (also in the Chat menu and on the chat's first card in guided
+  mode): this computer, the suggestion, Guided / Standard / Large, the local AI server's state (Download the installer,
+  Run the installer, Check again), Get the model with progress and Cancel, Use this brain; model id and port only under
+  Advanced. `assistant/local_setup.py`: the server's model list and /api/pull (localhost only), the official
+  installer over HTTPS. `assistant/net.py`: get_json, post_lines (streamed lines, Cancel), download (HTTPS only, also
+  after redirects, size limit, .part file). CLAUDE.md rule 12 updated as decided on 3 Dec 2026 (local_setup.py is the
+  only other module allowed to use net.py; tested). The chat's "local AI not reachable" note has a "Set up local AI"
+  button.
+* Measured (this laptop: 32 GB, 24 cores, 8 GB graphics card; Standard brain; one session = first message, Use these
+  values, Run, then "now at 30 bar" + Run, "show me the Mach number", "can I trust it?", "compare the two runs"):
+  card: warm-up 4.7 s, first message 6.8 s, follow-ups 2.8-3.4 s, whole session 57 s; processor only: first message
+  27-38 s, follow-ups 5-16 s, whole session 72-84 s. Note for measuring: the server keeps a model loaded with the
+  options it was loaded with, so a "card" run right after a processor run stays on the processor (`ollama stop` first).
+* Found by the measurement and fixed (each with a test replaying the model's exact answer):
+  1. the model converted "10 bar" itself to 10000000 Pa (100 bar) and the review ACCEPTED it ("10" read as 10 MPa).
+     Now a number written with a unit counts only in that unit (`review._readings`; shared with the assistant), and a
+     refused model value is read again by the guided rules from the same text (`ChatSession._rescue`). Result: 10 bar.
+  2. it answered "other" to "now at 30 bar", and "explain" to "can I trust it?" / "compare the two runs" (the chat
+     showed documentation). When the model says other / explain with no values, the guided rules' reading is used
+     if it finds a value, a result or a run; a real question stays a question.
+  3. it wrote the gas with unit "N2" ("this input has no unit"): a unit equal to the value is now ignored.
+  After the fixes the card session understood all five messages and ended with p0 = 30 bar, two runs.
+* Verified: tests/test_chat.py, test_assistant.py, test_gui_privacy.py, tests/gui/test_chat_gui.py: 125 passed
+  (incl. Set up local AI with clicks only against a fake server, HTTPS-only downloads, the allow-list of net.py).
+* Naming: the GUI says "local AI server", "Standard" and "Large"; the technical ids (qwen3:4b / qwen3:8b) only under
+  Advanced. The installer address names the server's vendor in code only. Whether docs and GUI may name the server
+  and model family is asked in the final report (plan rule: ask first).
+* Next: Part 5, docs and finish.

@@ -343,7 +343,7 @@ def test_only_the_network_module_has_network_code():
             continue
         assert "import urllib" not in text and "import socket" not in text and "import requests" not in text, path.name
     local_and_online = {p.name for p in folder.glob("*.py") if "from aeroflowsim.assistant import net" in p.read_text(encoding="utf-8")}
-    assert local_and_online == {"local.py", "online.py"}
+    assert local_and_online == {"local.py", "online.py", "local_setup.py"}
 
 
 def test_the_local_model_must_be_on_this_computer():
@@ -482,3 +482,53 @@ def test_cli_dry_run_changes_nothing_and_apply_writes_only_schema_inputs(tmp_pat
     assert cli.main(["assist", "x", "--case", str(project.folder), "--provider", "online"]) == 1  # no opt-in, no key, no call
     assert cli.main(["assist", "x", "--case", str(project.folder), "--provider", "local", "--host", "example.com",
                      "--model", "m"]) == 1
+
+
+# ---------------------------------------------------------------------------------- Set up local AI (AI chat stage)
+
+def test_local_setup_talks_only_to_this_computer_and_the_official_installer(monkeypatch, tmp_path):
+    from aeroflowsim.assistant import local_setup, net
+    calls = []
+
+    def get_json(url, use_proxy=True, timeout=5.0):
+        calls.append(("get", url, use_proxy))
+        return {"models": [{"name": "qwen3:4b"}, {"name": "other"}]}
+
+    def post_lines(url, payload, on_line, cancelled=lambda: False, use_proxy=True, timeout=60.0):
+        calls.append(("pull", url, payload["model"], use_proxy))
+        for item in ({"status": "pulling manifest"}, {"status": "pulling", "total": 2e9, "completed": 1e9},
+                     {"status": "success"}):
+            if cancelled():
+                return False
+            on_line(item)
+        return True
+
+    def download(url, path, on_progress=None, cancelled=None):
+        calls.append(("download", url))
+        Path(path).write_bytes(b"x")
+        return True
+    monkeypatch.setattr(net, "get_json", get_json)
+    monkeypatch.setattr(net, "post_lines", post_lines)
+    monkeypatch.setattr(net, "download", download)
+    assert local_setup.server_models() == ["qwen3:4b", "other"]
+    assert local_setup.has_model(["other"], "other:latest") and not local_setup.has_model(["qwen3:4b"], "qwen3:8b")
+    seen = []
+    assert local_setup.pull_model("qwen3:4b", lambda f, s: seen.append((f, s)))
+    assert seen[1][0] == 0.5 and "1.00 of 2.00 GB" in seen[1][1]
+    assert not local_setup.pull_model("qwen3:4b", cancelled=lambda: True)
+    for kind, url, *rest in calls:
+        if kind in ("get", "pull"):
+            assert url.startswith("http://localhost:11434/api/") and rest[-1] is False      # never via a proxy
+    with pytest.raises(AssistantError):
+        local_setup.server_models(host="example.com")
+    path = local_setup.download_installer(tmp_path, platform="win32")
+    assert path.is_file() and calls[-1] == ("download", local_setup.INSTALLERS["win32"][0])
+    assert all(u.startswith("https://") for u, _n, _s in local_setup.INSTALLERS.values())
+    with pytest.raises(AssistantError):
+        local_setup.download_installer(tmp_path, platform="linux")
+
+
+def test_downloads_are_https_only():
+    from aeroflowsim.assistant import net
+    with pytest.raises(AssistantError, match="HTTPS"):
+        net.download("http://example.com/x.exe", "unused")

@@ -233,7 +233,7 @@ class ChatSession:
     def _read(self, text, first):
         """Let the brain fill the intent form, review it, and act on it."""
         state = self._state()
-        brain, notes = self.brain, []
+        brain, notes, setup = self.brain, [], False
         from aeroflowsim.assistant.proposal import AssistantError
         try:
             raw = self.host.read_intent(brain, text, state) if brain.from_model else brain.read(text, state)
@@ -243,10 +243,23 @@ class ChatSession:
             raw = brain.read(text, state)
         except (AssistantError, IntentError, OSError) as error:
             notes.append(f"The local AI could not read that ({error}); guided mode read it instead.")
+            if "reach" in str(error):
+                setup = True
             brain = RulesBrain()
             raw = brain.read(text, state)
         intent = review(raw, text, context=state.context, catalogue=self.catalogue,
                         result_fields=state.result_fields, from_model=brain.from_model)
+        if brain.from_model and intent.intent in ("other", "explain") and not (intent.review and intent.review.rows):
+            # The model could not place the message, or took a request for a question (4 Dec 2026 trial with the
+            # Standard brain: "other" for "now at 30 bar", "explain" for "can I trust it?" and "compare the two
+            # runs"). Guided mode's rules read typed values and result requests exactly: if they find a value, a
+            # result or a run, use them (a real question stays a question).
+            rules = RulesBrain()
+            second = review(rules.read(text, state), text, context=state.context, catalogue=self.catalogue,
+                            result_fields=state.result_fields, from_model=False)
+            if second.intent not in ("other", "explain"):
+                brain, intent = rules, second
+        rescued = self._rescue(intent, text, state) if brain.from_model else set()
         notes += list(getattr(brain, "notes", [])) + intent.notes
         if intent.intent == "new_case" and not first and intent.template and intent.template != state.template:
             t = self.catalogue[intent.template]
@@ -259,10 +272,12 @@ class ChatSession:
         if rows:
             values = {r.name: r.new for r in rows}
             for r in rows:
-                self.sources[r.name] = ("text", "from your text" if brain.from_model else r.reason)
+                self.sources[r.name] = ("text", r.reason if (not brain.from_model or r.name in rescued)
+                                        else "from your text")
             self.host.apply_inputs(values, "Chat: " + text[:60])
         if notes:
-            self.say("Not used: " + " ".join(dict.fromkeys(notes)), level="warning")
+            self.say("Not used: " + " ".join(dict.fromkeys(notes)), level="warning",
+                     actions=[action("Set up local AI", "setup_ai")] if setup else [])
         if first:
             self._ask_missing({r.name for r in rows})
             return
@@ -278,6 +293,35 @@ class ChatSession:
             self._answer("numbers", None, intent.numbers)
         else:
             self._help()
+
+    @staticmethod
+    def _rescue(intent, text, state) -> set:
+        """Fields whose model value the review refused, read again by guided mode's rules from the same text.
+
+        A small model sometimes converts units itself and gets it wrong ("10 bar" -> 1e7 Pa; 4 Dec 2026 trial). The
+        review refuses that number; the rules then read "10 bar" next to the pressure words exactly. Only refused
+        fields are read again, and the rules' value goes through the same review (as guided mode). Changes
+        intent.review in place: the rescued rows are added and their refusal notes removed. Returns their keys."""
+        checked = intent.review
+        if checked is None or not checked.rejected or state.context is None:
+            return set()
+        from aeroflowsim.assistant.review import review_proposals
+        refused = {r.proposal.field for r in checked.rejected}
+        have = {r.name for r in checked.rows} | set(checked.unchanged)
+        rules = RulesBrain().read(text, state)
+        wanted = [p for p in rules.proposals if p.field in refused and p.field not in have]
+        if not wanted:
+            return set()
+        again = review_proposals(state.context, wanted, from_model=False, text=text)
+        rescued = {r.name for r in again.rows}
+        order = [p.name for p in state.context.parameters]
+        checked.rows = sorted(checked.rows + again.rows, key=lambda r: order.index(r.name) if r.name in order else 0)
+        gone = [r for r in checked.rejected if r.proposal.field in rescued]
+        checked.rejected = [r for r in checked.rejected if r.proposal.field not in rescued]
+        intent.notes = [n for n in intent.notes if n not in {r.message for r in gone}]
+        if rescued and intent.intent == "other":
+            intent.intent = "change_inputs"
+        return rescued
 
     def _kept_note(self, same_mesh=True):
         """same_mesh: the new run can carry on from the previous flow (a 2D run on the same mesh, as Run does)."""
@@ -601,8 +645,15 @@ class ChatSession:
         if kind == "numbers":
             self._result(record, numbers or (self.asked or {}).get("numbers") or [])
         elif kind in answers.PICTURE_KINDS:
-            if kind not in answers.available_pictures(p, record.get("snapshot")):
-                self.say(f"This result has no {cat.KIND_TITLES[kind].lower()} picture.", level="warning")
+            available = answers.available_pictures(p, record.get("snapshot"))
+            if (kind in ("wall", "axis") and kind not in available and "contour" in available
+                    and record.get("dim", 2) == 1):
+                kind, name = "contour", name or ("p" if kind == "wall" else "M")   # 1D: the field along the nozzle
+            if kind not in available:
+                shown = ", ".join(cat.KIND_TITLES[k].lower() for k in available)
+                self.say(f"This result has no picture of that kind ({cat.KIND_TITLES[kind].lower()}). It has: "
+                         f"{shown}.", level="warning",
+                         actions=[action(cat.KIND_TITLES[k], "result", kind=k) for k in available])
                 return
             self._picture(kind, name, record)
         elif kind == "trust":
