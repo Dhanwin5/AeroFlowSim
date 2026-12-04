@@ -1,0 +1,198 @@
+AI chat, Part 1 (preview for industry testers): type what you want, AeroFlowSim sets up, runs and answers in a chat. Model: Opus.
+Paste everything below into ONE new Claude Code session. Never run two sessions on the same files at the same time.
+This file is the plan; the ledger (progress log) goes at the bottom.
+
+---
+
+## How to work (read first, follow throughout)
+
+You are building AeroFlowSim (project folder C:\Projects\CFD software, GPL-3.0-or-later). The user is a beginner
+programmer who knows aerospace engineering and CFD theory: explain in plain words; CFD needs no simplification. The
+user calls this "the most important stage": it goes to people in industry for feedback, who will rely on the chat
+and will not read the 55-page manual. It must be the most user-friendly CFD interface there is, good enough to use
+every day, for students, industry engineers and professors alike.
+
+1. Start: `git status`, `git log -5`. If there are uncommitted changes you did not make, STOP and tell the user. Read
+   CLAUDE.md, docs/gap_register.md, docs/roadmap/ai_assistant.md, docs/roadmap/ai_connector.md, docs/developer_guide.md,
+   docs/theory_manual.md section 15 and 15b, and skim aeroflowsim/assistant/ (all), aeroflowsim/api.py,
+   aeroflowsim/connector/, aeroflowsim/project.py, aeroflowsim/tasks.py, aeroflowsim/gui/main_window.py,
+   gui/jobs.py, gui/assistant_panel.py, gui/steps/, gui/results_logic.py, aeroflowsim/post/, aeroflowsim/checks.py,
+   aeroflowsim/smart_rules.py, aeroflowsim/gci.py, cases/quasi1d_nozzle, cases/nozzle_axi, cases/external_2d.
+   Write a short plan in plain words, then start.
+2. Do not stop to ask, except: deleting files you did not create, a new dependency, anything outward-facing (push,
+   release), changing CLAUDE.md rule 12 beyond what is decided below, showing an AI company's or model family's name
+   where users see it (see Decisions), or any change to a validated number.
+3. Ledger = your memory: after every part, commit, then add a ledger entry (done, how verified, next, anomalies).
+   If the conversation is compacted, re-read the ledger and carry on.
+4. Walk through the user's next actions for every feature (rule 19): new chat, follow-up change ("now at 30 bar"),
+   stop and continue a run, cancel, close and reopen the program, reopen an old chat, delete a chat / project, switch
+   to the workbench and back, change an input in the workbench while the chat is open, no AI installed, AI server
+   not running, a model that answers badly, a long run, a diverged run, out-of-date results. Write them as tests.
+5. Long runs (> 30 min) start outside the Claude process with checkpoints (memory: long runs detached). The full fast
+   test suite takes about 22 minutes: run it in the background.
+
+## Goal
+
+A ChatGPT-like window inside AeroFlowSim. The user types "Nitrogen nozzle, 10 bar, 300 K, 2 mm throat, what thrust?",
+sees a short run plan, presses Run, watches progress, and gets the answer in the chat: the numbers, pictures (Mach
+contours, wall pressure, residuals), and a "Can you trust it?" panel, all without opening the workbench. Every answer
+offers "Open in workbench". Each simulation is one chat; a left sidebar lists chats/projects to open, start and
+delete. A top-menu entry opens the chat. It works with no AI at all (guided mode) and with a free local AI.
+
+## Context (what exists and what was measured)
+
+* Built: the assistant (aeroflowsim/assistant/): providers Rules (no AI), Local model (Ollama on localhost),
+  Online (own key, own opt-in); every proposal is reviewed against schema.toml (review.py) before the user sees it.
+  The AI connector (aeroflowsim/api.py, 25 tools, used by MCP apps): create_project, set_inputs, mesh, check, run,
+  job_status, stop_job, continue_run, get_results (with the software's verdict), get_plot, compare_runs, export,
+  make_report, search_docs, validation report. Projects (`<name>.afsproj`, project.py) with fingerprints and
+  out-of-date status; the helper-process Worker (tasks.py, gui/jobs.py) with Stop and Cancel.
+* Review rules for a model (all tested in tests/test_assistant.py): numbers must be in the user's text; gases,
+  drop-down options and on/off inputs must be named in the text; no gas properties; a number written with a unit never
+  goes into an input without one; radius is not diameter, total is not static.
+* Local model settings that matter (aeroflowsim/assistant/local.py, measured 2-4 Dec 2026, Ollama 0.40.19):
+  short field list (only shown inputs + those of a named option), `num_ctx` sized to the prompt (4 096-32 768),
+  `format` = JSON schema of the answer (structured outputs; fixed 4B's wrong layouts), `num_predict` = 1 024
+  (stops loops), `think: false` (without it the hidden reasoning hit the cap: qwen3:4b discarded 5 of 5).
+* Measured on 5 typical requests, through the real provider (details: theory manual section 15):
+  qwen3:4b (2.5 GB, ~3.5 GB memory): 5 of 5 on every set-up; 4-9 s on a graphics card, 14-73 s processor only.
+  qwen3:8b (5.2 GB, ~6 GB): 5 of 5 processor only and 4 GB card, 4 of 5 on 6 GB (one value not proposed);
+  9-28 s with a card, 24-122 s processor only. qwen3:1.7b: 0 of 5 (not usable). Nemotron 3.5 Bolt E4B (7.9 GB):
+  5 of 5 after the fixes, 3-12 s on an 8 GB card, but 8.2 GB of RAM processor only and ~3 GB of any card: not
+  suggested. The first request after loading is slower; follow-ups reuse the prompt prefix (65 s -> 25 s on CPU).
+* Small local models are reliable at ONE thing: turning a sentence into a strict JSON form. They are not reliable
+  as agents (choosing tools, multi-step plans). The design below follows that.
+
+## Decisions (made: follow them)
+
+1. **The brain only fills forms; AeroFlowSim does the work.** Each user message is turned into one strict JSON
+   *intent* (forced with the JSON schema, as in local.py), reviewed like proposals:
+   `{"intent": "new_case" | "change_inputs" | "run" | "ask_result" | "explain" | "other",
+     "template": <one of the listed templates or null>, "proposals": [...as today...],
+     "result_request": {"kind": <one of a fixed catalogue>, "field": <from the result's field list or null>}}`.
+   The template must be named or clearly described in the text (rules provider: keyword table per template, from
+   schema.toml `name`/`description`; a model's choice is checked the same way choices are). Everything after the
+   intent (create project, set inputs, mesh, check, run, results, pictures, report) is ordinary AeroFlowSim code. The
+   brain never writes the answer's numbers: the answer text is a template filled from get_results / checks.
+2. **Guided mode is first-class, not a fallback.** With no AI (or "Rules (no AI)"), the same chat works: the rules
+   provider reads the sentence, and anything missing is asked with *chips* (buttons: "Nitrogen", "Air") and small
+   inline forms generated from schema.toml (same panel_model.py logic, zero code per template). Testers on weak
+   laptops get the same product.
+3. **Run plan with approval.** Before anything runs, the chat shows a card: template, the inputs set (with units and
+   where each came from: "from your text" / "default" / "suggested by a smart rule, because ..."), mesh preset,
+   estimated time and memory (existing estimates), and buttons Run / Edit / Open in workbench. Nothing runs without
+   the click. Defaults the user did not set are listed openly, never hidden.
+4. **Results on demand inside the chat.** A fixed catalogue of result requests, each mapped to existing code
+   (api.get_results, api.get_plot, post/): key numbers (thrust, Isp, Cf, mass flow, Cd, Cl, Cm, shock position...),
+   contour of a field (Mach, pressure, temperature, density), wall / surface distribution (Cp vs x), residual history,
+   line probe along the axis, comparison of two chats' runs (compare_runs), export CSV/VTU, HTML/PDF report. The
+   user asks in words ("show me the Mach number", "plot the wall pressure") or clicks chips under every answer.
+   Pictures are rendered off-screen (post/pictures.py), shown inline, with Save and Open in workbench.
+5. **"Can you trust it?" panel** under every result: convergence verdict (the software's own), residual drop,
+   mass balance, the validity checks with their "What to try", comparison with theory where the software has it
+   (quasi-1D / isentropic), mesh-independence status (one mesh = "not checked"; offer "Check with a finer mesh" which
+   runs a second mesh and shows the change, GCI when three meshes exist), and the validation status of that template
+   (validation/report.md: PASS / SHORTFALL with the case name). Plain words, green / amber / red. Never more
+   confident than the checks.
+6. **One chat = one project.** A new chat creates a project in the workspace (Documents/AeroFlowSim Projects); the
+   conversation is saved inside it (`<project>/chat.jsonl`: user text, intents, cards, result references; no
+   pictures, they are re-made from results), so a zipped project carries its chat. Follow-up changes ("now at 30 bar")
+   change that project's inputs (out-of-date status applies; old results are labelled out of date in the chat, never
+   shown as current). "Run it again with ..." keeps the old run for comparison (results history, or a duplicated
+   project: choose what the best tools do and say why).
+7. **Sidebar** (left): chats/projects newest first, with status icons (same colours as the workflow strip: green up
+   to date, amber needs update, grey not run, red error, spinner running), search, "New chat", right-click Rename /
+   Duplicate / Open in workbench / Delete. Delete moves the project folder to the operating system's recycle bin
+   (Qt `QFile.moveToTrash`, no new dependency) after a confirmation that names it; never a permanent delete.
+8. **Where it lives in the window.** A top-menu entry (a new menu "Chat" or "View > Chat": choose, say why) and a
+   Chat / Workbench switch at the top of the window; the same project is open in both, so a change in one shows in
+   the other (one Project object, one job runner: runs started from the chat go through gui/jobs.py exactly as the
+   Run step does, with progress, Stop and Cancel in the chat card AND the workflow strip). The chat window has its own
+   identity (CLAUDE.md: no ANSYS clone, our own icons from gui/icons.py), light and dark themes, display units from
+   View > Units.
+9. **Choosing the brain (hardware detection).** A settings page detects total RAM (ctypes GlobalMemoryStatusEx on
+   Windows; os.sysconf elsewhere) and an NVIDIA card's memory (`nvidia-smi` if present; otherwise "no separate card")
+   and suggests: card >= 4 GB -> the 8B model (or 4B for speed); no card, 16 GB -> 4B; under 16 GB -> guided mode.
+   Shown as "Standard (fast, 2.5 GB download)" and "Large (more reliable, 5 GB download)"; the model's technical id
+   appears only under "Advanced". **User rule: never show an AI company's or model family's name where users see it
+   without asking the user first** - ask before any such label (including in docs and screenshots).
+10. **"Set up local AI" page** (Tools menu, and offered in the chat when no AI is found): checks whether the Ollama
+   server answers on localhost; if not, explains in plain words and offers to download the official installer and the
+   chosen model from the official sources, with size, progress and Cancel; nothing is downloaded without a click.
+   **The user decided (3 Dec 2026): users may need the internet for this one-time setup.** So: update CLAUDE.md rule
+   12 to say exactly that (the setup page may download Ollama and a model from their official addresses after the
+   user's click; nothing else in the GUI touches the network), keep ALL network code in aeroflowsim/assistant/net.py
+   (or one new module next to it, added to the privacy test's allow-list), and extend tests/test_gui_privacy.py and
+   tests/test_assistant.py so they still prove it. Pulling a model can also use the local server's own
+   `/api/pull` (localhost) - prefer that, it is not an internet connection from AeroFlowSim itself.
+11. **Feedback button** in the chat ("Was this answer useful?" + a comment): saved to a local file in the project
+   (`feedback.jsonl`) and copyable as text; never sent anywhere (privacy rule). Testers send it themselves.
+12. **Templates in Part 1:** quasi1d_nozzle, nozzle_axi, external_2d (nozzles first: the users are propulsion people).
+   The chat lists other templates as "open in the workbench for now". Part 2 (next stage file): 3D templates,
+   geometry_2d / own CAD and imported_mesh in the chat, the installer's tick box for local AI, online provider in the
+   chat, parametric sweeps ("thrust from 5 to 20 bar").
+13. **Speed and feel:** the brain call runs off the GUI thread (worker thread; it is a network call to localhost) with a
+   "Reading your request..." line and Cancel; the model is loaded in the background when the chat opens (one tiny
+   request, `keep_alive`), so the first real answer is not the slow one. Answers appear as cards, not walls of text.
+14. **Safety stays as built:** every value through review.py; a model never runs anything; expensive runs need the
+   same confirmation as the connector; text from files is data. Add an intent-level rule: a model's template choice
+   must be traceable to the text, like options.
+
+## Parts (all in this session, in this order)
+
+1. **Chat engine without Qt** (`aeroflowsim/chat/`): conversation model and storage (chat.jsonl, load / save, schema
+   version), intent schema + parsing + review (reusing assistant/), template chooser (rules + model, traced), run plan
+   builder (inputs with sources, defaults listed, smart-rule suggestions with reasons, estimates), result-request
+   catalogue mapped to api / post, answer templates (numbers in display units), trust-panel data (checks, verdict,
+   theory, GCI status, validation status). Tests for every template of Part 1 and every walk-through action, with a
+   fake provider (no network) AND the rules provider.
+2. **Guided mode**: missing-input questions as chips and inline forms from schema.toml (panel_model.py), works with
+   no AI. Tests: a full nozzle case from first sentence to answer with only chips.
+3. **Chat GUI** (`gui/chat_window.py` + logic in `gui/chat_logic.py`, no Qt in the logic): message list with cards
+   (plan, progress with Stop / Cancel, result, pictures, trust panel, chips, feedback), input box, sidebar, menu
+   entry, Chat / Workbench switch, one Project and one job runner shared with the workbench, themes and units.
+   pytest-qt tests of every walk-through action (tests/gui/test_chat_gui.py). Screenshots light and dark
+   (tools/screenshots.py) - ask before showing any AI company or model family name in them.
+4. **Local AI setup**: hardware detection, brain suggestion, Set up local AI page, background model loading, CLAUDE.md
+   rule 12 update, privacy tests. Measure one full chat session with the Standard brain on this computer (processor
+   only and with the card) and report the times.
+5. **Docs and finish**: user guide chapter "The AI chat" (first page a tester reads: three example conversations,
+   what it can and cannot do, privacy table, how to set up the local AI, what to do when it misunderstands),
+   theory manual section on the intent and trust panel, developer guide (how a new template appears in the chat
+   without code), gap register, CHANGELOG, docs/roadmap/README.md, and the Part 2 stage file. Full fast tests,
+   GUI tests, quick validation (no validated number may change).
+
+## Quality gates
+
+* All tests pass (fast, GUI). No Qt in aeroflowsim/chat/. Privacy tests updated and passing. The chat works with no
+  AI installed. No validated number changes. A new template or input reaches the chat without code changes (tested
+  with a temporary extra template, as the connector test does).
+* Every number in a chat answer comes from AeroFlowSim's results, never from the model (tested: a fake model that
+  writes numbers in its text cannot change the answer).
+
+## Done when (check every line with evidence)
+
+1. A tester with no manual can: start a chat, type a nozzle or airfoil request, approve the plan, watch the run,
+   get the numbers, three kinds of pictures and the trust panel, ask a follow-up and compare, all without the
+   workbench; and switch to the workbench and back on the same project.
+2. The same works in guided mode with no AI.
+3. The sidebar opens, renames, duplicates and deletes (to the recycle bin) chats; chats survive closing the program.
+4. Set up local AI detects the hardware, suggests a brain, and gets a working local AI with clicks only; rule 12 and
+   the privacy tests say exactly what may use the network.
+5. Docs, gap register, CHANGELOG, roadmap README, Part 2 stage file and the ledger are written; all committed.
+
+At the end give the user a plain-language summary: what a tester sees step by step, what you decided and why (one
+sentence each), the walkthrough of the most important new module (CLAUDE.md rule 15), measured times, the gap
+register changes, and what to check by hand before sending it to testers.
+
+---
+
+## Ledger (progress log)
+
+### Ledger entry 0 (4 Dec 2026): plan written
+* Written at the end of the session that tested local models on 16 GB laptops and fixed the local provider
+  (commits f3edcc7, 9e50c41; gap register rows of 3-4 Dec 2026).
+* Open when written: the fix for the intermittent GUI test crash (access violation in `theme.apply_theme`, a
+  closed 3D view keeping pyvistaqt's GL surface handle) is on branch `refs/heads/claude/festive-chebyshev-065727`,
+  not yet merged into `wip/wing-cgrid`. Without it a full GUI test run can crash; do not merge it yourself - ask the
+  user, or treat such a crash as known.
