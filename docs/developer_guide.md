@@ -134,6 +134,12 @@ Every edit is one undoable input change.
   edges: the edge with the smallest exact distance, within 8 pixels.
 - The view needs OpenGL; Qt's "offscreen" platform has none, so GUI tests use a real (or virtual,
   Xvfb) display - see `tests/gui/conftest.py` and the CI workflow.
+- Closing a view: always `close_plotter(plotter)` (`vtk_view.py`), never only `plotter.close()`. pyvistaqt keeps
+  Python handles to the widget's OpenGL context and its surface; when the window is deleted, PySide does not
+  notice that the surface died, and a widget made later at the same address comes back as the old
+  `QOffscreenSurface` object, or the program crashes (access violation, e.g. in `app.setStyleSheet`).
+  `close_plotter` drops those handles. Every view class needs a `close_view()` (or `close_views()`) that the
+  main window's `closeEvent` calls. Test: `tests/gui/test_view_cleanup.py`.
 
 2D results (Results step): the same `MeshView` shows a field per cell (`show_mesh(mesh, values, title,
 cmap=..., clim=..., keep_camera=True)`), with room under the drawing for the horizontal colour bar; a click
@@ -350,6 +356,8 @@ changes are written. The 2D and 3D imported meshes share it.
   (mesh, click a cell, automatic re-mesh, undo/redo, run and reopen, cancel, theme; geometry
   workspace: click, name, undo, sketch, every tool, import -> name -> refine -> mesh).
   Preferences go to a temporary INI file, never the user's own.
+  pytest-qt only calls `deleteLater()` on a test's windows; the autouse fixture `delete_closed_widgets` in
+  `tests/gui/conftest.py` really deletes them at the end of the test, so no window lives on into later tests.
 
 Run them all: `.venv\Scripts\python.exe -m pytest` (test windows appear briefly on Windows).
 
