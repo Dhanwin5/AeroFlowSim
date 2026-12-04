@@ -25,7 +25,10 @@ from aeroflowsim.project import Project  # noqa: E402
 
 from .test_geometry3d_gui import COARSE, _wait_job, window  # noqa: E402,F401
 
-SPHERE = {**COARSE, "half_domain": True, "mach": 3.0, "max_iter": 1_000_000}   # Stop ends these runs
+# Only Stop may end these runs: no iteration limit, and a residual tolerance they never reach (the smallest allowed).
+# With the default 1e-6 the coarse run could converge before a Stop pressed after 30 iterations arrived, when the GUI
+# fell behind the helper process on a busy computer (full test run of 4 Dec 2026: status "converged", not "stopped").
+SPHERE = {**COARSE, "half_domain": True, "mach": 3.0, "max_iter": 1_000_000, "tol": 1e-15}
 
 
 def _chips(window):
