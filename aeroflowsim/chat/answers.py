@@ -37,13 +37,33 @@ def _num(value, digits=8):
     return float(f"{value:.{digits}g}") if math.isfinite(value) else None
 
 
+def readable(value, unit, digits=4, prefs=None) -> tuple[str, str]:
+    """(text, unit) as the workbench writes a number (gui.logic.readable, display units), but never "2.165e+04":
+    numbers from 1,000 up to a million are written out (21650)."""
+    from aeroflowsim.gui.logic import readable as workbench
+    text, shown = workbench(value, unit, digits, prefs=prefs)
+    if "e+0" in text:
+        try:
+            number = float(text)
+        except ValueError:
+            return text, shown
+        if 1e3 <= abs(number) < 1e6:
+            text = f"{number:.0f}"
+    return text, shown
+
+
 def label_of(name: str) -> str:
     """A readable name of a key number ("F_vacuum" -> "Thrust (vacuum)"), from the workbench's own labels."""
     from aeroflowsim.gui.logic import KEY_RESULTS
     labels = dict(KEY_RESULTS)
     labels.update({"mdot_theory": "Mass flow (isentropic theory)", "M_throat": "Throat Mach number",
                    "T_exit": "Exit temperature", "u_exit": "Exit velocity", "area_ratio": "Area ratio",
-                   "Cf": "Thrust coefficient Cf", "lift": "Lift per unit span", "drag": "Drag per unit span"})
+                   "Cf": "Thrust coefficient Cf", "lift": "Lift per unit span", "drag": "Drag per unit span",
+                   "mdot_inlet": "Mass flow at the inlet", "mdot_throat": "Mass flow at the throat",
+                   "mdot_exit": "Mass flow at the exit", "d_inlet": "Inlet diameter", "d_throat": "Throat diameter",
+                   "d_exit": "Exit diameter", "length": "Nozzle length", "x_throat": "Throat position",
+                   "A_ref": "Reference area", "L_ref": "Reference length", "q_inf": "Free-stream dynamic pressure",
+                   "Fx": "Force x", "Fy": "Force y"})
     return labels.get(name, name.replace("_", " "))
 
 
@@ -69,7 +89,6 @@ def run_record(project, payload, run_number, snapshot=None) -> dict:
 
 def number_rows(record, asked=(), prefs=None) -> list:
     """[{"label", "value", "unit", "asked", "setup"}] in display units; asked numbers first, set-up numbers last."""
-    from aeroflowsim.gui.logic import readable
     rows = []
     for name, (value, unit) in (record.get("key_numbers") or {}).items():
         if value is None:
@@ -289,7 +308,6 @@ def picture(project, kind, field=None, snapshot=None, prefs=None) -> tuple[bytes
 
 def compare_rows(a, b, prefs=None, case=None) -> dict:
     """Two run records side by side: {"numbers": [...], "inputs": [...]} in display units."""
-    from aeroflowsim.gui.logic import readable
     numbers = []
     na, nb = a.get("key_numbers") or {}, b.get("key_numbers") or {}
     for name in [k for k in na if k in nb and k not in SETUP_NUMBERS]:

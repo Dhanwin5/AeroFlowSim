@@ -230,3 +230,28 @@ register changes, and what to check by hand before sending it to testers.
   template chip, Use these values, Run; numbers, trust panel, chat.jsonl), plus the guided runs of every other
   walk-through test (they all use the RulesBrain unless they test a model).
 * Next: Part 3, the chat GUI.
+
+### Ledger entry 3 (4 Dec 2026): Part 3, the chat GUI
+* Done: `gui/chat_logic.py` (no Qt: one view function per card kind, sidebar rows / search / rename / duplicate
+  targets, delete question) and `gui/chat_window.py` (ChatPage: sidebar + conversation; Card drawn from a CardView;
+  GuiHost = the main window as the chat's Host: ONE Project, ONE job runner, the undo stack; the brain read in a
+  thread with a local event loop and Cancel; warm-up thread when a local AI is chosen). Main window: a Chat /
+  Workbench switch (toolbar "Chat", Chat menu: Chat, New chat, Copy feedback; Ctrl+Shift+C / Ctrl+Shift+N), the
+  docks hidden in the chat and restored after, the mode remembered between sessions, the chat follows File > Open /
+  Close, theme and units redraw the cards. Welcome page: "Start a chat". `tasks.Worker.terminate()` and
+  `JobRunner.terminate()` = the chat's Cancel (Stop stays the clean stop between iterations). Own icon "chat".
+  tools/chat_screenshots.py (docs/screenshots/chat/, git-ignored like all screenshots).
+* Design decisions: the chat lives INSIDE the main window (not a second window), so the same project, runner and
+  undo stack are used without any synchronisation code; the inputs the chat sets are saved at once (no "unsaved
+  changes" question in a chat); the chat's Run stops the workbench's automatic re-mesh timer and meshes itself.
+* Found by looking at screenshots and fixed: word-wrapped text and tables were cut off inside the scroll area (cards
+  now get a fixed width and the height their text needs at that width); option buttons wrapped one per line; numbers
+  like 2.165e+04 (now 21650); raw names (mdot_inlet, d_throat) now have labels; the theory row in display units.
+* Verified: tests/gui/test_chat_gui.py 8 passed (switch, welcome, the whole nozzle conversation incl. three
+  pictures, follow-up, out-of-date label, compare, workbench and back, workbench change, feedback, theme; close and
+  reopen the program; stop / continue / cancel of a 2D run; sidebar open / search / rename / duplicate / delete;
+  a slow local AI read in the background and Cancel -> guided; the workbench start imports neither the chat nor the
+  assistant). With test_main_window, test_assistant_gui, test_jobs_qt, privacy, assistant, tasks: 107 passed.
+  tests/test_chat.py 45 passed.
+* No AI company or model name appears in the GUI or the screenshots ("Guided (no AI)" / "Local AI").
+* Next: Part 4, local AI setup.

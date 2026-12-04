@@ -25,7 +25,7 @@ import re
 from dataclasses import dataclass, field
 
 from aeroflowsim.chat import answers, catalogue as cat
-from aeroflowsim.chat.brains import BrainState, RulesBrain
+from aeroflowsim.chat.brains import BrainCancelled, BrainState, RulesBrain
 from aeroflowsim.chat.intent import IntentError, review
 from aeroflowsim.chat.plan import build_plan, value_text
 from aeroflowsim.chat.store import ChatLog, Message, save_feedback
@@ -86,6 +86,11 @@ class Host:
     def open_path(self, path):
         pass
 
+    def read_intent(self, brain, text, state):
+        """Let the brain read a message. The GUI runs a model in a background thread with Cancel (raising
+        brains.BrainCancelled); here it simply waits."""
+        return brain.read(text, state)
+
 
 @dataclass
 class EndedTask:
@@ -116,6 +121,7 @@ class ChatSession:
         self.running = False            # a run started from this chat is going
         self.progress = None            # the live progress Message
         self.problems = []              # lines of chat.jsonl that could not be read
+        self.reported = set()           # fingerprints of workbench results already mentioned
 
     # ------------------------------------------------------------------------------ state
 
@@ -230,6 +236,10 @@ class ChatSession:
         brain, notes = self.brain, []
         from aeroflowsim.assistant.proposal import AssistantError
         try:
+            raw = self.host.read_intent(brain, text, state) if brain.from_model else brain.read(text, state)
+        except BrainCancelled:
+            notes.append("You cancelled the local AI; guided mode read your message instead.")
+            brain = RulesBrain()
             raw = brain.read(text, state)
         except (AssistantError, IntentError, OSError) as error:
             notes.append(f"The local AI could not read that ({error}); guided mode read it instead.")
@@ -671,8 +681,10 @@ class ChatSession:
                      actions=[action("Show the plan", "plan"), action("Run", "run")])
             self.last_values = now
         record = (p.steps.get("run") or {}).get("fingerprint")
-        if record and record not in {r.get("fingerprint") for r in self.runs} and not self.running \
-                and p.load_results() is not None and any(m.kind in ("plan", "result") for m in self.messages):
+        if record and record not in {r.get("fingerprint") for r in self.runs} and record not in self.reported \
+                and not self.running and p.load_results() is not None \
+                and any(m.kind in ("plan", "result") for m in self.messages):
+            self.reported.add(record)
             self.say("There is a newer result from the workbench.",
                      actions=[action("Show its numbers", "result", kind="numbers")])
         return self._since(n0)

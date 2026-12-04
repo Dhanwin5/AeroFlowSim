@@ -42,6 +42,10 @@ class BrainState:
     result_fields: list = field(default_factory=list)
 
 
+class BrainCancelled(Exception):
+    """The user pressed Cancel while the local AI was reading (the chat then reads the message in guided mode)."""
+
+
 class Brain:
     name = "base"
     label = "Base"
@@ -159,4 +163,4 @@ def make_brain(settings):
     return RulesBrain()
 
 
-__all__ = ["Brain", "BrainState", "RulesBrain", "LocalBrain", "FixedBrain", "make_brain", "INTENTS"]
+__all__ = ["Brain", "BrainCancelled", "BrainState", "RulesBrain", "LocalBrain", "FixedBrain", "make_brain", "INTENTS"]

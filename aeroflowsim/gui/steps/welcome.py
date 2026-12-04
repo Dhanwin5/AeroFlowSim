@@ -21,6 +21,10 @@ class WelcomePage(QWidget):
         self.window = window
         logo = QLabel()
         logo.setPixmap(QPixmap(str(LOGO)).scaledToWidth(520, Qt.SmoothTransformation))
+        chat = QPushButton("Start a chat")
+        chat.setObjectName("startchat")
+        chat.setToolTip("Describe a simulation in plain words; AeroFlowSim sets it up, runs it and answers")
+        chat.clicked.connect(lambda: window.new_chat())
         new = QPushButton("New project...")
         new.setToolTip("Choose a template, a name and a place (the template highlighted below is preselected)")
         new.clicked.connect(lambda: window.new_project(self.selected_template()))
@@ -29,7 +33,7 @@ class WelcomePage(QWidget):
         self.import_old = QPushButton("Import old settings...")
         self.import_old.clicked.connect(window.import_old_settings)
         buttons = QHBoxLayout()
-        for b in (new, open_, self.import_old):
+        for b in (chat, new, open_, self.import_old):
             buttons.addWidget(b)
         buttons.addStretch(1)
         self.templates = QListWidget()

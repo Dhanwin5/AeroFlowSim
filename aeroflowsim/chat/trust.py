@@ -100,7 +100,7 @@ def mesh_study(records, asked=()) -> dict:
 def trust_panel(project, payload, records, asked=(), prefs=None, report_path=None) -> dict:
     """{"level", "headline", "rows"} for the panel of the project's current result (see the module text)."""
     from aeroflowsim.checks import run_verdict
-    from aeroflowsim.gui.logic import readable
+    from aeroflowsim.chat.answers import FIELD_TITLES, readable
     from aeroflowsim.runner import max_errors
     result = payload["result"]
     checks = list(payload.get("checks", []))
@@ -142,7 +142,9 @@ def trust_panel(project, payload, records, asked=(), prefs=None, report_path=Non
                 ref = payload["reference"][name].values
                 scale = max(abs(float(v)) for v in ref) if len(ref) else 0.0
                 share = f" ({100 * err / scale:.2g} % of its largest value)" if scale else ""
-                parts.append(f"{name}: {err:.3g} {unit if unit not in ('-', '') else ''}{share}".replace("  ", " "))
+                text, shown = readable(err, unit, 3, prefs=prefs)
+                shown = "" if shown in ("-", "") else f" {shown}"
+                parts.append(f"{FIELD_TITLES.get(name, name)} {text}{shown}{share}")
             rows.append(_row(GREEN, "Theory", "Largest difference to the exact / isentropic solution: "
                              + "; ".join(parts) + ". (Theory is ideal: shocks, 2D effects and viscosity are not in it.)"))
         numbers = result.key_numbers

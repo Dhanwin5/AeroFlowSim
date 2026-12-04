@@ -507,3 +507,56 @@ def test_explain_and_help():
 def test_validation_status_of_a_template():
     rows = validation_rows("external_2d")
     assert rows and all(status == "PASS" for _h, status, _s in rows)
+
+
+# ---------------------------------------------------------------------------------- the window's logic (no Qt)
+
+def test_every_card_of_a_chat_has_a_view(nozzle_chat):
+    from aeroflowsim.gui.chat_logic import card_view
+    session, host = nozzle_chat
+    seen = set()
+    for m in session.messages:
+        view = card_view(m, host.project, host.units)
+        seen.add(view.kind)
+        assert view.role == m.role and view.level in ("info", "ok", "warning", "error")
+        for b in view.buttons + [r["button"] for r in view.rows if r.get("button")]:
+            assert set(b) >= {"label", "action", "args"} and json.dumps(b["args"])
+    assert {"text", "question", "plan", "result", "trust"} <= seen        # (the other kinds: see the next lines)
+    for kind, data in (("picture", {"kind": "contour", "field": "M", "run": 1}),
+                       ("compare", answers.compare_rows(session.runs[0], session.runs[-1], host.units, host.project.case)),
+                       ("file", {"text": "Exported (CSV)", "paths": ["x.csv"], "actions": []}),
+                       ("docs", {"hits": [{"file": "docs/user_guide.md", "section": "Units", "snippet": "..."}]}),
+                       ("progress", {"stage": "Solving", "fraction": 0.5, "iteration": 10, "residual": 1e-3,
+                                     "elapsed": 2.0, "actions": []})):
+        view = card_view(Message("app", kind, data), host.project, host.units)
+        assert view.kind == kind and (view.title or view.lines)
+    assert card_view(Message("app", "picture", {"kind": "contour", "field": "M", "run": 1})).title ==         "Mach number (run 1)"
+    result = card_view(next(m for m in session.messages if m.kind == "result"), host.project, host.units)
+    assert result.table["headers"] == ["Result", "Value", "Unit"] and result.table["bold"][0]
+    assert "e+0" not in json.dumps(result.table["rows"])                 # 21650, never 2.165e+04
+    plan = card_view(next(m for m in session.messages if m.kind == "plan"))
+    assert "Gas" in [r[0] for r in plan.table["rows"]] and plan.main_button
+
+
+def test_sidebar_rows_search_and_names(tmp_path):
+    from datetime import datetime, timedelta
+    from aeroflowsim.gui import chat_logic as cl
+    for name, text, age in (("Old", "quick nozzle", 3), ("New", "NACA 0012 at Mach 0.8", 0)):
+        folder = tmp_path / f"{name}.afsproj"
+        ChatLog(folder).append(Message("user", "text", {"text": text}))
+        when = (datetime.now() - timedelta(days=age)).timestamp()
+        import os
+        os.utime(folder / "chat.jsonl", (when, when))
+    (tmp_path / "Plain.afsproj").mkdir()                                 # a project without a chat: not listed
+    folders = cl.candidate_folders(tmp_path)
+    assert [r.name for r in cl.chat_rows(folders)] == ["New", "Old"]
+    assert [r.name for r in cl.chat_rows(folders, "naca mach")] == ["New"]
+    assert cl.chat_rows(folders, running=tmp_path / "Old.afsproj")[1].status == "running"
+    assert cl.rename_target(tmp_path / "Old.afsproj", " My: nozzle ") == tmp_path / "My_ nozzle.afsproj"
+    with pytest.raises(ValueError):
+        cl.rename_target(tmp_path / "Old.afsproj", "New")
+    assert cl.duplicate_target(tmp_path / "Old.afsproj").name == "Old copy.afsproj"
+    now = datetime(2026, 12, 4, 15, 0)
+    assert cl.when_text(datetime(2026, 12, 4, 9, 5), now) == "09:05"
+    assert cl.when_text(datetime(2026, 12, 3, 9, 5), now) == "Yesterday"
+    assert cl.when_text(datetime(2026, 11, 1), now) == "1 Nov"
