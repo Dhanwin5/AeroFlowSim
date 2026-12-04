@@ -168,6 +168,43 @@ def test_a_model_may_not_put_a_radius_into_a_diameter():
     assert [r.name for r in plain.rows] == ["d_throat"]                          # no clue either way: allowed
 
 
+def test_a_model_may_not_switch_an_on_off_input_the_text_does_not_mention():
+    """3 Dec 2026 trial: a model switched 'Closed (sharp) trailing edge' off for "NACA 0012 at Mach 0.8"."""
+    ctx = context("external_2d")
+    ctx.values.update({"shape": "NACA 4-digit airfoil", "naca4.closed_te": True})
+    text = "NACA 0012 airfoil at Mach 0.8 and 1.25 degrees angle of attack"
+    unasked = review_proposals(ctx, [Proposal("naca4.closed_te", False), Proposal("mach", 0.8)], from_model=True,
+                               text=text)
+    assert [r.name for r in unasked.rows] == ["mach"]
+    assert len(unasked.rejected) == 1 and "on or off" in unasked.rejected[0].message
+    asked = review_proposals(ctx, [Proposal("naca4.closed_te", False)], from_model=True,
+                             text="NACA 0012 with a blunt, not closed, trailing edge")
+    assert [r.name for r in asked.rows] == ["naca4.closed_te"]
+    same = review_proposals(ctx, [Proposal("naca4.closed_te", True)], from_model=True, text=text)
+    assert same.unchanged == ["naca4.closed_te"] and not same.rejected          # the current value: not a choice
+    rules = review_proposals(ctx, [Proposal("naca4.closed_te", False)], text=text)   # not from a model: allowed
+    assert [r.name for r in rules.rows] == ["naca4.closed_te"]
+
+
+def test_the_local_provider_asks_for_no_thinking_and_retries_without_it_if_refused(monkeypatch):
+    from aeroflowsim.assistant import net
+    from aeroflowsim.assistant.local import LocalModelProvider
+    sent = []
+
+    def fake_post(url, payload, headers=None, *, use_proxy=True):
+        sent.append(dict(payload))
+        if "think" in payload:
+            raise AssistantError("The server answered with an error (HTTP 400).")
+        return {"message": {"content": '{"proposals": []}'}}
+
+    monkeypatch.setattr(net, "post_json", fake_post)
+    assert LocalModelProvider("m").propose("Mach 3", context()) == []
+    assert sent[0]["think"] is False and "think" not in sent[1] and len(sent) == 2
+    monkeypatch.setattr(net, "post_json", lambda *a, **k: (_ for _ in ()).throw(AssistantError("HTTP 500")))
+    with pytest.raises(AssistantError):                                         # other errors are not retried
+        LocalModelProvider("m").propose("Mach 3", context())
+
+
 def test_the_local_provider_forces_the_answer_layout_and_caps_its_length(monkeypatch):
     """3 Dec 2026 trial: a 4B model answered in its own layout (3 of 5 discarded) and a 1.7B model wrote 51 200
     tokens for 6 minutes. Ollama gets the answer's JSON schema and a token cap; a cut-off answer is discarded."""

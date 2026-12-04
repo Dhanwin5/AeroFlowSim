@@ -37,6 +37,10 @@ def reading_window(messages) -> int:
     return max(MIN_WINDOW, min(MAX_WINDOW, window))
 
 
+# "think": False - "thinking" models (qwen3, Nemotron) otherwise first write a hidden chain of reasoning before the
+# answer. Filling a form needs none, and it costs time on a laptop (measured in the theory manual, section 15).
+
+
 def answer_layout(field_names) -> dict:
     """JSON schema of the answer, given to Ollama as "format" (structured outputs).
 
@@ -82,11 +86,16 @@ class LocalModelProvider(AssistantProvider):
         self.notes = []
         messages = build_messages(description, context, compact=True)
         fields = [d["field"] for d in context.definitions(compact_for=description)]     # the inputs it is shown
-        answer = net.post_json(self.url, {"model": self.model, "messages": messages, "stream": False,
-                                          "format": answer_layout(fields),
-                                          "options": {"temperature": 0, "num_ctx": reading_window(messages),
-                                                      "num_predict": ANSWER_TOKENS}},
-                               use_proxy=False)
+        request = {"model": self.model, "messages": messages, "stream": False, "format": answer_layout(fields),
+                   "think": False,
+                   "options": {"temperature": 0, "num_ctx": reading_window(messages), "num_predict": ANSWER_TOKENS}}
+        try:
+            answer = net.post_json(self.url, request, use_proxy=False)
+        except AssistantError as error:
+            if "HTTP 400" not in str(error):
+                raise
+            del request["think"]                     # a server or model that does not know "think": ask once without
+            answer = net.post_json(self.url, request, use_proxy=False)
         try:
             content = answer["message"]["content"]
         except (KeyError, TypeError):

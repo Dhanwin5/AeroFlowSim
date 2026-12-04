@@ -2424,7 +2424,8 @@ things that judge a typed value: the range and unit in `schema.toml`, and after 
 3. *Traceability*, for a language model only: the number must be one the user wrote, read in some unit of the input's
    quantity ($|x - u(n)| \le 10^{-6}|x|$ for a number $n$ in the text). A model may therefore not supply a number "from
    memory". Fields that are gas properties ($\gamma$, viscosity, $c_p$, ...) are refused for a model. Likewise a gas
-   or a drop-down option a model picks must be named in the text (see "Small local models" below).
+   or a drop-down option a model picks, and an on/off input it switches, must be named in the text (see "Small local
+   models" below).
    For every provider: an input *without* a unit (a ratio, a Mach number) never takes a number the user wrote only with a
    physical unit ("2 mm throat radius" is a length, not a radius ratio of 2). Unit words that are also ordinary words
    ("in", "m") do not count, so "Mach 2 in a duct" still works.
@@ -2506,6 +2507,21 @@ Results, five requests each (right = every wanted value and nothing else in the 
 | 4B | 30 layers on card | 2 (3 discarded) | 5 | 6-13 s |
 | 4B | all on card | 2 (3 discarded) | 5 | 4-9 s |
 | 1.7B | all on card | 0 (one 6-minute loop) | 0 (values missed, nothing wrong set) | 3-9 s |
+
+**No thinking, and on/off inputs traced (4 Dec 2026).** The trial script above told the model not to "think" (Ollama
+`think: false`); the provider itself did not. A thinking model (qwen3, Nemotron) then first writes a hidden chain of
+reasoning, and that counts against the length cap: through the real provider qwen3:4b hit the 1 024-token cap on all 5
+requests (all discarded), Nemotron 3.5 Bolt E4B on 1 of 5 (465-583 tokens on the others instead of 128-234). The
+provider now sends `think: false` (and asks once more without it if a server refuses the field with HTTP 400). Result
+through the real provider, all on an 8 GB card: qwen3:4b 5 of 5 in 4-9 s, Bolt E4B 5 of 5 in 3-12 s.
+
+The Bolt E4B trial (8B parameters, 4B effective, 7.9 GB; 3 Dec 2026) also filled inputs the text never mentions, with
+the reason "N/A". Its numbers were refused (not in the text), but it switched the on/off input "Closed (sharp) trailing
+edge" off for "NACA 0012 at Mach 0.8", which changes the airfoil. The traceability rule (step 3) now covers on/off
+inputs too: a model may switch one only if the text names a distinctive word of its label ("closed trailing edge").
+Bolt E4B on the 16 GB set-ups (before this rule): processor only 5 of 5, 12-66 s, 8.2 GB of RAM; with 7, 35 or all 42
+layers on the card 4 of 5, 3-35 s, but about 3 GB of the card is taken whatever the layer count. It is not better than
+qwen3:4b and needs two to three times the memory.
 
 Memory: the 8B model takes about 6 GB (processor only 5.8 GB of RAM), the 4B about 3.5 GB. The first request after a
 pause is slower (the prompt is read in full); a follow-up reuses the read start of the prompt (prefix cache). With the

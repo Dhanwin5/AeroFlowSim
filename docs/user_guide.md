@@ -650,7 +650,7 @@ Tools > Assistant settings and type the model name. Both run on a laptop with 16
 request: with a graphics card of 4 GB or more, 15-30 s (8B) or 5-13 s (4B); on the processor alone, up to 2 minutes
 (8B) or about 15-75 s (4B). The first answer after starting the computer is slower (the model is loaded). Models
 smaller than 4B are not recommended: they miss values. AeroFlowSim sends a small model only the inputs that matter for your text, so it fits in its memory.
-Always read the table before applying. A model may only use numbers, gases and options your text names; anything else it
+Always read the table before applying. A model may only use numbers, gases and options your text names, and may only switch on or off what your text mentions; anything else it
 suggests is listed as REJECTED under the table, with the reason.
 
 | Provider | Where your text goes | Needs |

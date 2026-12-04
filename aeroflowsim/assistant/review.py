@@ -12,7 +12,7 @@ A proposal becomes a row of the review table only when:
   - the input is used with the current choices (show_if), counting the other proposals;
   - for a language model: the number appears in the user's own text, and the field is not a gas property;
     the text does not call that number a different quantity (a radius is not a diameter);
-    a gas or drop-down option it picks is named in the text;
+    a gas or drop-down option it picks, or an on/off input it switches, is named in the text;
   - an input without a unit never takes a number the user wrote only with a unit ("2 mm" is not a ratio).
 Everything else is REJECTED with a message; nothing is dropped silently. Nothing here changes a project.
 """
@@ -142,7 +142,14 @@ def _named_in_text(p, value, text: str) -> bool:
     A gas by its name or formula ("nitrogen", "N2"); an option by one of its distinctive words ("NACA 0012" names
     "NACA 4-digit airfoil", "wedge" names "Wedge"). A model may not pick a gas or an option the user did not ask for
     (2 Dec 2026 trial: it set gas = air "as the standard gas" for a request that named no gas)."""
-    from aeroflowsim.assistant.context import option_named
+    from aeroflowsim.assistant.context import COMMON_OPTION_WORDS, option_named
+    if p.type == "bool":
+        # An on/off input by a distinctive word of its label: "closed trailing edge" names "Closed (sharp) trailing
+        # edge". 3 Dec 2026 trial: a model switched it off for "NACA 0012 at Mach 0.8", which never mentioned it.
+        from aeroflowsim.assistant.rules import GENERIC, tokens_of
+        label = [t for t in tokens_of(p.label) if len(t) >= 3]
+        distinctive = [t for t in label if t not in GENERIC and t not in COMMON_OPTION_WORDS] or label
+        return bool(set(distinctive) & set(tokens_of(text)))
     if p.type == "gas":
         from aeroflowsim.assistant.rules import GAS_WORDS
         words = [w for w, gas_id in GAS_WORDS.items() if gas_id == value] + [str(value)]
@@ -205,10 +212,11 @@ def review_proposals(context: SchemaContext, proposals, *, from_model=False, tex
                 reject(f"'{p.label}' = {proposal.value} {proposal.unit}: you wrote that number as a {other}, "
                        "a different quantity.")
                 continue
-            if (from_model and p.type in ("gas", "choice") and not _same(context.values.get(p.name), new)
+            if (from_model and p.type in ("gas", "choice", "bool") and not _same(context.values.get(p.name), new)
                     and not _named_in_text(p, new, text)):            # the current value is no choice: "unchanged"
-                reject(f"'{p.label}' = {new}: your text does not name it. The assistant may not choose "
-                       "a gas or an option you did not ask for.")
+                shown = ("on" if new else "off") if p.type == "bool" else new
+                reject(f"'{p.label}' = {shown}: your text does not name it. The assistant may not choose "
+                       "a gas or an option, or switch something on or off, that you did not ask for.")
                 continue
             if p.is_number and dimension_of(p.unit) == "dimensionless" and text:
                 written = _written_only_with_unit(proposal.value, text)
