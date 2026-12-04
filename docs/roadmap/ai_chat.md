@@ -196,3 +196,37 @@ register changes, and what to check by hand before sending it to testers.
   closed 3D view keeping pyvistaqt's GL surface handle) is on branch `refs/heads/claude/festive-chebyshev-065727`,
   not yet merged into `wip/wing-cgrid`. Without it a full GUI test run can crash; do not merge it yourself - ask the
   user, or treat such a crash as known.
+
+### Ledger entry 1 (4 Dec 2026): Part 1, the chat engine (aeroflowsim/chat/)
+* Done: `chat/` (no Qt): store.py (chat.jsonl, format 1, bad lines skipped, newer format refused; feedback.jsonl),
+  catalogue.py (templates in the chat = those with a `chat.toml`, template chooser, key inputs, result kinds),
+  intent.py (the one JSON form, strict parse, review against schema + catalogue + the user's text), brains.py
+  (Guided = rules, Local AI = local.py's server with the forced intent layout, FixedBrain for tests), plan.py (run
+  plan card: inputs with their source, defaults listed, other inputs counted, blocking problems incl. geometry,
+  smart-rule suggestions, time estimate), answers.py (run records, numbers in display units, pictures as PNG,
+  compare, CSV/VTU/report), trust.py ("Can you trust it?": verdict, checks, what to try, theory, mesh independence
+  up to the GCI, validation report rows), session.py (the conversation; Host interface; HeadlessHost for tests and
+  scripts). Chat metadata lives in `cases/<t>/chat.toml`, NOT in schema.toml, because schema.toml is part of the
+  template fingerprint (an edit there would mark every project of the template out of date).
+* Refactors (behaviour unchanged, their tests pass): `checks.run_verdict` (used by api.get_results and the chat),
+  `api.search_docs` as a module function, `LocalModelProvider.ask` + `warm_up` (propose() now calls ask()).
+* Verified: tests/test_chat.py 43 passed (every walk-through action of the engine: new chat, follow-up change,
+  compare, stop and continue, close and reopen, workbench change, no AI / server refused, bad model answer, fake
+  model writing numbers, long run, diverged run, out-of-date and earlier results, finer mesh to GCI, a temporary
+  extra template with a new input); with test_assistant, test_api, test_checks: 184 passed.
+* Anomaly found (pre-existing, not this stage): the external_2d template's default 10 deg Wedge at Mach 2 DIVERGES
+  (iteration 152, trailing corner), also with the smart rules' "Lower CFL" (0.4) and "First-order start" (500). The
+  default diamond airfoil converges. Used as the test of a real diverged run; goes to the gap register.
+* Fixed while testing: the word "mesh" in "check with a finer mesh" chose the imported_mesh template; a result
+  request now never switches template.
+* Next: Part 2 test (chips only), then Part 3 GUI.
+
+### Ledger entry 2 (4 Dec 2026): Part 2, guided mode
+* Done (built with Part 1): with no AI the RulesBrain reads the message; missing key inputs are asked as one
+  question card with chips (template choice, options) and an inline form generated from schema.toml through
+  panel_model (`widget_spec`, `text_to_value`, display units); "Use these values" accepts the defaults, which the
+  plan then lists as "default".
+* Verified: `test_a_nozzle_from_first_sentence_to_answer_with_only_buttons` (first sentence, then only buttons:
+  template chip, Use these values, Run; numbers, trust panel, chat.jsonl), plus the guided runs of every other
+  walk-through test (they all use the RulesBrain unless they test a model).
+* Next: Part 3, the chat GUI.

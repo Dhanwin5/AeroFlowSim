@@ -628,17 +628,14 @@ class Api:
             raise ToolError("The project has no result yet: run it first.")
         result = payload["result"]
         info = getattr(result, "info", None) or {}
-        status = info.get("status") or ("converged" if result.converged else "max_iterations")
+        from aeroflowsim.checks import run_verdict
+        status, verdict = run_verdict(result, payload.get("checks", []))
         if p.status("run") != "ok":
             freshness = "OUT OF DATE: inputs or mesh changed since this run; run again before using these numbers"
         else:
             freshness = "up to date"
         checks = [self._check(c) for c in payload.get("checks", [])]
         failed = [c for c in checks if c["level"] in ("warning", "error")]
-        verdict = {"converged": "converged", "stopped": "stopped (not converged)", "diverged": "DIVERGED",
-                   "max_iterations": "max iterations reached (not converged)"}.get(status, status)
-        if status in ("converged",) and any(c["level"] == "error" for c in failed):
-            verdict = "converged, but a check failed (see failed_checks)"
         out = {"project": project, "verdict": verdict, "results": freshness, "iterations": int(result.iterations),
                "wall_time_s": _num(info.get("wall_time_s"), 4), "failed_checks": failed,
                "known_limits": self._limits(p.case)}
@@ -807,23 +804,30 @@ class Api:
     def search_docs(self, query: str, max_results: int = 5) -> dict:
         """Search the user guide, theory manual and gap register; returns matching sections (file, heading,
         snippet) so limits and methods can be explained with their source."""
-        words = [w for w in re.findall(r"[a-z0-9+]+", str(query).lower()) if len(w) > 1]
-        if not words:
+        if not re.findall(r"[a-z0-9+]{2,}", str(query).lower()):
             raise ToolError("Give some words to search for.")
-        hits = []
-        for name in ("user_guide.md", "theory_manual.md", "gap_register.md"):
-            path = DATA_DIR / "docs" / name
-            if not path.is_file():
-                continue
-            for section in re.split(r"\n(?=#{1,4} )", path.read_text(encoding="utf-8")):
-                low = section.lower()
-                score = sum(low.count(w) for w in words) + 5 * sum(w in low.splitlines()[0] for w in words if low)
-                if score and all(w in low for w in words[:3]):
-                    heading = section.splitlines()[0].lstrip("# ").strip() if section else ""
-                    hits.append((score, name, heading, " ".join(section.split())[:600]))
-        hits.sort(key=lambda h: -h[0])
-        return {"results": [{"file": f"docs/{n}", "section": h, "snippet": s}
-                            for _sc, n, h, s in hits[:max(1, min(int(max_results), 10))]]}
+        return {"results": search_docs(query, max_results)}
+
+
+def search_docs(query: str, max_results: int = 5) -> list:
+    """Sections of the user guide, theory manual and gap register that match the query's words, best first:
+    [{"file", "section", "snippet"}]. Shared by the AI connector and the AI chat."""
+    words = [w for w in re.findall(r"[a-z0-9+]+", str(query).lower()) if len(w) > 1]
+    if not words:
+        return []
+    hits = []
+    for name in ("user_guide.md", "theory_manual.md", "gap_register.md"):
+        path = DATA_DIR / "docs" / name
+        if not path.is_file():
+            continue
+        for section in re.split(r"\n(?=#{1,4} )", path.read_text(encoding="utf-8")):
+            low = section.lower()
+            score = sum(low.count(w) for w in words) + 5 * sum(w in low.splitlines()[0] for w in words if low)
+            if score and all(w in low for w in words[:3]):
+                heading = section.splitlines()[0].lstrip("# ").strip() if section else ""
+                hits.append((score, name, heading, " ".join(section.split())[:600]))
+    hits.sort(key=lambda h: -h[0])
+    return [{"file": f"docs/{n}", "section": h, "snippet": s} for _sc, n, h, s in hits[:max(1, min(int(max_results), 10))]]
 
 
 __all__ = ["Api", "TOOLS", "ToolError", "untrusted"]

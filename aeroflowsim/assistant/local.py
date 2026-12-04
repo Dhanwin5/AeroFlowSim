@@ -86,9 +86,17 @@ class LocalModelProvider(AssistantProvider):
         self.notes = []
         messages = build_messages(description, context, compact=True)
         fields = [d["field"] for d in context.definitions(compact_for=description)]     # the inputs it is shown
-        request = {"model": self.model, "messages": messages, "stream": False, "format": answer_layout(fields),
-                   "think": False,
+        return parse_provider_json(self.ask(messages, answer_layout(fields)))
+
+    def ask(self, messages, layout, keep_alive=None) -> str:
+        """One request to the local server with a forced answer layout; returns the answer text (still untrusted).
+
+        Also used by the AI chat (aeroflowsim/chat/brains.py) with the intent layout, so that all network code stays
+        in this package (net.py)."""
+        request = {"model": self.model, "messages": messages, "stream": False, "format": layout, "think": False,
                    "options": {"temperature": 0, "num_ctx": reading_window(messages), "num_predict": ANSWER_TOKENS}}
+        if keep_alive is not None:
+            request["keep_alive"] = keep_alive
         try:
             answer = net.post_json(self.url, request, use_proxy=False)
         except AssistantError as error:
@@ -103,4 +111,9 @@ class LocalModelProvider(AssistantProvider):
         if isinstance(answer, dict) and answer.get("done_reason") == "length":
             raise AssistantError(f"The model wrote more than {ANSWER_TOKENS} tokens without finishing (it may be "
                                  "stuck in a loop); the answer was discarded. Try again, or choose a larger model.")
-        return parse_provider_json(content)
+        return content
+
+    def warm_up(self, keep_alive="30m"):
+        """Load the model into memory now (one tiny request), so the user's first real question is not the slow one."""
+        request = {"model": self.model, "messages": [], "stream": False, "keep_alive": keep_alive}
+        net.post_json(self.url, request, use_proxy=False)

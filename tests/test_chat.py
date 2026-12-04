@@ -1,0 +1,509 @@
+# AeroFlowSim - open-source CFD for nozzle aerodynamics and propulsion
+# Copyright (C) 2026 Dhanwin Mehta
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+"""The AI chat engine (aeroflowsim/chat/, AI chat stage): no Qt, guided mode with no AI, the intent form and its review,
+the run plan, results on demand, the trust panel, and the user's next actions (new chat, follow-up change, stop and
+continue, close and reopen, workbench changes, no AI, a bad model answer, long / diverged / out-of-date runs).
+
+No network and no model: brains.FixedBrain answers as a model would; HeadlessHost runs synchronously."""
+
+import json
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from aeroflowsim.chat import answers, catalogue as cat
+from aeroflowsim.chat.brains import FixedBrain, LocalBrain, RulesBrain, make_brain
+from aeroflowsim.chat.intent import IntentError, RawIntent, parse, review
+from aeroflowsim.chat.session import ChatSession, HeadlessHost, finer_mesh_inputs, project_name
+from aeroflowsim.chat.store import ChatLog, Message, feedback_text, save_feedback
+from aeroflowsim.chat.trust import mesh_study, trust_panel, validation_rows
+
+PROJECT_DIR = Path(__file__).resolve().parent.parent
+CHAT_DIR = PROJECT_DIR / "aeroflowsim" / "chat"
+
+
+def chat(tmp_path, brain=None, catalogue=None, **host_args):
+    host = HeadlessHost(tmp_path / "ws", **host_args)
+    session = ChatSession(host, brain, catalogue)
+    host.session = session
+    return session, host
+
+
+def kinds(messages):
+    return [m.kind for m in messages]
+
+
+def last(session, kind):
+    return next(m for m in reversed(session.messages) if m.kind == kind)
+
+
+def press(session, kind, label):
+    """Click the button `label` of the last card of this kind (as the GUI does)."""
+    card = last(session, kind)
+    buttons = card.data.get("actions", []) + card.data.get("chips", [])
+    for row in card.data.get("rows", []):
+        if row.get("action"):
+            buttons.append(row["action"])
+    button = next(b for b in buttons if b["label"] == label)
+    return session.act(button["action"], button["args"], button["label"])
+
+
+# ---------------------------------------------------------------------------------- the package
+
+def test_the_chat_package_has_no_qt_and_no_network_code():
+    for path in CHAT_DIR.glob("*.py"):
+        text = path.read_text(encoding="utf-8")
+        for word in ("PySide6", "QtCore", "import pyvista", "import vtk", "from vtk", "import socket", "urllib",
+                     "import requests", "http://", "https://", "aeroflowsim.assistant import net", "import net"):
+            assert word not in text, f"{path.name}: {word}"
+    code = ("import sys\nimport aeroflowsim.chat.session, aeroflowsim.chat.trust\n"
+            "print('QT', [m for m in sys.modules if m.startswith(('PySide6', 'pyvista', 'vtk'))])\n")
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, cwd=PROJECT_DIR)
+    assert "QT []" in done.stdout, done.stdout + done.stderr
+
+
+def test_store_round_trip_bad_lines_and_newer_format(tmp_path):
+    log = ChatLog(tmp_path)
+    log.append(Message("user", "text", {"text": "hello"}))
+    log.append(Message("app", "plan", {"rows": [1, 2]}))
+    with open(log.path, "a", encoding="utf-8") as f:
+        f.write("{not json\n")
+    messages = log.load()
+    assert [m.kind for m in messages] == ["text", "plan"] and messages[1].data == {"rows": [1, 2]}
+    assert len(log.problems) == 1
+    first = log.path.read_text(encoding="utf-8").splitlines()[0]
+    assert json.loads(first) == {"type": "meta", "format": 1, "app": "AeroFlowSim chat"}
+    log.path.write_text('{"type": "meta", "format": 99}\n', encoding="utf-8")
+    with pytest.raises(ValueError, match="newer AeroFlowSim"):
+        log.load()
+
+
+def test_feedback_is_a_local_file_and_copyable_text(tmp_path):
+    save_feedback(tmp_path, True, "  nice  plan card ", "result of run 1")
+    save_feedback(tmp_path, False, "the picture was too small")
+    text = feedback_text(tmp_path)
+    assert "useful (about: result of run 1): nice plan card" in text and "not useful: the picture was too small" in text
+
+
+# ---------------------------------------------------------------------------------- catalogue
+
+def test_part_one_templates_are_in_the_chat_and_others_are_not():
+    templates = cat.templates()
+    assert {n for n, t in templates.items() if t.in_chat} == {"quasi1d_nozzle", "nozzle_axi", "external_2d"}
+    assert not templates["nozzle_3d"].in_chat and not templates["geometry_2d"].in_chat
+
+
+@pytest.mark.parametrize("text, chosen, candidates, elsewhere", [
+    ("Nitrogen nozzle, 10 bar, 300 K, 2 mm throat, what thrust?", None, {"quasi1d_nozzle", "nozzle_axi"}, None),
+    ("axisymmetric nozzle at 20 bar", "nozzle_axi", None, None),
+    ("quick 1D estimate of a thruster", "quasi1d_nozzle", None, None),
+    ("NACA 0012 at Mach 0.8", "external_2d", None, None),
+    ("10 degree wedge at Mach 2", "external_2d", None, None),
+    ("a 3D nozzle with a plume", None, set(), "nozzle_3d"),
+    ("hello", None, set(), None),
+])
+def test_template_chooser(text, chosen, candidates, elsewhere):
+    choice = cat.choose_template(text, cat.templates())
+    assert choice.chosen == chosen and choice.elsewhere == elsewhere
+    if candidates is not None:
+        assert set(choice.candidates) == candidates
+
+
+def test_key_inputs_are_the_operating_conditions_and_top_level_choices():
+    t = cat.templates()
+    q = t["quasi1d_nozzle"].case
+    from aeroflowsim.parameters import defaults
+    names = [p.name for p in cat.key_inputs(q, defaults(q.parameters()))]
+    assert names == ["geometry_source", "p0", "T0", "p_back", "gas"]
+    e = t["external_2d"].case
+    names = [p.name for p in cat.key_inputs(e, defaults(e.parameters()))]
+    assert names[:1] == ["shape"] and {"gas", "mach", "p_inf", "T_inf", "alpha"} <= set(names)
+    assert not any(n in names for n in ("cfl", "max_iter", "mesh_type", "domain_shape"))
+
+
+@pytest.mark.parametrize("text, kind, field, numbers", [
+    ("show me the Mach number", "contour", "M", []),
+    ("plot the wall pressure", "wall", "p", []),
+    ("what thrust?", "numbers", None, ["F_vacuum"]),
+    ("residual history please", "residuals", None, []),
+    ("can I trust it?", "trust", None, []),
+    ("check with a finer mesh", "finer_mesh", None, []),
+    ("compare the two runs", "compare", None, []),
+    ("temperature along the axis", "axis", "T", []),
+])
+def test_result_requests(text, kind, field, numbers):
+    assert cat.request_kind(text) == kind
+    if field:
+        assert cat.field_of(text) == field
+    for n in numbers:
+        assert n in cat.asked_numbers(text)
+
+
+def test_a_new_template_with_a_chat_file_reaches_the_chat_without_code(tmp_path):
+    cases = tmp_path / "cases"
+    shutil.copytree(PROJECT_DIR / "cases" / "quasi1d_nozzle", cases / "widget_duct",
+                    ignore=shutil.ignore_patterns("__pycache__", "test_case.py"))
+    schema = cases / "widget_duct" / "schema.toml"
+    schema.write_text(schema.read_text(encoding="utf-8").replace('name = "Quasi-1D nozzle"', 'name = "Widget duct"')
+                      + '\n[[input]]\nkey = "spin"\nlabel = "Widget spin rate"\ntype = "float"\nunit = "-"\n'
+                        'default = 1.0\nmin = 0.0\nmax = 10.0\ngroup = "Operating conditions"\nstep = "setup"\n',
+                      encoding="utf-8")
+    (cases / "widget_duct" / "chat.toml").write_text('[chat]\nwords = ["widget"]\nnote = "test"\n', encoding="utf-8")
+    templates = cat.templates(cases)
+    assert templates["widget_duct"].in_chat
+    session, host = chat(tmp_path, catalogue=templates)
+    session.send("widget duct with widget spin rate 3")
+    assert host.project.case.name == "widget_duct" and host.project.values["spin"] == 3.0
+    question = last(session, "question")
+    assert "spin" not in [f["key"] for f in question.data["form"]]       # given in the text: not asked again
+    session.act("fill", {"form": True})
+    rows = {r["key"]: r for r in last(session, "plan").data["rows"]}
+    assert rows["spin"]["value"] == "3" and rows["spin"]["source"] == "text"
+
+
+# ---------------------------------------------------------------------------------- intent
+
+def answer(intent="change_inputs", template=None, proposals=(), kind=None, field=None):
+    return json.dumps({"intent": intent, "template": template, "proposals": list(proposals),
+                       "result_request": {"kind": kind, "field": field}})
+
+
+def test_intent_parsing_is_strict():
+    assert parse(answer()).intent == "change_inputs"
+    for bad in ("not json", "{}", json.dumps({"intent": "run"}),
+                answer().replace('"change_inputs"', '"delete_everything"'),
+                json.dumps({"intent": "run", "template": None, "proposals": [], "result_request": {"kind": None},
+                            }),
+                json.dumps({"intent": "run", "template": None, "proposals": [{"field": "p0"}],
+                            "result_request": {"kind": None, "field": None}}),
+                json.dumps({"intent": "run", "template": None, "proposals": [], "extra": 1,
+                            "result_request": {"kind": None, "field": None}})):
+        with pytest.raises(IntentError):
+            parse(bad)
+
+
+def test_the_review_of_a_models_intent():
+    from aeroflowsim.assistant.context import SchemaContext
+    from aeroflowsim.assistant.proposal import Proposal
+    from aeroflowsim.parameters import defaults
+    templates = cat.templates()
+    case = templates["quasi1d_nozzle"].case
+    ctx = SchemaContext(case.parameters(), defaults(case.parameters()))
+    raw = RawIntent("change_inputs", "external_2d",
+                    [Proposal("p0", 99, "bar", "from memory"), Proposal("p0", 20, "bar", "20 bar")],
+                    "delete_files", "secret_field")
+    text = "now 20 bar please"
+    checked = review(raw, text, context=ctx, catalogue=templates, result_fields=["M", "p"], from_model=True)
+    assert checked.template is None                          # not named in the text
+    assert [(r.name, r.new) for r in checked.review.rows] == [("p0", 2e6)]     # 99 bar is not in the text: refused
+    assert any("not in your text" in n for n in checked.notes)
+    assert checked.kind is None and checked.field is None
+    ok = review(RawIntent("ask_result", None, [], "contour", "M"), "show Mach", context=ctx, catalogue=templates,
+                result_fields=["M", "p"], from_model=True)
+    assert (ok.intent, ok.kind, ok.field) == ("ask_result", "contour", "M")
+
+
+def test_the_intent_layout_forces_the_form():
+    from aeroflowsim.chat.intent import layout
+    schema = layout(["quasi1d_nozzle"], ["p0", "T0"], ["M"])
+    assert schema["required"] == ["intent", "proposals", "result_request", "template"]
+    assert schema["properties"]["template"]["enum"] == ["quasi1d_nozzle", None]
+    assert schema["properties"]["proposals"]["items"]["properties"]["field"]["enum"] == ["T0", "p0"]
+
+
+def test_project_names_from_the_first_message():
+    assert project_name("Nitrogen nozzle, 10 bar, 300 K, 2 mm throat, what thrust?", "x") == \
+        "Nitrogen nozzle 10 bar 300 K 2 mm throat"
+    assert project_name("??", "Quasi-1D nozzle") == "Quasi-1D nozzle"
+
+
+# ---------------------------------------------------------------------------------- whole chats (guided mode)
+
+@pytest.fixture(scope="module")
+def nozzle_chat(tmp_path_factory):
+    """A whole guided chat, from the first sentence to the answer with only buttons: quasi-1D nozzle."""
+    tmp = tmp_path_factory.mktemp("chat")
+    session, host = chat(tmp)
+    session.send("Nitrogen nozzle, 10 bar, 300 K, 2 mm throat, 6 mm exit diameter, 8 mm inlet diameter, what thrust?")
+    press(session, "question", "Quasi-1D nozzle")
+    press(session, "question", "Use these values")
+    press(session, "plan", "Run")
+    return session, host
+
+
+def test_a_nozzle_from_first_sentence_to_answer_with_only_buttons(nozzle_chat):
+    session, host = nozzle_chat
+    p = host.project
+    assert p.case.name == "quasi1d_nozzle" and p.values["p0"] == 1e6 and p.values["T0"] == 300.0
+    assert p.values["d_throat"] == 0.002 and p.values["gas"] == "N2" and p.status("run") == "ok"
+    plan = next(m for m in session.messages if m.kind == "plan")
+    rows = {r["key"]: r for r in plan.data["rows"]}
+    assert rows["p0"]["source"] == "text" and rows["p0"]["value"] == "1000" and rows["p0"]["unit"] == "kPa"
+    assert rows["half_angle_div"]["source"] == "default"               # defaults listed openly
+    assert plan.data["others"]["count"] > 0 and not plan.data["problems"]
+    result = last(session, "result")
+    record = result.data["record"]
+    assert record["status"] == "converged" and record["snapshot"] == "Chat run 1"
+    numbers = answers.number_rows(record, result.data["asked"], host.units)
+    assert numbers[0]["asked"] and numbers[0]["key"].startswith("F_")    # the asked thrust first
+    payload = p.load_results()
+    assert record["key_numbers"]["F_vacuum"][0] == pytest.approx(payload["result"].key_numbers["F_vacuum"][0], 1e-6)
+    trust = last(session, "trust").data
+    assert trust["rows"][0]["title"] == "Verdict" and trust["rows"][0]["level"] == "ok"
+    titles = [r["title"] for r in trust["rows"]]
+    assert "Theory" in titles and "Mesh independence" in titles and "Validation" in titles
+    mesh_row = next(r for r in trust["rows"] if r["title"] == "Mesh independence")
+    assert mesh_row["level"] == "warning" and "Not checked" in mesh_row["text"]
+    assert trust["level"] == "warning"                                  # never more confident than the checks
+    assert (p.folder / "chat.jsonl").is_file()
+
+
+def test_pictures_numbers_and_files_on_demand(nozzle_chat):
+    session, host = nozzle_chat
+    for text, kind in (("show me the Mach number", "picture"), ("residual history", "picture"),
+                       ("what is the mass flow?", "result"), ("can I trust it?", "trust"),
+                       ("export a csv", "file")):
+        out = session.send(text)
+        assert out[-1].kind == kind, (text, kinds(out))
+    p = host.project
+    for kind in answers.available_pictures(p, "Chat run 1"):
+        png, title = answers.picture(p, kind, None, "Chat run 1", host.units)
+        assert png[:4] == b"\x89PNG" and title
+    assert Path(last(session, "file").data["paths"][0]).is_file()
+
+
+def test_follow_up_change_keeps_the_old_run_and_compares(nozzle_chat):
+    session, host = nozzle_chat
+    out = session.send("now at 30 bar")
+    assert out[-1].kind == "plan" and "kept as \"Chat run 1\"" in out[-1].data["note"]
+    assert host.project.values["p0"] == 3e6
+    first = session.runs[0]
+    assert answers.freshness(host.project, first) == "out_of_date"     # old results never shown as current
+    press(session, "plan", "Run")
+    assert answers.freshness(host.project, session.runs[0]) == "earlier"
+    assert answers.freshness(host.project, session.runs[-1]) == "current"
+    out = session.send("compare")
+    data = out[-1].data
+    assert out[-1].kind == "compare" and data["a"] == 1 and data["b"] == 2
+    labels = [r["label"] for r in data["inputs"]]
+    assert labels == ["Total (chamber) pressure"]
+    thrust = next(r for r in data["numbers"] if r["label"] == "Thrust (vacuum)")
+    assert thrust["change"].startswith("+")
+    png, _t = answers.picture(host.project, "contour", "M", "Chat run 1", host.units)   # the earlier run's picture
+    assert png[:4] == b"\x89PNG"
+
+
+def test_close_and_reopen_the_chat(nozzle_chat, tmp_path):
+    session, host = nozzle_chat
+    from aeroflowsim.project import Project
+    host2 = HeadlessHost(tmp_path)
+    host2.project = Project.open(host.project.folder)
+    again = ChatSession(host2)
+    host2.session = again
+    again.open()
+    stored = [m for m in session.messages if m.kind != "progress"]
+    assert [m.kind for m in again.messages] == [m.kind for m in stored]
+    assert len(again.runs) == len(session.runs) and not again.problems
+    out = again.send("show me the pressure")
+    assert out[-1].kind == "picture" and out[-1].data["field"] == "p"
+
+
+def test_a_workbench_change_shows_in_the_chat(nozzle_chat):
+    session, host = nozzle_chat
+    host.project.set_value("T0", 350.0)                 # as if typed in the workbench's Setup step
+    out = session.sync()
+    assert out and "Changed in the workbench" in out[-1].data["text"] and "350" in out[-1].data["text"]
+    assert session.sources["T0"][0] == "workbench"
+    assert session.sync() == []                         # reported once
+
+
+def test_mesh_independence_with_a_finer_mesh_and_gci(tmp_path):
+    session, host = chat(tmp_path)
+    session.send("quick 1D nozzle at 5 bar")
+    host.project.set_value("n_cells", 100)
+    press(session, "question", "Use these values")
+    press(session, "plan", "Run")
+    for meshes in (2, 3):
+        out = session.send("check with a finer mesh")
+        assert out[-1].kind == "plan" and "Mesh independence check" in out[-1].data["note"]
+        press(session, "plan", "Run")
+        study = mesh_study(session.runs)
+        assert study["meshes"] == meshes and study["cells"] == [100, 200, 400][:meshes]
+    row = next(r for r in last(session, "trust").data["rows"] if r["title"] == "Mesh independence")
+    assert "Grid Convergence Index" in row["text"]
+
+
+def test_finer_mesh_rules_are_generic():
+    t = cat.templates()
+    from aeroflowsim.parameters import defaults
+    axi = t["nozzle_axi"].case
+    values = defaults(axi.parameters())
+    assert finer_mesh_inputs(axi, values)[0] == {"mesh_preset": "Fine"}
+    values["mesh_preset"] = "Fine"
+    changes, text = finer_mesh_inputs(axi, values)
+    assert changes == {} and "finest" in text
+    ext = t["external_2d"].case
+    changes, _text = finer_mesh_inputs(ext, defaults(ext.parameters()))
+    assert set(changes) == {"surface_size"}
+
+
+def test_a_diverged_wedge_gives_no_numbers_and_what_to_try(tmp_path):
+    """A real failure: the template's default 10 deg wedge at Mach 2 diverges (gap register). The chat must show no
+    numbers, a red panel and the smart rules' fixes, and Apply must lead to a new plan, not a run."""
+    session, host = chat(tmp_path)
+    session.send("10 degree wedge at Mach 2 in air")
+    assert host.project.case.name == "external_2d" and host.project.values["shape"] == "Wedge"
+    press(session, "question", "Use these values")
+    press(session, "plan", "Run")
+    record = last(session, "result").data["record"]
+    assert record["status"] == "diverged" and record["key_numbers"] == {}
+    trust = last(session, "trust").data
+    assert trust["level"] == "error" and trust["headline"].startswith("No")
+    assert any(r["title"] == "What to try: Lower CFL" for r in trust["rows"])
+    press(session, "trust", "Apply")
+    plan = last(session, "plan").data
+    assert {r["key"]: r["source"] for r in plan["rows"]}.get("cfl", "rule") == "rule"
+    assert host.project.values["cfl"] == 0.4 and host.project.load_results()["result"].info["status"] == "diverged"
+
+
+def test_an_airfoil_chat_stop_and_continue(tmp_path):
+    session, host = chat(tmp_path, stop_after=40)
+    session.send("diamond airfoil at Mach 2 in air")
+    assert host.project.case.name == "external_2d" and host.project.values["shape"] == "Diamond airfoil"
+    press(session, "question", "Use these values")
+    press(session, "plan", "Run")
+    result = last(session, "result")
+    assert result.data["record"]["status"] == "stopped"
+    assert "Continue the run" in [a["label"] for a in result.data["actions"]]
+    trust = last(session, "trust").data
+    assert trust["rows"][0]["level"] == "warning" and "stopped" in trust["rows"][0]["text"]
+    host.stop_after = None
+    press(session, "result", "Continue the run")
+    record = last(session, "result").data["record"]
+    assert record["status"] == "converged" and record["iterations"] > 40     # carried on from the stopped flow
+    for kind in ("contour", "wall", "axis", "mesh"):
+        png, _title = answers.picture(host.project, kind, "M", None, host.units)
+        assert png[:4] == b"\x89PNG"
+
+
+# ---------------------------------------------------------------------------------- brains
+
+def test_a_fake_model_writing_numbers_cannot_change_the_answer(tmp_path):
+    """Quality gate: every number in an answer comes from AeroFlowSim's results, never from the model."""
+    lying = answer("change_inputs", "quasi1d_nozzle",
+                   [{"field": "p0", "value": 5, "unit": "bar", "reason": "thrust is 987654 N, Isp 4321.5 s"},
+                    {"field": "T0", "value": 900, "unit": "K", "reason": "scorching"}], "numbers", None)
+    session, host = chat(tmp_path, brain=FixedBrain([lying]))
+    session.send("quick 1D nitrogen nozzle at 5 bar, what thrust?")
+    assert host.project.values["T0"] == 293.15                # 900 K is not in the text: refused
+    assert any("not in your text" in m.data.get("text", "") for m in session.messages if m.kind == "text")
+    press(session, "question", "Use these values")
+    press(session, "plan", "Run")
+    shown = json.dumps([m.data for m in session.messages if m.role == "app"])
+    assert "987654" not in shown and "4321.5" not in shown and "scorching" not in shown
+    record = last(session, "result").data["record"]
+    computed = host.project.load_results()["result"].key_numbers
+    assert record["key_numbers"]["F_vacuum"][0] == pytest.approx(computed["F_vacuum"][0], rel=1e-6)
+
+
+def test_a_model_that_answers_badly_falls_back_to_guided_mode(tmp_path):
+    session, host = chat(tmp_path, brain=FixedBrain(["I think the thrust is 5 N!"]))
+    session.send("quick 1D nozzle at 7 bar")
+    assert host.project.values["p0"] == 7e5                   # read by the guided rules instead
+    notes = [m.data["text"] for m in session.messages if m.kind == "text" and m.data.get("level") == "warning"]
+    assert any("guided mode read it instead" in n for n in notes)
+
+
+def test_no_ai_installed_falls_back_to_guided_mode(tmp_path, monkeypatch):
+    from aeroflowsim.assistant import net
+    from aeroflowsim.assistant.config import AssistantSettings
+    from aeroflowsim.assistant.proposal import AssistantError
+
+    def refused(*args, **kwargs):
+        raise AssistantError("Could not reach the server (connection refused).")
+    monkeypatch.setattr(net, "post_json", refused)
+    brain = make_brain(AssistantSettings(enabled=True, provider="local", local_model="qwen3:4b"))
+    assert isinstance(brain, LocalBrain)
+    assert isinstance(make_brain(AssistantSettings()), RulesBrain)       # off: guided mode
+    session, host = chat(tmp_path, brain=brain)
+    session.send("quick 1D nozzle at 7 bar")
+    assert host.project.values["p0"] == 7e5
+    assert any("connection refused" in m.data.get("text", "") for m in session.messages if m.kind == "text")
+
+
+def test_the_local_brain_sends_the_intent_layout_and_only_names(monkeypatch):
+    from aeroflowsim.assistant import net
+    from aeroflowsim.assistant.context import SchemaContext
+    from aeroflowsim.chat.brains import BrainState
+    from aeroflowsim.parameters import defaults
+    sent = {}
+
+    def fake(url, payload, headers=None, use_proxy=True):
+        sent.update(url=url, payload=payload)
+        return {"message": {"content": answer("change_inputs", None,
+                                              [{"field": "p0", "value": 20, "unit": "bar", "reason": "20 bar"}])}}
+    monkeypatch.setattr(net, "post_json", fake)
+    templates = cat.templates()
+    case = templates["quasi1d_nozzle"].case
+    state = BrainState(templates, "quasi1d_nozzle", SchemaContext(case.parameters(), defaults(case.parameters())))
+    raw = LocalBrain("qwen3:4b").read("now 20 bar", state)
+    assert raw.proposals[0].value == 20 and sent["url"].startswith("http://localhost:11434/")
+    request = sent["payload"]
+    assert request["think"] is False and request["format"]["required"] == ["intent", "proposals", "result_request",
+                                                                          "template"]
+    system = request["messages"][0]["content"]
+    assert "Result kinds" in system and "293.15" not in system           # names, never the project's values
+
+
+# ---------------------------------------------------------------------------------- results without a run
+
+def test_a_diverged_run_gives_no_numbers_and_a_red_panel(nozzle_chat):
+    session, host = nozzle_chat
+    from aeroflowsim.results import Result
+    payload = dict(host.project.load_results())
+    result = payload["result"]
+    payload["result"] = Result(fields=result.fields, residuals=list(result.residuals), key_numbers=result.key_numbers,
+                               iterations=10, converged=False, info={"status": "diverged"})
+    record = answers.run_record(host.project, payload, 9)
+    assert record["key_numbers"] == {} and record["verdict"] == "DIVERGED"
+    assert answers.number_rows(record) == []
+    panel = trust_panel(host.project, payload, [record])
+    assert panel["level"] == "error" and panel["headline"].startswith("No")
+
+
+def test_long_runs_say_so_on_the_run_button(tmp_path):
+    session, host = chat(tmp_path)
+    session.send("quick 1D nozzle at 5 bar")
+    host.project.set_value("max_iter", 5_000_000)
+    host.project.set_value("n_cells", 20000)
+    press(session, "question", "Use these values")
+    plan = last(session, "plan").data
+    assert plan["estimate"]["long"] and plan["actions"][0]["label"].startswith("Run (may take up to")
+
+
+def test_geometry_problems_block_the_run_before_it_starts(tmp_path):
+    session, host = chat(tmp_path)
+    session.send("quick 1D nozzle with a 2 mm throat")          # the default inlet is 2 mm too
+    press(session, "question", "Use these values")
+    plan = last(session, "plan").data
+    assert "Geometry" in plan["problems"] and plan["actions"][0]["label"] == "Edit"
+    out = session.act("run")
+    assert out[-1].data["level"] == "error" and host.project.load_results() is None
+
+
+def test_explain_and_help():
+    session = ChatSession(HeadlessHost("unused"))
+    out = session.send("what can you do?")
+    assert out[-1].kind in ("docs", "text")
+    out = session.send("what is the gas library")
+    assert out[-1].kind == "docs" and out[-1].data["hits"][0]["file"].startswith("docs/")
+
+
+def test_validation_status_of_a_template():
+    rows = validation_rows("external_2d")
+    assert rows and all(status == "PASS" for _h, status, _s in rows)
