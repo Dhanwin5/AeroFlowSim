@@ -361,3 +361,13 @@ register changes, and what to check by hand before sending it to testers.
   real trust_panel; the series, contour and Results panel shots are real runs).
 
 * Verified: full fast suite 1679 passed, 1 skipped, 0 failed (18.5 min, after commit ad561a2); tests/gui/test_chat_gui.py 10 passed.
+
+### Ledger entry 8 (5 Dec 2026): the nose-cone / wedge divergence diagnosed
+* The user asked to diagnose it. 28 runs, one change at a time (table and cause in docs/roadmap/ai_chat_part2.md,
+  ledger entry 1 there; gap register row "external_2d default ... DIVERGES", now "diagnosed").
+* Result: a negative-pressure update in the near-vacuum base wake behind the sharp rear corner; `update_limit = 0.2`
+  alone cures the nose cone at Mach 2 and 3 and the 10 deg wedge at Mach 2 with the same converged Cd; CFL, limiter,
+  carbuncle fix, mesh size do not. The smart rule with this cure exists but needs a mesh, so the chat never offers it,
+  and "what to try" after a divergence offers fixes that do not work here.
+* Nothing changed in the code: the cure is a choice for the user (smart rules only / template default / solver).
+

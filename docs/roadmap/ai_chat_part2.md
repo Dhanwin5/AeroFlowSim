@@ -143,3 +143,50 @@ register changes, and what to check by hand.
 
 ### Ledger entry 0 (4 Dec 2026): plan written
 * Written at the end of AI chat, Part 1 (docs/roadmap/ai_chat.md, ledger entries 1-5).
+
+### Ledger entry 1 (5 Dec 2026): Part 0, the external_2d divergence DIAGNOSED (before this stage started)
+Done in the Part 1 session at the user's request ("diagnose it"); nothing in the code changed yet.
+
+| Case (external_2d, Euler, default unstructured triangles, LU-SGS, 4,000 iterations) | One change | Result |
+|---|---|---|
+| Nose cone (Von Karman, flat base, D = L = 1 m), Mach 2 | none (baseline) | DIVERGED at 568, x = 1.10 m, y = 61 mm (base wake, near the axis); the solver had lowered CFL 4 times, to 1.6 |
+| | first order only | converged (Cd 0.747, first order) |
+| | **update limit 0.2** | **converged, Cd 0.7241** (explicit SSP-RK3 without it: 0.7243 at max. iterations: the same steady state) |
+| | gradient Green-Gauss (node values) | converged, Cd 0.7312 (a different discretisation: +1 %) |
+| | quad-dominant mesh | converged, Cd 0.7369 |
+| | explicit SSP-RK3 | no divergence, not converged in 4,000 |
+| | Barth limiter / Venkatakrishnan K = 1 / no limiter freezing / carbuncle fix off / no edge refinement / finer mesh (0.0035) | DIVERGED (580-1,250, same place) |
+| | afterbody 0.5 m | DIVERGED at 81, at the afterbody's rear corner |
+| Same, Mach 3 | none | DIVERGED at 190, x = 1.13 m, y = 48 mm |
+| | **update limit 0.2** | **converged, Cd 0.5439** |
+| | gradient node values / quad-dominant | DIVERGED |
+| | node values + update limit 0.2 (the smart rule's pair) | converged, Cd 0.5453 |
+| 10 deg wedge (L = 1 m), Mach 2 | none | DIVERGED at 152, x = 1.0 m, y = 172 mm (rear corner) |
+| | CFL 0.4 + 500 first-order iterations (the "what to try" of today) | DIVERGED at 702 |
+| | **update limit 0.2** | **converged, Cd 0.2030** |
+| | gradient node values | DIVERGED |
+
+Cause (shown by the experiments above): the strong expansion round a sharp REAR corner (flat base, wedge base,
+afterbody end) makes a near-vacuum region in the base wake. There, one implicit (LU-SGS) update of the second-order
+solution can drive a cell's density or pressure negative. Lowering the CFL does not prevent it (the solver had
+already backed off to CFL 1.6), nor do the limiter, the carbuncle fix or a finer mesh. A relative update limit (no cell
+changes by more than 20 % per iteration, the existing input `update_limit`) does: Mach 2 and 3 nose cone and the
+10 deg wedge all converge, and the converged Cd equals the unlimited explicit run's (0.7241 vs 0.7243): the limit
+changes the path, not the answer. The smart rules already know the cure ("Triangle / tetrahedron mesh": node-value
+gradients + update limit 0.2) but offer it only when a mesh exists: the workbench's Run step shows it, the chat's plan
+card (built before meshing) never does, and "what to try" after a divergence offers Lower CFL and a first-order start,
+which do not work here.
+
+Choices for the cure (the user decides; Part 0 then implements, tests and validates the chosen one):
+1. Smart rules only (no default and no validated number changes): "what to try" after a divergence on a mostly
+   triangle / tetrahedron mesh offers "Update limit 0.2" first; the chat's plan card offers the triangle-mesh rule
+   before the first run (the cell type is known from the inputs). The user still has to click, and the first run of a
+   default nose cone or wedge at Mach 2+ still diverges unless they do.
+2. Also the template default: `update_limit = 0.2` for external_2d (and geometry_2d, imported_mesh) unstructured
+   meshes. Every default run above converges; converged answers stay the same, but iteration counts in
+   validation/report.md change and every external_2d validation case must be run again (rule 4: say which numbers
+   moved).
+3. In the solver: switch the update limit on by itself after the first CFL back-off (a "positivity rescue"); new
+   numerics: MMS and the validation suite again.
+Experiments: scratchpad script exp.py (one Project per run via run_project, 4,000 iterations, one input changed).
+
