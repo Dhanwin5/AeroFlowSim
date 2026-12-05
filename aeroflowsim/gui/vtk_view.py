@@ -69,6 +69,27 @@ def patch_surface(mesh, faces=None) -> pv.PolyData:
     return poly
 
 
+def close_plotter(plotter):
+    """Close a pyvistaqt view for good, leaving no dangling Python handles behind.
+
+    pyvistaqt (0.13) keeps Python handles to the OpenGL context of the widget and to that context's
+    surface (self._ctx, self._surface, set in initializeGL). Both belong to the C++ widget. It drops them
+    only when the context announces its own end, and that never happens when the whole window is deleted
+    (the widget goes first). PySide notices that the context died, but not the surface: its Python object
+    then still looks valid while its memory is free. When Qt later puts a new widget at the same address,
+    Python hands out the old object instead (seen as "QOffscreenSurface has no attribute
+    setDefaultSectionSize"), and using it crashes the program ("access violation", e.g. inside
+    app.setStyleSheet). After close() the render window is finalised and the handles are not needed,
+    so they are dropped here."""
+    plotter.close()
+    forget = getattr(plotter, "_forget_context", None)     # pyvistaqt's own way to drop them
+    if callable(forget):
+        forget()
+    for name in ("_ctx", "_surface", "_gl"):
+        if getattr(plotter, name, None) is not None:
+            setattr(plotter, name, None)
+
+
 def _polyline(points) -> pv.PolyData:
     pts = np.column_stack([points, np.zeros(len(points))])
     return pv.lines_from_points(pts)
@@ -474,4 +495,4 @@ class MeshView(QWidget):
         self.plotter.screenshot(str(path))
 
     def close_view(self):
-        self.plotter.close()
+        close_plotter(self.plotter)

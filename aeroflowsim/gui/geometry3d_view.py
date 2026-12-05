@@ -28,6 +28,7 @@ from vtkmodules.vtkRenderingCore import vtkCellPicker
 from aeroflowsim.gui import geometry_logic as logic
 from aeroflowsim.gui.icons import icon
 from aeroflowsim.gui.theme import PATCH_COLOURS, view_colours
+from aeroflowsim.gui.vtk_view import close_plotter
 
 CLICK_PIXELS = 4        # a press + release closer than this is a click, not a drag [px]
 UNNAMED_COLOUR = "#9aa0a6"
@@ -407,7 +408,7 @@ class Geometry3DView(QWidget):
         self.plotter.screenshot(str(path))
 
     def close_view(self):
-        self.plotter.close()
+        close_plotter(self.plotter)       # (no dangling Qt handles left behind; see vtk_view.close_plotter)
 
 
 def _region_outline(region):
