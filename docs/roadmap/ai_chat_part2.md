@@ -266,3 +266,33 @@ Experiments: scratchpad script exp.py (one Project per run via run_project, 4,00
   default meshes and by 15 % for the NACA 0012 at Mach 2: those meshes are not mesh-independent (gap register, P1).
 
 * Verified: full fast suite 1707 passed, 0 failed (24 min).
+
+### Ledger entry 10 (6 Dec 2026): the finer external_2d default and the automatic mesh check (commit 5ac5f84)
+* Mesh study (`tools/mesh_study.py`, 10 first-hour cases x 5 meshes, GCI): the old default was within 1 % of the
+  extrapolated Cd for 8 of 10 (15 deg cone M2 -2.1 %, cylinder M2 +1.3 %); half the sizes (surface 0.0025 L, far field
+  1 L, the new default) puts all 10 within 0.7 %, at 11-92 s a run. From the x0.71 mesh on Cd scatters by about
+  +-0.5 % (a noise floor; the 1 % green threshold sits on it: gap register).
+* Validation rerun, report read: Overall PASS 37/37. Moved: cylinder on triangles stand-off 0.702779 -> 0.704383
+  (8.363 -> 8.610 % against 5 %, an explained SHORTFALL: case notes, gap register, CHANGELOG). NACA 0012 M0.8 Cl
+  plateaus 2.8-3.3 % below 0.3520 on 5 meshes (transonic shock capturing on triangles, P1); no reference or tolerance
+  changed.
+* The chat checks a quick answer against the next COARSER mesh first ("Cd X on this mesh; on a coarser mesh Y (Z %)"),
+  automatic when the coarser run is expected under 60 s; slower runs keep "Run a finer mesh (about N min)". Found by
+  the full suite and fixed before the commit: the check also ran for every series run and for a "Run a finer mesh"
+  run (now not), Stop during the check started the plan's run anyway (now Stop stops and restores the plan's mesh),
+  Compare paired the check run with the answer (now skips it), a series' start error lost "Continue the series".
+* Verified: full fast suite before the last fixes 1711 passed, 15 failed (all the chat tests above); after them the
+  chat and GUI chat tests 119 passed, and the commit's own snapshot (exported index) 144 passed.
+
+### Ledger entry 11 (6 Dec 2026): Draw from words
+* `chat/sketch_form.py`: the AI fills three strict sketch forms; tidy() repairs mechanical slips (shown); check() refuses
+  open, crossing or touching, absurd or wrongly sized outlines; the kernel builds it in a separate process with a 30 s
+  limit; the pick becomes the geometry_2d history (a SketchGroup), editable in the sketcher, nothing meshed before.
+* Measured with the user's local models (5 prompts x 3): Standard (4B) 0/15 -> 2-3/15 after the repairs, about 6 s a
+  candidate; Large (8B) 4/15 -> 5/15, 8-100 s. Found and fixed: the 1024-token answer cap cut off the Large model's
+  drawings (drawings now 3072, intents unchanged); two drawings hung the kernel's meshing for ever (arcs meeting at a
+  point; a folding spline) - in the app that would have frozen the window: now refused (touch test) and the build is
+  time-limited in its own process (test with the measured form).
+* Proposed CLAUDE.md sentence (Intelligence; for the user's OK, not written): "the AI may fill a geometry form (sketch
+  steps) that AeroFlowSim checks and shows before use; it never runs its own code".
+

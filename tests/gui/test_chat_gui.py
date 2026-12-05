@@ -435,3 +435,19 @@ def test_the_installer_tick_box_opens_set_up_local_ai_once_and_downloads_nothing
     assert wants_local_ai_setup(settings) is True
     assert wants_local_ai_setup(QSettings(str(path), QSettings.IniFormat)) is False        # only once
     assert wants_local_ai_setup(settings, ["AeroFlowSim", "--setup-local-ai"]) is True
+
+
+def test_draw_from_words_shows_the_three_candidates_and_the_pick_in_the_window(qtbot, window):
+    from aeroflowsim.chat.brains import FixedBrain
+    from tests.test_chat import CAR, OGIVE
+    page = chat(window)
+    page.brain = page.session.brain = FixedBrain([CAR, OGIVE, CAR])
+    type_message(qtbot, page, "draw a car side profile, 4.5 m long")
+    card = page.card_of("sketches")
+    assert card is not None and [b.text() for b in card.buttons][:4] == ["Use 1", "Use 2", "Use 3", "Try again"]
+    picture = card.findChild(QLabel, "chatpicture")
+    assert picture is not None and picture.pixmap() is not None and picture.pixmap().width() > 300
+    assert window.project is None                                       # nothing is made before the pick
+    click(page, "sketches", "Use 2")
+    assert window.project.case.name == "geometry_2d"
+    assert page.card_of("question").view.lines[0].startswith('"rounded wedge"')

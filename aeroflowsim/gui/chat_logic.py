@@ -301,6 +301,23 @@ def _explanation(data, _project, _prefs):
     return view
 
 
+def _sketches(data, _project, _prefs):
+    """Drawings from words: the candidates side by side (one picture), each with its main sizes; Use 1 / 2 / 3."""
+    cands = data.get("candidates", [])
+    view = CardView("app", "sketches", title=f"{len(cands)} drawings to choose from", lines=[data.get("text", "")])
+    for k, c in enumerate(cands):
+        view.lines.append(f"{k + 1}. {c['name']}: {c['length']:.3g} m long, {c['height']:.3g} m high"
+                          + (f" (repaired: {'; '.join(c['repaired'])})" if c.get("repaired") else ""))
+    if data.get("rejected"):
+        view.lines.append("Not shown: " + " ".join(data["rejected"]))
+    view.picture = {"kind": "sketches", "field": None, "snapshot": None, "zoom": None,
+                    "scene": {"candidates": [{k: c[k] for k in ("name", "length", "height", "outline")} for c in cands]}}
+    view.buttons = list(data.get("actions", []))
+    view.main_button = False
+    view.feedback, view.about = True, "drawing from words"
+    return view
+
+
 def _file(data, _project, _prefs):
     return CardView("app", "file", title=data.get("text", "File written"), lines=list(data.get("paths", [])),
                     paths=list(data.get("paths", [])), buttons=list(data.get("actions", [])))
@@ -319,7 +336,7 @@ def _docs(data, _project, _prefs):
 
 _MAKERS = {"text": _text, "question": _question, "plan": _plan, "progress": _progress, "result": _result,
            "trust": _trust, "picture": _picture, "compare": _compare, "file": _file, "docs": _docs,
-           "series": _series, "validation": _validation, "explanation": _explanation}
+           "series": _series, "validation": _validation, "explanation": _explanation, "sketches": _sketches}
 
 
 # ---------------------------------------------------------------------------------- the sidebar

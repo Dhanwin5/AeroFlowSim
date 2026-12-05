@@ -205,6 +205,9 @@ class GuiHost(Host):
     def read_intent(self, brain, text, state):
         return self.page.read_in_background(brain, text, state)
 
+    def run_brain(self, work):
+        return self.page.run_in_background(work)
+
     def later(self, work):
         """The next run of a series, once the runner has fully finished the last one (after its ended signal)."""
         def go():
@@ -618,12 +621,16 @@ class ChatPage(QWidget):
 
     def read_in_background(self, brain, text, state):
         """Run brain.read in a thread; the window keeps working. Cancel raises BrainCancelled."""
+        return self.run_in_background(lambda: brain.read(text, state))
+
+    def run_in_background(self, job):
+        """Run job() (a brain's answer) in a thread; the window keeps working. Cancel raises BrainCancelled."""
         from aeroflowsim.chat.brains import BrainCancelled
         box, bridge, loop = {}, _Bridge(), QEventLoop()
 
         def work():
             try:
-                box["raw"] = brain.read(text, state)
+                box["raw"] = job()
             except BaseException as error:  # noqa: BLE001 - handed to the GUI thread
                 box["error"] = error
             bridge.done.emit()
@@ -974,12 +981,15 @@ class ChatPage(QWidget):
         p = self.window.project
         label = QLabel()
         label.setObjectName("chatpicture")
-        if p is None:
+        if p is None and request["kind"] != "sketches":
             label.setText("No project.")
             return label
-        run = (p.steps.get("run") or {}).get("fingerprint")
-        key = (str(p.folder), request["kind"], request.get("field"), request.get("snapshot") or run,
+        run = (p.steps.get("run") or {}).get("fingerprint") if p is not None else None
+        key = (str(p.folder) if p is not None else "", request["kind"], request.get("field"), request.get("snapshot") or run,
                repr(self.window.units), json.dumps(request.get("scene"), sort_keys=True), request.get("zoom"))
+        if key not in self.pictures and request["kind"] == "sketches":
+            from aeroflowsim.chat.sketch_form import picture_from_data
+            self.pictures[key] = (picture_from_data(request["scene"]["candidates"]), "Drawings from your words")
         if key not in self.pictures:
             try:
                 self.pictures[key] = answers.picture(p, request["kind"], request.get("field"), request.get("snapshot"),

@@ -1347,3 +1347,140 @@ def test_the_mesh_check_is_automatic_only_where_the_coarser_run_is_quick(tmp_pat
     assert session2._check_applies()                                             # 2D Euler: automatic
     host2.apply_inputs({"flow_model": "Spalart-Allmaras"}, "test")
     assert not session2._check_applies()                                         # turbulent, no run yet: the button
+
+
+# ---------------------------------------------------------------------------------- draw from words
+
+CAR = {"name": "car side profile", "unit": "m", "start": [0, 0], "mirror": None, "steps": [
+    {"op": "line", "to": [4.5, 0], "through": None, "radius": None},
+    {"op": "line", "to": [4.5, 0.6], "through": None, "radius": None},
+    {"op": "spline", "through": [[3.6, 0.9], [2.6, 1.4], [1.5, 1.35]], "to": [0.9, 0.8], "radius": None},
+    {"op": "line", "to": [0.1, 0.65], "through": None, "radius": None},
+    {"op": "fillet", "to": None, "through": None, "radius": 0.1},
+    {"op": "line", "to": [0, 0], "through": None, "radius": None}]}
+OGIVE = {"name": "rounded wedge", "unit": "mm", "start": [0, 0], "mirror": "x_axis", "steps": [
+    {"op": "arc", "through": [1500, 500], "to": [4500, 800], "radius": None},
+    {"op": "line", "to": [4500, 0], "through": None, "radius": None}]}
+OPEN = {"name": "open", "unit": "m", "start": [0, 0], "mirror": None, "steps": [
+    {"op": "line", "to": [4, 0]}, {"op": "line", "to": [4, 1]}]}
+
+
+@pytest.mark.parametrize("form, why", [
+    (OPEN, "open"),
+    ({**OPEN, "steps": [{"op": "line", "to": [1, 1]}, {"op": "line", "to": [1, 0]}, {"op": "line", "to": [0, 1]},
+                        {"op": "line", "to": [0, 0]}]}, "crosses or touches itself"),
+    ({**OPEN, "steps": [{"op": "line", "to": [2, 0]}, {"op": "line", "to": [2, 1]},           # two arcs meeting at
+                        {"op": "arc", "through": [1.5, 1], "to": [1.5, 1.5]},                 # (1.5, 1): a pinched
+                        {"op": "arc", "through": [1, 1], "to": [1, 1.5]},                     # outline (it hung the
+                        {"op": "line", "to": [0, 1.5]}, {"op": "line", "to": [0, 0]}]},       # kernel's meshing)
+     "crosses or touches itself"),
+    ({**OPEN, "steps": [{"op": "line", "to": [5000, 0]}, {"op": "line", "to": [5000, 9]}, {"op": "line", "to": [0, 0]}]},
+     "outside 0.5 mm to 1 km"),
+    ({**OPEN, "unit": "furlong"}, "is not m or mm"),
+    ({**OPEN, "steps": [{"op": "line", "to": [1, 0]}, {"op": "teleport", "to": [0, 0]}]}, "is not line, arc"),
+])
+def test_the_sketch_check_rejects_bad_forms(form, why):
+    from aeroflowsim.chat.sketch_form import SketchFormError, check
+    with pytest.raises(SketchFormError, match=why):
+        check(form, build=False)
+
+
+def test_a_good_sketch_is_built_by_the_kernel_and_sized_from_the_text():
+    from aeroflowsim.chat.sketch_form import SketchFormError, check, wanted_length
+    assert wanted_length("draw a car side profile, 4.5 m long") == 4.5
+    car = check(CAR, 4.5)
+    assert car.length == pytest.approx(4.5) and 1.2 < car.height < 1.6
+    assert any(e["type"] == "arc" for e in car.params["entities"])             # the fillet became a tangent arc
+    with pytest.raises(SketchFormError, match="your text says 20 m"):
+        check(CAR, 20.0)                                                        # absurd against the asked size
+    mirrored = check(OGIVE)                                                     # the upper half, mirrored
+    assert mirrored.height == pytest.approx(1.6, rel=0.05)                     # the arc bulges a little above 0.8 m
+    assert mirrored.outline[:, 1].min() == pytest.approx(-mirrored.outline[:, 1].max())
+
+
+def test_mechanical_slips_of_a_small_model_are_repaired_and_shown():
+    """The slips measured with real local models (collinear arcs, a mirrored half already closed or off the axis, a
+    step that goes nowhere) are repaired the same way every time and listed; a crossing is still refused."""
+    from aeroflowsim.chat.sketch_form import SketchFormError, check, tidy
+    line = lambda x, y: {"op": "line", "to": [x, y], "through": None, "radius": None}
+    closed_half = {"name": "rocket", "unit": "m", "start": [0, 0], "mirror": "x_axis",
+                   "steps": [line(1.2, 0), line(1.2, 0.1), line(0.2, 0.1), line(0, 0)]}
+    c = check(closed_half, build=False)
+    assert c.repaired == ["the outline was already closed: drawn as it is, not mirrored"]
+    assert c.height == pytest.approx(0.1)
+    straight = {**closed_half, "mirror": None, "steps": [
+        line(1, 0), {"op": "arc", "through": [1, 0.5], "to": [1, 1], "radius": None}, line(1, 1), line(0, 1),
+        line(0, 0)]}
+    c = check(straight, build=False)
+    assert c.repaired == ["the arc of step 2 was straight: drawn as a line", "step 3 went nowhere: left out"]
+    off_axis = {**closed_half, "start": [0, 0.05], "steps": [line(0.3, 0.1), line(1.0, 0.1)]}
+    form, notes = tidy(off_axis)
+    assert notes == ["the half was joined to the axis at its start", "the half was joined to the axis at its end"]
+    assert form["start"] == [0.0, 0.0] and form["steps"][-1]["to"] == [1.0, 0.0]
+    assert check(off_axis, build=False).length == pytest.approx(1.0)
+    assert tidy(CAR) == (CAR, [])                                               # a good form is left alone
+    with pytest.raises(SketchFormError, match="crosses or touches itself"):
+        check({**OPEN, "steps": [line(1, 1), line(1, 0), line(0, 1), line(0, 0)]}, build=False)
+
+
+FOLDED_WING = {"name": "bird wing", "unit": "m", "start": [0, 0], "mirror": None, "steps": [   # a local model's
+    {"op": "line", "to": [0.3, 0.05]},                                                             # (6 Dec 2026): the
+    {"op": "spline", "through": [[0.2, 0.06], [0.22, 0.07]], "to": [0.25, 0.08]},                 # spline folds back
+    {"op": "spline", "through": [[0.12, 0.09], [0.14, 0.095]], "to": [0.15, 0.1]},                # and the kernel's
+    {"op": "spline", "through": [[0.05, 0.11], [0.07, 0.115]], "to": [0.08, 0.12]},               # meshing never ends
+    {"op": "line", "to": [0.05, 0.14]},
+    {"op": "spline", "through": [[0.01, 0.145], [0.015, 0.15]], "to": [0.02, 0.15]},
+    {"op": "line", "to": [0, 0.16]}, {"op": "line", "to": [0, 0]}]}
+
+
+def test_a_drawing_the_kernel_cannot_finish_is_refused_within_the_time_limit(monkeypatch):
+    """The kernel build runs in a separate process with a time limit: a drawing whose meshing loops for ever is refused
+    instead of hanging the app."""
+    import time
+    from aeroflowsim.chat import sketch_form as sf
+    monkeypatch.setattr(sf, "BUILD_SECONDS", 8.0)
+    start = time.perf_counter()
+    with pytest.raises(sf.SketchFormError, match="did not finish building it within 8 s"):
+        sf.check(FOLDED_WING)
+    assert time.perf_counter() - start < 30.0
+
+
+def test_draw_from_words_shows_three_candidates_then_the_pick_becomes_the_geometry(tmp_path):
+    brain = FixedBrain([CAR, OPEN, OGIVE])
+    session, host = chat(tmp_path, brain=brain)
+    session.send("draw a car side profile, 4.5 m long, at Mach 0.3")
+    card = last(session, "sketches").data
+    assert [c["name"] for c in card["candidates"]] == ["car side profile", "rounded wedge"]
+    assert "Candidate 2: The outline is open" in card["rejected"][0] and host.project is None   # nothing made yet
+    assert [a["label"] for a in card["actions"]][:3] == ["Use 1", "Use 2", "Try again"]
+    session.act("use_sketch", {"k": 0}, "Use 1")
+    p = host.project
+    assert p.case.name == "geometry_2d"
+    ops = p.geometry_document().operations
+    assert ops[-1].type == "sketch_group" and ops[-1].params["points"] == card["candidates"][0]["params"]["points"]
+    session.act("enclosure", {"kind": "circle"}, "Circle around it")
+    assert p.values["flow_type"].startswith("External")
+    assert any(m.kind == "question" and "Please check these" in m.data.get("text", "") for m in session.messages)
+
+
+def test_like_the_second_but_sends_that_form_back_to_the_brain(tmp_path):
+    seen = []
+
+    class Recording(FixedBrain):
+        def draw(self, text, k=0, previous=None):
+            seen.append((text, previous))
+            return super().draw(text, k, previous)
+    session, host = chat(tmp_path, brain=Recording([CAR, OGIVE, CAR]))
+    session.send("draw a car side profile, 4.5 m long")
+    session.send("like the second but a lower roof")
+    assert seen[-1][0] == "like the second but a lower roof" and seen[-1][1]["name"] == "rounded wedge"
+    assert "changed as asked" in last(session, "sketches").data["text"]
+
+
+def test_guided_mode_says_drawing_needs_an_ai_and_offers_the_alternatives(tmp_path):
+    session, host = chat(tmp_path)
+    out = session.send("draw a car side profile, 4.5 m long")
+    assert "needs an AI brain" in out[-1].data["text"] and host.project is None
+    assert [a["action"] for a in out[-1].data["actions"]] == ["attach_pick", "setup_ai", "workbench_template"]
+    session.send("draw a nose cone at Mach 2")                       # a library shape: the exact one, no drawing
+    assert host.project is not None and host.project.case.name == "external_2d"

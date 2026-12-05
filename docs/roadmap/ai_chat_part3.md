@@ -32,6 +32,12 @@ important feature: people in industry test it and will not read the manual.
   "no number to compare", and the base-wake divergence on triangle meshes (fixed: "Update limit 0.2 on triangle
   meshes"). Expect more of the same kind from the second round: each gets a test with the tester's exact words.
 * The model brains have not been measured on Part 2's new intents (series, ranges, explanations).
+* Found at the end of Part 2 (6 Dec 2026): the external_2d default mesh was halved by a mesh study; the chat checks a
+  quick answer against a coarser mesh by itself; Cd on triangle meshes scatters by about +-0.5 % (noise floor, the 1 %
+  green threshold sits on it); NACA 0012 M0.8 Cl plateaus 2.8-3.3 % low on triangles (P1, numerics, not this stage).
+* Draw from words works but small local models give few usable drawings (Standard 2-3/15, Large 5/15; gap register):
+  mostly open outlines (a mirrored body closed on itself) and crossing ones. The kernel build is time-limited in its
+  own process because two drawings hung its meshing.
 
 ## Decisions (made: follow them)
 
@@ -49,7 +55,10 @@ important feature: people in industry test it and will not read the manual.
 2. **Grids of runs** (Decision 2).
 3. **Measure the brains** on Part 2's intents (series, ranges, explanations): the Standard and Large local models, card
    and processor, as in ai_chat.md ledger entry 4; every wrong answer gets a test and a review rule.
-4. **Docs and finish:** user guide, theory 15c, developer guide, gap register, CHANGELOG, roadmap README, the next stage
+4. **Draw from words, more usable drawings:** measure again (the 5 prompts x 3, both models) after each change; try a
+   step-by-step form (the model names the parts - nose, body, tail - and AeroFlowSim joins them) and examples in the
+   prompt; repairs only where they are mechanical and shown; goal at least 8/15 with the Large model.
+5. **Docs and finish:** user guide, theory 15c, developer guide, gap register, CHANGELOG, roadmap README, the next stage
    file; full fast tests, GUI tests, quick validation (no validated number may change), screenshots.
 
 ## Done when (check every line with evidence)
@@ -57,7 +66,8 @@ important feature: people in industry test it and will not read the manual.
 1. Every tester misunderstanding (if given) has a test and a fix.
 2. A STEP solid and a two-input grid of runs work from the chat, in guided mode too.
 3. The brains are measured on the new intents and every wrong answer they gave is caught.
-4. Docs, gap register, CHANGELOG, roadmap README, next stage file and the ledger are written; all committed.
+4. Draw from words is measured again and the usable fraction recorded (goal: Large model at least 8/15).
+5. Docs, gap register, CHANGELOG, roadmap README, next stage file and the ledger are written; all committed.
 
 ---
 

@@ -2742,6 +2742,24 @@ error falls with the mesh size), so it is a conservative estimate; the trust car
 `MESH_CHANGE_GOOD` = 1 %, which sits just above the noise floor of about $\pm 0.5$ % found by the study. 3D and slow
 viscous runs keep the button with the expected time of a finer mesh (twice the run's own).
 
+**12. Draw from words** (`chat/sketch_form.py`). The AI fills a strict sketch form, never code or pictures: a start
+point and steps (line to a point; arc through a point to a point, the circle through the three points; spline through
+points, Catmull-Rom for the check and the kernel's own B-spline for the geometry; fillet of radius $r$ between two
+lines: the tangent arc whose centre lies on the corner's bisector at $r/\sin(\alpha/2)$ from the corner, touching each
+line at $r/\tan(\alpha/2)$, $\alpha$ the angle between the lines; mirror about the x axis for a body drawn as its upper
+half). AeroFlowSim converts it into the workspace's own SketchGroup (shared points, so the outline closes exactly) and
+accepts it only if it is closed, does not cross itself (every pair of non-neighbouring pieces of the sampled outline
+tested with the orientation test), is 0.5 mm to 1 km in size and within a factor 2 of a length written in the text,
+and the kernel builds exactly one solid face of it. Before the check, `tidy()` repairs only the mechanical slips
+measured with small local models, each the same way every time and listed on the candidate: an arc whose three points
+are collinear (no circle through them) is drawn as a line; a step that ends where it starts is left out; a mirrored
+half that already ends at its start is drawn as it is, not mirrored; a mirrored half that starts or ends off the axis is
+joined to the axis by a straight line. A crossing, open or absurd outline is still refused; so is a touching one (a point of the outline within $10^{-4}$
+times its size of a piece that is not its neighbour), because a pinched face makes the kernel's meshing loop for ever.
+The kernel build runs in a separate process with a 30 s limit (`_build`), so a drawing the checks miss is refused
+instead of hanging the program. Three forms per request
+(simple / detailed / another interpretation); a refinement sends the chosen form back with the words.
+
 Where: `aeroflowsim/chat/` (session.py = the conversation and its Host interface; intent.py, brains.py, plan.py,
 answers.py, trust.py, catalogue.py, store.py, hardware.py, post_commands.py), `gui/chat_logic.py` (cards, no Qt),
 `gui/chat_window.py` (with the Results panel), `gui/local_ai_dialog.py`, `assistant/local_setup.py`. User side: user

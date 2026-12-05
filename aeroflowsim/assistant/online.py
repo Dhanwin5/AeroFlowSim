@@ -41,10 +41,11 @@ class OnlineProvider(AssistantProvider):
             raise AssistantError("No key is stored for the online provider.")
         self.model, self._key = str(model).strip(), str(key).strip()
 
-    def ask(self, messages, layout) -> str:
+    def ask(self, messages, layout, answer_tokens=None) -> str:
         """One request with the AI chat's intent layout (aeroflowsim/chat/brains.py); returns the answer text, still
         untrusted (the chat reviews it). The common chat-completions format has no forced layout, so the layout is
-        given in the system message and a JSON object is asked for."""
+        given in the system message and a JSON object is asked for. answer_tokens: accepted for the same call as the
+        local provider; the online provider has no cap of its own here."""
         import json
         messages = [dict(m) for m in messages]
         messages[0]["content"] += "\nAnswer layout (JSON schema): " + json.dumps(layout)

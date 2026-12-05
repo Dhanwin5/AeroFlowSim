@@ -46,14 +46,46 @@ class BrainCancelled(Exception):
     """The user pressed Cancel while the local AI was reading (the chat then reads the message in guided mode)."""
 
 
+DRAW_SYSTEM = """You draw ONE 2D outline for a CFD program, as a JSON sketch form (drawing steps with numbers, no code).
+"unit": "m" or "mm". "start": the first point [x, y]. "steps": in order, each {"op", "to", "through", "radius"}:
+line {"to": [x, y]}; arc {"through": [x, y], "to": [x, y]} (a circle arc through a middle point); spline {"through":
+[[x, y], ...], "to": [x, y]} (a smooth curve); fillet {"radius": r} between two lines rounds their corner (set unused
+keys to null). The flow comes from the left (-x); x is the length, y the height. Either draw the WHOLE closed outline
+(the last step ends at "start", "mirror": null), or, for a body symmetric about its axis (a rocket, a nose cone),
+"mirror": "x_axis" and only the UPPER half: start on the axis at the nose (y = 0), go over the top, end on the axis at the
+base (y = 0); do not close it yourself. An arc's "through" point must lie off the straight line between its ends. Use
+smooth curves (spline, arc) where the object is round. Use the sizes the user gives; otherwise realistic ones.
+"""
+DRAW_TOKENS = 3072                      # a drawing is a longer form than an intent (measured: 1024 cut off a 8B model)
+DRAW_VARIANTS = ("Candidate 1 of 3: simple, few steps, the clearest outline.",
+                 "Candidate 2 of 3: more detail (curves, fillets) where the real object has them.",
+                 "Candidate 3 of 3: a different reasonable interpretation of the description.")
+
+
 class Brain:
     name = "base"
     label = "Base"
     from_model = False
     offline = True
+    can_draw = False                        # fills the sketch form (chat/sketch_form.py): a language model only
 
     def read(self, text: str, state: BrainState) -> RawIntent:
         raise NotImplementedError
+
+    def draw(self, text, k=0, previous=None) -> str:
+        """One sketch form (JSON text, still untrusted) for the description; k: which candidate (0, 1, 2); previous:
+        an earlier form to change ("like the second but a lower roof")."""
+        raise NotImplementedError("Drawing from words needs a language model.")
+
+    @staticmethod
+    def draw_messages(text, k=0, previous=None):
+        import json as _json
+        user = str(text)[:1500]
+        if previous is not None:
+            user = ("Change this earlier sketch as asked, keep the rest: " + _json.dumps(previous)[:6000]
+                    + " Asked: " + user)
+        return [{"role": "system", "content": DRAW_SYSTEM + DRAW_VARIANTS[k % len(DRAW_VARIANTS)]},
+                {"role": "user", "content": user}]
 
 
 class RulesBrain(Brain):
@@ -156,6 +188,12 @@ class LocalBrain(Brain):
     def warm_up(self):
         self.provider.warm_up()
 
+    can_draw = True
+
+    def draw(self, text, k=0, previous=None):
+        from aeroflowsim.chat.sketch_form import layout as sketch_layout
+        return self.provider.ask(self.draw_messages(text, k, previous), sketch_layout(), answer_tokens=DRAW_TOKENS)
+
 
 class OnlineBrain(LocalBrain):
     """The assistant's online provider (your own key, its own explicit opt-in): the same intent form and the same
@@ -192,6 +230,13 @@ class FixedBrain(Brain):
     def read(self, text, state):
         answer = self.answers.pop(0) if len(self.answers) > 1 else self.answers[0]
         return parse(answer if isinstance(answer, str) else json.dumps(answer))
+
+    can_draw = True
+
+    def draw(self, text, k=0, previous=None):
+        """Tests: the next answer is a sketch form (a dict or its JSON text)."""
+        answer = self.answers.pop(0) if len(self.answers) > 1 else self.answers[0]
+        return answer if isinstance(answer, str) else json.dumps(answer)
 
 
 def make_brain(settings):

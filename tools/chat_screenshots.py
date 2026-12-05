@@ -59,9 +59,15 @@ def main():
         while page.session.running:
             settle(200)
 
+    if "draw" in sys.argv[1:]:                  # only the Draw-from-words screenshots
+        draw_shots(window, page, out, settle)
+        window.runner.shutdown()
+        print("Screenshots in", out)
+        return
+
     def press(kind, label):
         card = page.card_of(kind)
-        next(b for b in card.buttons if b.text() == label).click()
+        next(b for b in card.buttons if b.text() == label or b.text().startswith(label + " (")).click()
         settle()
 
     shots = {}
@@ -148,6 +154,33 @@ def main():
     trust_states(window, page, out, settle)
     window.runner.shutdown()
     print("Screenshots in", out)
+
+
+def draw_shots(window, page, out, settle):
+    """Draw from words: three candidates side by side (made-up sketch forms through the real check: the tool runs with
+    no AI), then the chosen one as the geometry with the fluid-domain question - light and dark."""
+    from aeroflowsim.chat.brains import FixedBrain
+    sys.path.insert(0, str(ROOT / "tests"))
+    from test_chat import CAR, OGIVE
+    hatch = {"name": "hatchback", "unit": "m", "start": [0, 0], "mirror": None, "steps": [
+        {"op": "line", "to": [4.2, 0], "through": None, "radius": None},
+        {"op": "line", "to": [4.2, 1.1], "through": None, "radius": None},
+        {"op": "spline", "through": [[3.4, 1.45], [2.0, 1.5]], "to": [1.0, 0.95], "radius": None},
+        {"op": "line", "to": [0, 0.7], "through": None, "radius": None},
+        {"op": "line", "to": [0, 0], "through": None, "radius": None}]}
+    for dark in (False, True):
+        theme = "dark" if dark else "light"
+        window.set_dark(dark, save=False)
+        page.new_chat()
+        page.brain = page.session.brain = FixedBrain([CAR, hatch, OGIVE])
+        page.send("draw a car side profile, 4.5 m long")
+        settle(600)
+        page.scroll.ensureWidgetVisible(page.card_of("sketches").holder, 0, 20)
+        settle(300)
+        window.grab().save(str(out / f"chat_draw_candidates_{theme}.png"))
+        page.press("use_sketch", {"k": 0}, "Use 1")
+        settle(600)
+        window.grab().save(str(out / f"chat_draw_picked_{theme}.png"))
 
 
 def trust_states(window, page, out, settle):

@@ -198,6 +198,18 @@ more (**Run anyway**). The pictures are a slice through the body and the walls c
   your message for an axisymmetric geometry.
 Nothing comes in without your click or drop; text in a file (boundary or layer names) is only used as names.
 
+**Draw from words** (needs a local or online AI). `draw a car side profile, 4.5 m long`: the AI fills three
+drawings (lists of drawing steps: lines, arcs, splines, fillets, a mirror for symmetric bodies), AeroFlowSim checks each
+one (closed, not crossing itself, a sensible size, the length you asked for) and builds it with the geometry kernel,
+then shows them side by side with their sizes. **Use 1 / 2 / 3** makes the chosen one your geometry (editable in the
+workbench's sketcher); **Try again** draws three new ones; `like the second but a lower roof` changes that one. Nothing
+is meshed before you pick. Small slips (an "arc" that is straight, a step that goes nowhere, a half outline not ending
+on the axis) are repaired and the card says what was repaired; a drawing the geometry kernel cannot build within 30 s
+is refused. Small local models give rough shapes: for a real design
+attach your CAD file. A shape of the
+library (`draw a nose cone`, `a rocket at Mach 2`) uses the library's exact shape instead. In guided mode (no AI) the
+chat offers the library, Attach and the sketcher.
+
 **The automatic mesh check.** When the run is quick (1D, 2D Euler: seconds), the chat first runs the same case by
 itself on the next coarser mesh (cell sizes x 2), then on the plan's mesh, and the answer says how much the number
 changes: *Mesh check: Cd 0.3666 on this mesh (9,033 cells); on a coarser mesh (5,056 cells) 0.3678 (0.33 %): this mesh is

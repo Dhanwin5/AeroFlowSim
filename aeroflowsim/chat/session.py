@@ -62,6 +62,39 @@ def project_name(text, fallback) -> str:
     return name if len(name) >= 3 else fallback
 
 
+DRAW_WORDS = ("draw", "sketch", "make me a shape", "design a shape")
+ORDINALS = {"first": 0, "1st": 0, "one": 0, "second": 1, "2nd": 1, "two": 1, "third": 2, "3rd": 2, "three": 2}
+
+
+def wants_drawing(text, catalogue) -> bool:
+    """A description to draw ("draw a car side profile, 4.5 m long") that names no shape of the library (a named
+    shape, "draw a nose cone", uses the library's exact one)."""
+    from aeroflowsim.assistant.context import option_named
+    low = " ".join(str(text).lower().split())
+    if not any(re.search(rf"\b{w}\b", low) for w in DRAW_WORDS):
+        return False
+    t = catalogue.get("external_2d")
+    if t is not None and any(option_named(o, low) for o in cat.shape_options(t.case)):
+        return False
+    return not any(w in low for w in ("nozzle", "duct", "intake", "my file", "attach"))
+
+
+def refines_drawing(text) -> bool:
+    low = " ".join(str(text).lower().split())
+    return bool(re.search(r"\b(like|but|again|another|instead|more|less|lower|higher|longer|shorter|wider|narrower|"
+                          r"rounder|sharper|bigger|smaller)\b", low))
+
+
+def ordinal(text):
+    """0, 1, 2 for "the first / second / third" (or 1 / 2 / 3), else None."""
+    low = " ".join(str(text).lower().split())
+    for word, k in ORDINALS.items():
+        if re.search(rf"\b{word}\b", low):
+            return k
+    m = re.search(r"\b(?:number|no\.?|#)\s*([123])\b", low)
+    return int(m.group(1)) - 1 if m else None
+
+
 class Host:
     """What a chat needs from its surroundings (see the module text). Methods return None or a message why not."""
 
@@ -99,6 +132,11 @@ class Host:
         """Let the brain read a message. The GUI runs a model in a background thread with Cancel (raising
         brains.BrainCancelled); here it simply waits."""
         return brain.read(text, state)
+
+    def run_brain(self, work):
+        """Run `work()` (a brain's answer: a sketch form) and return its result. The GUI runs it in the background with
+        Cancel (raising brains.BrainCancelled); here it simply waits."""
+        return work()
 
     def later(self, work):
         """Do `work` (the next run of a series) once the current job has fully ended. The GUI waits for its event
@@ -235,7 +273,9 @@ class ChatSession:
         if not text:
             return []
         self._add(Message("user", "text", {"text": text}))
-        if self.project is None:
+        if self.drawing is not None and refines_drawing(text) and not self.running:
+            self._draw(self.drawing["text"], refine=text)   # "like the second but a lower roof"
+        elif self.project is None:
             self._first(text)
         elif self.running:
             self.say("A run is going. You can watch it here, or stop it first.",
@@ -246,6 +286,9 @@ class ChatSession:
 
     def _first(self, text):
         """The first message of a new chat: choose the template, make the project, read the message."""
+        if wants_drawing(text, self.catalogue):
+            self._draw(text)
+            return
         choice = cat.choose_template(text, self.catalogue)
         if choice.elsewhere:
             t = self.catalogue[choice.elsewhere]
@@ -290,6 +333,9 @@ class ChatSession:
 
     def _read(self, text, first):
         """Let the brain fill the intent form, review it, and act on it."""
+        if self.drawing is not None and not first and refines_drawing(text):
+            self._draw(self.drawing["text"], refine=text)
+            return
         state = self._state()
         brain, notes, setup = self.brain, [], False
         from aeroflowsim.assistant.proposal import AssistantError
@@ -507,6 +553,11 @@ class ChatSession:
             self._edge_type(args.get("edge"), args.get("type"))
         elif name == "edges_done":
             self._edges_done()
+        elif name == "use_sketch":
+            self._use_sketch(int(args.get("k", 0)))
+        elif name == "draw_again":
+            if self.drawing is not None or self.pending_text:
+                self._draw(self.drawing["text"] if self.drawing else self.pending_text, refine="try again")
         elif name == "stop":
             self.host.stop()
         elif name == "cancel":
@@ -1490,6 +1541,106 @@ class ChatSession:
             self.say(str(error), level="error")
             return
         self._name_edges_or_go("The boundaries are named.")
+
+    # ------------------------------------------------------------------------------ draw from words (sketch_form.py)
+
+    def _draw(self, text, refine=None):
+        """Three candidate outlines from the description: each a sketch form filled by the brain, checked and built by
+        AeroFlowSim (chat/sketch_form.py) before it is shown. Nothing is meshed before the user picks one."""
+        from aeroflowsim.chat import sketch_form as sf
+        from aeroflowsim.chat.brains import BrainCancelled
+        if not getattr(self.brain, "can_draw", False):
+            self.say("Drawing from words needs an AI brain (Tools > Set up local AI). Without one: pick a shape from the "
+                     "library (\"nose cone\", \"NACA 0012\", \"wedge\" ...), attach your CAD or coordinates file, or "
+                     "draw it yourself in the workbench's sketcher.",
+                     actions=[action("Attach a file", "attach_pick", template="geometry_2d"),
+                              action("Set up local AI", "setup_ai"),
+                              action("Open the sketcher", "workbench_template", name="geometry_2d")])
+            self.pending_text = text
+            return
+        previous, which = None, None
+        if refine is not None and self.drawing is not None:
+            which = ordinal(refine)
+            if which is not None and which < len(self.drawing["candidates"]):
+                previous = self.drawing["candidates"][which]["form"]
+            elif refine.strip().lower() not in ("try again", "again", "another", "other ones", "new ones"):
+                previous = self.drawing["candidates"][0]["form"] if self.drawing["candidates"] else None
+        wanted = sf.wanted_length(text)
+        asked = refine or text
+        candidates, rejected = [], []
+        for k in range(3):
+            try:
+                raw = self.host.run_brain(lambda k=k: self.brain.draw(asked if previous is not None else text, k,
+                                                                      previous))
+            except BrainCancelled:
+                self.say("Drawing cancelled.", actions=[action("Try again", "draw_again")])
+                return
+            except Exception as error:      # noqa: BLE001 - a brain or server failure: the next candidate
+                rejected.append(f"Candidate {k + 1}: no answer ({str(error)[:100]}).")
+                continue
+            try:
+                import json as _json
+                form = _json.loads(raw) if isinstance(raw, str) else raw
+                c = sf.check(form, wanted)
+                candidates.append({"name": c.name, "length": c.length, "height": c.height, "params": c.params,
+                                   "outline": c.outline.round(6).tolist(), "form": c.form, "repaired": c.repaired})
+            except (ValueError, TypeError) as error:
+                rejected.append(f"Candidate {k + 1}: {error}")
+        self.drawing = {"text": text, "candidates": candidates}
+        if not candidates:
+            self.say("None of the three drawings could be used: " + " ".join(rejected), level="error",
+                     actions=[action("Try again", "draw_again"), action("Attach a file", "attach_pick",
+                                                                        template="geometry_2d")])
+            return
+        actions = [action(f"Use {k + 1}", "use_sketch", k=k) for k in range(len(candidates))]
+        actions += [action("Try again", "draw_again"), action("Attach a file instead", "attach_pick",
+                                                              template="geometry_2d")]
+        self._add(Message("app", "sketches", {
+            "text": (f"{len(candidates)} drawing{'s' if len(candidates) > 1 else ''} from your words"
+                     + (" (changed as asked)" if refine else "") + ". Pick one, or say what to change (\"like the "
+                     "second but a lower roof\"). These are rough shapes from a language model: for a real design "
+                     "attach your CAD file."),
+            "candidates": candidates, "rejected": rejected, "actions": actions}))
+
+    def _use_sketch(self, k):
+        """The picked candidate becomes the geometry of a geometry_2d project (one sketch operation: editable in the
+        workbench's sketcher), then the fluid domain round it is asked, as for an attached outline."""
+        from aeroflowsim.geometry_model.operations import SketchGroup
+        if self.drawing is None or not 0 <= k < len(self.drawing["candidates"]):
+            self.say("That drawing is no longer here: describe it again.", level="warning")
+            return
+        chosen = self.drawing["candidates"][k]
+        text = self.drawing["text"]
+        p = self.project
+        if p is None or p.case.name != "geometry_2d":
+            if p is not None:
+                self.say("A drawing starts a new simulation: one chat holds one.",
+                         actions=[action("New chat", "new_chat", text=text)])
+                return
+            self.attaching = True
+            try:
+                t = self.catalogue["geometry_2d"]
+                project = self.host.create_project(str(t.case.folder), project_name(text, chosen["name"]))
+                self.log = ChatLog(project.folder)
+                for m in self.messages:
+                    if m.kind != "progress":
+                        self.log.append(m)
+                self.say(f"New simulation from your drawing: {t.title}. Saved as the project \"{project.name}\".")
+            finally:
+                self.attaching = False
+            p = self.project
+        doc = p.geometry_document()
+        doc.add(SketchGroup(**chosen["params"]))
+        p.set_geometry_document(doc)
+        p.save()
+        self.drawing = None
+        self.pending_text = text
+        from aeroflowsim.chat import attach as att
+        self._add(Message("app", "question", {
+            "text": f"\"{chosen['name']}\" ({chosen['length']:.3g} m x {chosen['height']:.3g} m) is the geometry now "
+                    "(editable in the workbench's sketcher). Which fluid domain around it?",
+            "chips": [action(label, "enclosure", kind=kind) for label, kind in att.ENCLOSURES]
+            + [action("Open in workbench", "workbench", step="geometry")]}))
 
     # ------------------------------------------------------------------------------ the workbench
 

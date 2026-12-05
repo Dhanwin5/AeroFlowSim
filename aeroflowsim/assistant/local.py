@@ -30,9 +30,9 @@ ANSWER_TOKENS = 1024
 MIN_WINDOW, MAX_WINDOW, WINDOW_STEP = 4096, 32768, 1024
 
 
-def reading_window(messages) -> int:
+def reading_window(messages, answer_tokens=ANSWER_TOKENS) -> int:
     """num_ctx for Ollama: the prompt's estimated tokens + room for the answer, rounded up."""
-    tokens = sum(len(m["content"]) for m in messages) / CHARS_PER_TOKEN + ANSWER_TOKENS
+    tokens = sum(len(m["content"]) for m in messages) / CHARS_PER_TOKEN + answer_tokens
     window = -(-int(tokens) // WINDOW_STEP) * WINDOW_STEP
     return max(MIN_WINDOW, min(MAX_WINDOW, window))
 
@@ -90,13 +90,15 @@ class LocalModelProvider(AssistantProvider):
 
     options = {}         # extra server options, e.g. {"num_gpu": 0} = processor only (measurements)
 
-    def ask(self, messages, layout, keep_alive=None) -> str:
+    def ask(self, messages, layout, keep_alive=None, answer_tokens=ANSWER_TOKENS) -> str:
         """One request to the local server with a forced answer layout; returns the answer text (still untrusted).
 
         Also used by the AI chat (aeroflowsim/chat/brains.py) with the intent layout, so that all network code stays
-        in this package (net.py)."""
+        in this package (net.py). answer_tokens: the cap on the answer (a drawing of the chat's Draw from words, a
+        longer form, gets more: brains.DRAW_TOKENS)."""
         request = {"model": self.model, "messages": messages, "stream": False, "format": layout, "think": False,
-                   "options": {"temperature": 0, "num_ctx": reading_window(messages), "num_predict": ANSWER_TOKENS,
+                   "options": {"temperature": 0, "num_ctx": reading_window(messages, answer_tokens),
+                               "num_predict": answer_tokens,
                                **self.options}}
         if keep_alive is not None:
             request["keep_alive"] = keep_alive
@@ -112,7 +114,7 @@ class LocalModelProvider(AssistantProvider):
         except (KeyError, TypeError):
             raise AssistantError("The local server's answer has no message; it was discarded.") from None
         if isinstance(answer, dict) and answer.get("done_reason") == "length":
-            raise AssistantError(f"The model wrote more than {ANSWER_TOKENS} tokens without finishing (it may be "
+            raise AssistantError(f"The model wrote more than {answer_tokens} tokens without finishing (it may be "
                                  "stuck in a loop); the answer was discarded. Try again, or choose a larger model.")
         return content
 
