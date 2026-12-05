@@ -60,7 +60,8 @@ def click(page, kind, label):
     """Press the button `label` on the newest card of this kind."""
     card = page.card_of(kind)
     assert card is not None, f"no {kind} card; cards: {[m.kind for m, _c in page.cards]}"
-    button = next((b for b in card.buttons if b.text() == label), None)
+    button = next((b for b in card.buttons if b.text() == label), None) or next(   # "Run" also: "Run (may take ...)"
+        (b for b in card.buttons if b.text().startswith(label + " (")), None)
     assert button is not None, f"{label!r} not in {[b.text() for b in card.buttons]}"
     button.click()
 
@@ -131,15 +132,15 @@ def test_a_nozzle_chat_from_first_message_to_compare(qtbot, window, projects):
         assert label is not None and label.pixmap() is not None and not label.pixmap().isNull(), text
     # a follow-up change keeps the first run, then compare
     type_message(qtbot, page, "now at 30 bar")
-    assert window.project.values["p0"] == 3e6 and "Chat run 1" in " ".join(page.card_of("plan").view.lines)
+    assert window.project.values["p0"] == 3e6 and "Chat run 2" in " ".join(page.card_of("plan").view.lines)
     page.rebuild()                                                                    # old card now out of date
-    first = next(c for m, c in page.cards if m.kind == "result")
+    first = next(c for m, c in page.cards if m.kind == "result" and not m.data.get("check"))
     assert first.view.lines[0].startswith("OUT OF DATE")
     click(page, "plan", "Run")
     wait_run(qtbot, page)
     type_message(qtbot, page, "compare")
     compare = page.card_of("compare")
-    assert compare.view.title == "Run 1 and run 2" and compare.view.table["rows"][0][0] == "Total (chamber) pressure"
+    assert compare.view.title == "Run 2 and run 4" and compare.view.table["rows"][0][0] == "Total (chamber) pressure"
     # the workbench shows the same project and result
     click(page, "result", "Open in workbench")
     assert not window.chat_mode() and window.current_step == "results"
@@ -183,6 +184,7 @@ def test_close_and_reopen_the_program(qtbot, tmp_path, projects):
 
 def test_stop_and_continue_a_2d_run_then_cancel(qtbot, window):
     page = chat(window)
+    page.session.auto_check = False                            # Stop of the plan's own run (the check's: test_chat.py)
     type_message(qtbot, page, "diamond airfoil at Mach 2 in air")
     click(page, "question", "Use these values")
     click(page, "plan", "Run")

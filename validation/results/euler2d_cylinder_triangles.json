@@ -16,7 +16,7 @@
     "pending": "",
     "shortfall": "The reference, not the solver (diagnosed 30 Nov 2026 by controlled runs, recorded before re-scoring): the converged INVISCID stand-off at Mach 3 is 0.698 R, 7.6 % above Billig's correlation of wind-tunnel data (real air). Shock-aligned structured polar grids, refined twice (4,800 / 19,200 / 76,800 cells, all converged to 1e-6): 0.7013 / 0.6987 / 0.6980 R, changes 0.0026 then 0.0007 (about second order). This triangle mesh gives 0.7028 R, 0.7 % from that converged inviscid value. The ruler was tested on a pressure step at a known position on this mesh: 0.7000 R read as 0.7012 R (within 0.2 %). Billig is kept as the reference; an inviscid reference (literature) would make this a direct comparison."
    },
-   "measured": 0.7027790642418209
+   "measured": 0.7043833997791827
   }
  ],
  "study": {
@@ -35,16 +35,16 @@
   ],
   "rows": [
    [
-    "11,435",
-    "5,912",
+    "21,456",
+    "11,648",
     "converged",
-    "2.0e-07",
-    "22",
-    "0.7028",
+    "1.0e-06",
+    "81",
+    "0.7044",
     "0.6485",
-    "1.3452",
-    "0.001 %",
-    "66,203"
+    "1.3435",
+    "0.000 %",
+    "118,589"
    ]
   ],
   "notes": [

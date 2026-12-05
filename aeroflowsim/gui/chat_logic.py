@@ -152,6 +152,8 @@ def _result(data, project, prefs):
     status = record.get("status", "")
     title = f"Run {record.get('run')}: {record.get('verdict', status)}" if record.get("run") else \
         f"Result: {record.get('verdict', status)}"
+    if data.get("check"):
+        title = f"Run {record.get('run')}: mesh check on a coarser mesh ({record.get('verdict', status)})"
     view = CardView("app", "result", title=title, level=VERDICT_LEVEL.get(status, "warning"))
     if project is not None:
         state = freshness(project, record)

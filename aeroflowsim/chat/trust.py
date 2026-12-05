@@ -135,6 +135,15 @@ SPLITS = {"Cd": (("Cd", "Cd_friction"), ("drag", "drag_friction")), "drag": (("d
 FRICTION_KEYS = ("drag_friction", "Cd_friction", "wall_heat")
 
 
+def _duration(seconds) -> str:
+    """'40 s', '3 min', '2.5 h' (the expected time on a button)."""
+    if seconds < 90:
+        return f"{max(seconds, 1):.0f} s"
+    if seconds < 5400:
+        return f"{seconds / 60:.0f} min"
+    return f"{seconds / 3600:.2g} h"
+
+
 def _explain(name):
     return {"label": "What does it mean?", "action": "explain", "args": {"text": name}}
 
@@ -287,8 +296,10 @@ def trust_panel(project, payload, records, asked=(), prefs=None, report_path=Non
     if status != "diverged":
         study = mesh_study(records, asked)
         if study.get("meshes", 0) <= 1:
+            last_s = float((records[-1] if records else {}).get("run_s") or 0.0)
+            fix = dict(FIX_FINER, label=f"Run a finer mesh (about {_duration(2.0 * last_s)})") if last_s else FIX_FINER
             rows.append(_row(TIP, "Mesh check", f"Only one mesh so far: a finer mesh shows how much "
-                             f"{name[4:] if name.startswith('the ') else name} still changes.", action=FIX_FINER))
+                             f"{name[4:] if name.startswith('the ') else name} still changes.", action=fix))
         elif study.get("change_percent") is not None:
             values = ", ".join(" ".join(x for x in readable(v, study["unit"], 5, prefs=prefs) if x not in ("", "-"))
                                for v in study["values"])

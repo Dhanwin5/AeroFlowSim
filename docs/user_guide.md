@@ -198,6 +198,16 @@ more (**Run anyway**). The pictures are a slice through the body and the walls c
   your message for an axisymmetric geometry.
 Nothing comes in without your click or drop; text in a file (boundary or layer names) is only used as names.
 
+**The automatic mesh check.** When the run is quick (1D, 2D Euler: seconds), the chat first runs the same case by
+itself on the next coarser mesh (cell sizes x 2), then on the plan's mesh, and the answer says how much the number
+changes: *Mesh check: Cd 0.3666 on this mesh (9,033 cells); on a coarser mesh (5,056 cells) 0.3678 (0.33 %): this mesh is
+within about 0.33 % of a mesh-independent value.* The difference to a coarser mesh is a conservative estimate of the
+mesh error; "Ready to use" (green) needs it within 1 %. The project stays on the plan's mesh. It runs for one planned
+run; not for the runs of a series (it would double their number: check one of them with **Run a finer mesh**) and not
+for a "Run a finer mesh" run (that run is already a mesh study). 3D and slow viscous runs
+keep the button **Run a finer mesh (about N min)**. **Turn off automatic mesh checks** under the check's line switches it
+off for the chat.
+
 **Sweeps.** `chamber pressure from 5 to 30 bar in 6 steps` (without "in N steps": 5 runs) is a series of evenly spaced
 values: one plan card, one table and a plot of the asked number against the swept input. A chat closed in the middle
 of a series offers **Continue the series** when you open it again.

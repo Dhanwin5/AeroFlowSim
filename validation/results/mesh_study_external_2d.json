@@ -1,0 +1,512 @@
+[
+ {
+  "body": "Nose cone (Von Karman, flat base)",
+  "mach": 2.0,
+  "rows": [
+   {
+    "status": "converged",
+    "iterations": 1198,
+    "seconds": 2.556820099998731,
+    "cells": 3422,
+    "Cd": 0.3603812400843497,
+    "factor": 2.0
+   },
+   {
+    "status": "converged",
+    "iterations": 2008,
+    "seconds": 3.2761274999938905,
+    "cells": 4143,
+    "Cd": 0.36924359283189995,
+    "factor": 1.4142135623730951
+   },
+   {
+    "status": "converged",
+    "iterations": 1723,
+    "seconds": 3.3767141999996966,
+    "cells": 5056,
+    "Cd": 0.3677859411242579,
+    "factor": 1.0
+   },
+   {
+    "status": "converged",
+    "iterations": 1601,
+    "seconds": 4.116205800004536,
+    "cells": 6578,
+    "Cd": 0.36478224995795433,
+    "factor": 0.7071067811865475
+   },
+   {
+    "status": "converged",
+    "iterations": 2479,
+    "seconds": 7.554171800002223,
+    "cells": 9033,
+    "Cd": 0.36662224836060997,
+    "factor": 0.5
+   }
+  ],
+  "p": 3.4570495356611683,
+  "extrapolated": 0.3691422758739738,
+  "gci_fine": 0.008592043733817,
+  "asymptotic": 1.2021329131651524,
+  "oscillatory": true
+ },
+ {
+  "body": "Nose cone (Von Karman, flat base)",
+  "mach": 3.0,
+  "rows": [
+   {
+    "status": "converged",
+    "iterations": 1370,
+    "seconds": 2.4487851000012597,
+    "cells": 3422,
+    "Cd": 0.2128923819716488,
+    "factor": 2.0
+   },
+   {
+    "status": "converged",
+    "iterations": 1317,
+    "seconds": 2.785475199998473,
+    "cells": 4143,
+    "Cd": 0.2115432138231563,
+    "factor": 1.4142135623730951
+   },
+   {
+    "status": "converged",
+    "iterations": 1342,
+    "seconds": 3.2649012000038056,
+    "cells": 5056,
+    "Cd": 0.21377324062640962,
+    "factor": 1.0
+   },
+   {
+    "status": "converged",
+    "iterations": 2428,
+    "seconds": 6.074894199991832,
+    "cells": 6578,
+    "Cd": 0.2147190163574509,
+    "factor": 0.7071067811865475
+   },
+   {
+    "status": "converged",
+    "iterations": 2556,
+    "seconds": 9.548798299991176,
+    "cells": 9033,
+    "Cd": 0.21479567850206527,
+    "factor": 0.5
+   }
+  ],
+  "p": 19.354442168538778,
+  "extrapolated": 0.21479941375078115,
+  "gci_fine": 2.1737219889344043e-05,
+  "asymptotic": 1.000357034723406,
+  "oscillatory": false
+ },
+ {
+  "body": "Wedge 10 deg",
+  "mach": 2.0,
+  "rows": [
+   {
+    "status": "converged",
+    "iterations": 1382,
+    "seconds": 4.671077099992544,
+    "cells": 6796,
+    "Cd": 0.20534860804063113,
+    "factor": 2.0
+   },
+   {
+    "status": "converged",
+    "iterations": 1387,
+    "seconds": 5.5116133999981685,
+    "cells": 8264,
+    "Cd": 0.2079966581081611,
+    "factor": 1.4142135623730951
+   },
+   {
+    "status": "converged",
+    "iterations": 1478,
+    "seconds": 7.126194900003611,
+    "cells": 10227,
+    "Cd": 0.20511172090100374,
+    "factor": 1.0
+   },
+   {
+    "status": "converged",
+    "iterations": 1699,
+    "seconds": 9.396438700001454,
+    "cells": 13414,
+    "Cd": 0.20637751500413298,
+    "factor": 0.7071067811865475
+   },
+   {
+    "status": "converged",
+    "iterations": 2422,
+    "seconds": 16.126105000003008,
+    "cells": 18223,
+    "Cd": 0.20590473060922004,
+    "factor": 0.5
+   }
+  ],
+  "p": 7.018838313887855,
+  "extrapolated": 0.20565985125128938,
+  "gci_fine": 0.001486605948817582,
+  "asymptotic": 1.1061463640172287,
+  "oscillatory": true
+ },
+ {
+  "body": "Wedge 10 deg",
+  "mach": 3.0,
+  "rows": [
+   {
+    "status": "converged",
+    "iterations": 1224,
+    "seconds": 4.156796399998711,
+    "cells": 6796,
+    "Cd": 0.11393603639970505,
+    "factor": 2.0
+   },
+   {
+    "status": "converged",
+    "iterations": 1475,
+    "seconds": 5.962327900007949,
+    "cells": 8264,
+    "Cd": 0.11435085578833383,
+    "factor": 1.4142135623730951
+   },
+   {
+    "status": "converged",
+    "iterations": 1573,
+    "seconds": 7.115334399990388,
+    "cells": 10227,
+    "Cd": 0.11425351568104879,
+    "factor": 1.0
+   },
+   {
+    "status": "converged",
+    "iterations": 1595,
+    "seconds": 8.509193799996865,
+    "cells": 13414,
+    "Cd": 0.11425730775420324,
+    "factor": 0.7071067811865475
+   },
+   {
+    "status": "converged",
+    "iterations": 1962,
+    "seconds": 13.562659000002895,
+    "cells": 18223,
+    "Cd": 0.11376982887816953,
+    "factor": 0.5
+   }
+  ],
+  "p": 28.488470356341534,
+  "extrapolated": 0.11376354602245632,
+  "gci_fine": 6.903033711961754e-05,
+  "asymptotic": 0.00016390739833443374,
+  "oscillatory": true
+ },
+ {
+  "body": "Cone 15 deg",
+  "mach": 2.0,
+  "rows": [
+   {
+    "status": "converged",
+    "iterations": 2537,
+    "seconds": 4.338259800002561,
+    "cells": 3591,
+    "Cd": 0.505756821279854,
+    "factor": 2.0
+   },
+   {
+    "status": "converged",
+    "iterations": 1236,
+    "seconds": 2.8852437999885296,
+    "cells": 4366,
+    "Cd": 0.5049467165091156,
+    "factor": 1.4142135623730951
+   },
+   {
+    "status": "converged",
+    "iterations": 3832,
+    "seconds": 7.706245999987004,
+    "cells": 5462,
+    "Cd": 0.5060428369805335,
+    "factor": 1.0
+   },
+   {
+    "status": "converged",
+    "iterations": 2729,
+    "seconds": 7.217514800009667,
+    "cells": 7150,
+    "Cd": 0.5128542616244351,
+    "factor": 0.7071067811865475
+   },
+   {
+    "status": "converged",
+    "iterations": 4565,
+    "seconds": 15.140770199999679,
+    "cells": 9863,
+    "Cd": 0.515549035171391,
+    "factor": 0.5
+   }
+  ],
+  "p": 7.602874777979983,
+  "extrapolated": 0.5166733485144035,
+  "gci_fine": 0.0027260097156392954,
+  "asymptotic": 1.0052544626195086,
+  "oscillatory": false
+ },
+ {
+  "body": "Cone 15 deg",
+  "mach": 3.0,
+  "rows": [
+   {
+    "status": "converged",
+    "iterations": 3129,
+    "seconds": 5.073618099995656,
+    "cells": 3591,
+    "Cd": 0.32489559815766444,
+    "factor": 2.0
+   },
+   {
+    "status": "converged",
+    "iterations": 1575,
+    "seconds": 3.368274600012228,
+    "cells": 4366,
+    "Cd": 0.3270651987290225,
+    "factor": 1.4142135623730951
+   },
+   {
+    "status": "converged",
+    "iterations": 1453,
+    "seconds": 3.801357000003918,
+    "cells": 5462,
+    "Cd": 0.3253681279093678,
+    "factor": 1.0
+   },
+   {
+    "status": "converged",
+    "iterations": 2176,
+    "seconds": 6.2085274000128265,
+    "cells": 7150,
+    "Cd": 0.32899459626485855,
+    "factor": 0.7071067811865475
+   },
+   {
+    "status": "converged",
+    "iterations": 3678,
+    "seconds": 12.508243399992352,
+    "cells": 9863,
+    "Cd": 0.3272489357461895,
+    "factor": 0.5
+   }
+  ],
+  "p": 5.111962218118983,
+  "extrapolated": 0.32588033463513183,
+  "gci_fine": 0.0052276759431508805,
+  "asymptotic": 1.1695592881015116,
+  "oscillatory": true
+ },
+ {
+  "body": "NACA 0012",
+  "mach": 2.0,
+  "rows": [
+   {
+    "status": "converged",
+    "iterations": 1294,
+    "seconds": 3.8797855000011623,
+    "cells": 5985,
+    "Cd": 0.09300220877175526,
+    "factor": 2.0
+   },
+   {
+    "status": "converged",
+    "iterations": 2616,
+    "seconds": 7.764847800004645,
+    "cells": 7232,
+    "Cd": 0.09316617815262146,
+    "factor": 1.4142135623730951
+   },
+   {
+    "status": "converged",
+    "iterations": 1808,
+    "seconds": 7.031354099992313,
+    "cells": 8931,
+    "Cd": 0.09272251023994836,
+    "factor": 1.0
+   },
+   {
+    "status": "converged",
+    "iterations": 1957,
+    "seconds": 9.552014200002304,
+    "cells": 11643,
+    "Cd": 0.0929436192773818,
+    "factor": 0.7071067811865475
+   },
+   {
+    "status": "converged",
+    "iterations": 2203,
+    "seconds": 13.793141800008016,
+    "cells": 16101,
+    "Cd": 0.09288307939504664,
+    "factor": 0.5
+   }
+  ],
+  "p": 9.350148862403392,
+  "extrapolated": 0.09286603510205962,
+  "gci_fine": 0.00022937833642616197,
+  "asymptotic": 1.160274643213035,
+  "oscillatory": true
+ },
+ {
+  "body": "NACA 0012",
+  "mach": 3.0,
+  "rows": [
+   {
+    "status": "converged",
+    "iterations": 1256,
+    "seconds": 3.752092199996696,
+    "cells": 5985,
+    "Cd": 0.08537798943745098,
+    "factor": 2.0
+   },
+   {
+    "status": "converged",
+    "iterations": 1315,
+    "seconds": 4.428935000003548,
+    "cells": 7232,
+    "Cd": 0.08505595464297433,
+    "factor": 1.4142135623730951
+   },
+   {
+    "status": "converged",
+    "iterations": 2456,
+    "seconds": 8.173583300012979,
+    "cells": 8931,
+    "Cd": 0.08496493306804209,
+    "factor": 1.0
+   },
+   {
+    "status": "converged",
+    "iterations": 2938,
+    "seconds": 12.658186600005138,
+    "cells": 11643,
+    "Cd": 0.08489553875699679,
+    "factor": 0.7071067811865475
+   },
+   {
+    "status": "converged",
+    "iterations": 2334,
+    "seconds": 14.057660899998154,
+    "cells": 16101,
+    "Cd": 0.08511125066171663,
+    "factor": 0.5
+   }
+  ],
+  "p": 6.192988473314067,
+  "extrapolated": 0.08523603643333738,
+  "gci_fine": 0.0018326861996883976,
+  "asymptotic": 0.1604979965942845,
+  "oscillatory": true
+ },
+ {
+  "body": "Cylinder",
+  "mach": 2.0,
+  "rows": [
+   {
+    "status": "converged",
+    "iterations": 2822,
+    "seconds": 8.258978999991086,
+    "cells": 7047,
+    "Cd": 1.4401538592321261,
+    "factor": 2.0
+   },
+   {
+    "status": "converged",
+    "iterations": 18621,
+    "seconds": 53.495980000006966,
+    "cells": 8927,
+    "Cd": 1.4540299730137176,
+    "factor": 1.4142135623730951
+   },
+   {
+    "status": "converged",
+    "iterations": 7347,
+    "seconds": 26.793126000004122,
+    "cells": 11435,
+    "Cd": 1.4448644008864402,
+    "factor": 1.0
+   },
+   {
+    "status": "converged",
+    "iterations": 5072,
+    "seconds": 26.12500159999763,
+    "cells": 15317,
+    "Cd": 1.4420150906749767,
+    "factor": 0.7071067811865475
+   },
+   {
+    "status": "converged",
+    "iterations": 7797,
+    "seconds": 54.32554459999665,
+    "cells": 21456,
+    "Cd": 1.4317037898617015,
+    "factor": 0.5
+   }
+  ],
+  "p": 6.300316769705805,
+  "extrapolated": 1.426252044505266,
+  "gci_fine": 0.0047598405087707196,
+  "asymptotic": 0.11876109651454643,
+  "oscillatory": false
+ },
+ {
+  "body": "Cylinder",
+  "mach": 3.0,
+  "rows": [
+   {
+    "status": "converged",
+    "iterations": 3813,
+    "seconds": 12.127877099992475,
+    "cells": 7047,
+    "Cd": 1.3386135091281555,
+    "factor": 2.0
+   },
+   {
+    "status": "converged",
+    "iterations": 3881,
+    "seconds": 15.283003199991072,
+    "cells": 8927,
+    "Cd": 1.3388223585643244,
+    "factor": 1.4142135623730951
+   },
+   {
+    "status": "converged",
+    "iterations": 5912,
+    "seconds": 23.137879300003988,
+    "cells": 11435,
+    "Cd": 1.3451638860260415,
+    "factor": 1.0
+   },
+   {
+    "status": "converged",
+    "iterations": 3645,
+    "seconds": 20.319549400010146,
+    "cells": 15317,
+    "Cd": 1.3412044238758642,
+    "factor": 0.7071067811865475
+   },
+   {
+    "status": "converged",
+    "iterations": 11648,
+    "seconds": 81.16206200000306,
+    "cells": 21456,
+    "Cd": 1.3435130657782781,
+    "factor": 0.5
+   }
+  ],
+  "p": 3.4954164383321755,
+  "extrapolated": 1.3463906876620728,
+  "gci_fine": 0.0026773296414947106,
+  "asymptotic": 1.1471419815948893,
+  "oscillatory": true
+ }
+]

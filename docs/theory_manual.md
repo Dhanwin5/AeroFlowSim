@@ -2719,6 +2719,29 @@ left at least squares and the mesh is mostly triangles; a chosen gradient wins).
 * Explanations: `chat/explain.py` fills a template per kind (diverged, theory, accuracy) from the run's numbers,
   checks, smart rules and trust rows; a model only chooses the kind.
 
+**11. The default mesh of external_2d and the automatic mesh check** (5 Dec 2026). `tools/mesh_study.py` ran the five
+first-hour bodies (Von Karman nose cone with a flat base, 10 deg wedge, 15 deg cone, NACA 0012, circular cylinder) at
+Mach 2 and 3 on five meshes each: the surface and far-field cell sizes times 2, $\sqrt 2$, 1, $1/\sqrt 2$, 1/2 (a
+systematic refinement, $h = (1/N)^{1/2}$), everything else the template default (Euler, triangle-mesh settings). The
+GCI of the three finest meshes (section 13) gives the extrapolated Cd (`validation/results/mesh_study_external_2d.md`).
+The old default (surface 0.005 L, far field 2 L) was within 1 % of the extrapolated Cd for 8 of 10 cases; the 15 deg
+cone at Mach 2 (-2.1 %) and the cylinder at Mach 2 (+1.3 %) were not. With half the sizes (surface 0.0025 L, far field
+1 L, the new default) every case is within 0.7 %, at 8-81 s a run instead of 3-27 s. The observed orders (3.5-28) and
+the alternating changes show that from about the $1/\sqrt 2$ mesh on the Cd values scatter by about $\pm 0.5$ %: a
+noise floor of the converged unstructured solutions (frozen limiter, mesh topology changing between sizes) rather than
+the asymptotic range of a smooth refinement, so the study supports "within about 1 %", not a formal order. It also
+shows that the 15 % change of the NACA 0012 Mach 2 Cd between the least-squares and the node-value gradient was the
+gradient's error, not the mesh's: with node values its Cd is 0.0927-0.0932 on all five meshes.
+
+The chat checks every answer it can afford, against a COARSER mesh (`session._launch`, `coarser_mesh_inputs`: cell sizes
+x 2, half the cells or one preset coarser): for a quick run (1D and 2D Euler; or a run whose coarser mesh, about a third
+of the cells, is expected under 60 s) the coarser mesh runs first, then the plan's mesh, so the project ends on the
+plan's mesh and its result is current. With $\phi_1$ the plan mesh's value and $\phi_2$ the coarser one's, the answer
+gives $100\,|\phi_1 - \phi_2| / |\phi_1|$: in the converging range the plan mesh's own error is smaller than that (the
+error falls with the mesh size), so it is a conservative estimate; the trust card is green only for at most
+`MESH_CHANGE_GOOD` = 1 %, which sits just above the noise floor of about $\pm 0.5$ % found by the study. 3D and slow
+viscous runs keep the button with the expected time of a finer mesh (twice the run's own).
+
 Where: `aeroflowsim/chat/` (session.py = the conversation and its Host interface; intent.py, brains.py, plan.py,
 answers.py, trust.py, catalogue.py, store.py, hardware.py, post_commands.py), `gui/chat_logic.py` (cards, no Qt),
 `gui/chat_window.py` (with the Results panel), `gui/local_ai_dialog.py`, `assistant/local_setup.py`. User side: user

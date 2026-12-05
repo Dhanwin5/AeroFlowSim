@@ -37,6 +37,7 @@ from aeroflowsim.chat.plan import build_plan, value_text
 from aeroflowsim.chat.store import ChatLog, Message, save_feedback
 
 MAX_NAME = 40                   # characters of a project name made from the first message
+AUTO_CHECK_SECONDS = 60.0       # [s] the automatic mesh check runs when its coarser run takes less than this
 FILE_TEMPLATES = {"geometry_2d": "geometry (DXF, STEP, IGES or a coordinates file)",
                   "imported_mesh": "mesh file (Gmsh, Fluent ASCII, SU2 or CGNS)"}
 EXAMPLES = ("Nitrogen nozzle, 10 bar, 300 K, 2 mm throat, what thrust?",
@@ -148,6 +149,10 @@ class ChatSession:
         self.plan_costly = False        # the last plan card is above the user's time / memory limit: Run asks again
         self.attaching = False          # a file is being attached (its template's project is being made)
         self.self_repair = True         # a diverged run is run again once with the smart rule's first fix
+        self.auto_check = True          # quick runs are checked against a coarser mesh by themselves
+        self.checking = None            # {"of": run number, "before": mesh inputs} while that check runs
+        self.finer_pending = False      # the plan is "Run a finer mesh" (its run gets no automatic check)
+        self.drawing = None             # {"text", "candidates": [...]} while the user picks a drawn sketch
         self.repair = None              # the fix of the retry that is running (None: no retry going)
 
     # ------------------------------------------------------------------------------ state
@@ -474,6 +479,12 @@ class ChatSession:
             self._plan()
         elif name == "run":
             self._run(bool(args.get("fresh")), confirmed=bool(args.get("confirmed")))
+        elif name == "auto_check":
+            self.auto_check = bool(args.get("on"))
+            self.say("Automatic mesh checks are " + ("on" if self.auto_check else "off") + " in this chat"
+                     + ("" if self.auto_check else " (the trust card keeps its \"Run a finer mesh\" button)") + ".",
+                     actions=[action("Turn " + ("off" if self.auto_check else "on") + " automatic mesh checks",
+                                     "auto_check", on=not self.auto_check)])
         elif name == "series_continue":
             self._series_next(start=True)
         elif name == "wall_layers":
@@ -625,6 +636,9 @@ class ChatSession:
         else:
             when = f"up to about {count * minutes:.0f} min"
         data["summary"] = ", ".join(x for x in (f"{count} run{'s' if count > 1 else ''}", model, when) if x)
+        if self.auto_check and count == 1 and not self.finer_pending:
+            if self._check_applies():
+                data["summary"] += "; first a coarser mesh by itself (the automatic mesh check)"
         from aeroflowsim.chat.plan import cost_limits
         limit_minutes, _share = cost_limits()
         costly = bool(est.get("costly")) or bool(minutes and count > 1 and est.get("dim") == 3
@@ -677,11 +691,10 @@ class ChatSession:
                 and p.values.get(self.series["field"]) == self.series["values"][0]:
             self.series.update(active=True, index=0, runs=[])
             fresh = True
-        self._start_progress()                        # before: a synchronous host ends the run inside start_run
-        error = self.host.start_run(fresh)
-        if error:
-            self._end_progress()
-            self.say(error, level="error", actions=[action("Open in workbench", "workbench", step="run")])
+        finer, self.finer_pending = self.finer_pending, False
+        in_series = self.series is not None and self.series.get("active")
+        self._launch(fresh, check=not finer and not in_series)          # (with the automatic mesh check: a coarser mesh first; not for
+                                                      # "Run a finer mesh", which is a mesh study of its own)
 
     def _start_progress(self):
         self.running = True
@@ -732,12 +745,20 @@ class ChatSession:
                          actions=[action("Edit", "edit"), action("Open in workbench", "workbench", step="mesh")])
             return self._since(n0)
         self._end_progress()
+        self.last_elapsed = float(getattr(task, "elapsed_s", 0.0) or 0.0)   # the job's own time (a 1D run stores none)
         series = self.series if self.series is not None and self.series.get("active") else None
         if status != "finished" and series is not None:
             series["active"] = False                    # Stop / Cancel / a failure ends the series here
+        if status != "finished" and self.checking is not None:   # Cancel / a failure during the mesh check
+            if self.checking.get("stage") == "coarse":
+                self.host.apply_inputs(self.checking["before"], "Chat: back to the plan's mesh")
+                from aeroflowsim.api import _plain
+                self.plan_values = self.last_values = _plain(dict(self.project.values))
+            self.checking = None
         if status == "finished":
-            if self._finished() == "retrying":
-                return self._since(n0)                  # self-repair: the same run again, once, with the first fix
+            outcome = self._finished()
+            if outcome in ("retrying", "checking"):
+                return self._since(n0)                  # self-repair / the mesh check: one more run, then on
             if series is not None:
                 if self.runs and self.runs[-1].get("status") == "stopped":     # Stop on a 2D run keeps its flow
                     series["active"] = False
@@ -796,12 +817,8 @@ class ChatSession:
             self.say(f"Series run {done + 1} of {len(series['values'])}: {series['label']} {series['texts'][done]}.")
 
         def go():
-            self._start_progress()
-            error = self.host.start_run(True)          # every run of a series starts from the free stream
-            if error:
-                self._end_progress()
-                series["active"] = False
-                self.say(error, level="error", actions=[action("Continue the series", "series_continue")])
+            self._launch(True, check=False)             # every run of a series starts from the free stream (a
+                                                        # series compares values; its runs have no automatic check)
         self.host.later(go)
 
     def _series_answer(self, series=None):
@@ -867,6 +884,10 @@ class ChatSession:
             snapshot = None
         record = answers.run_record(p, payload, number, snapshot)
         record["mesh_inputs"] = [q.name for q in p.case.parameters() if q.step == "mesh"]
+        if record.get("run_s") is None and getattr(self, "last_elapsed", 0.0):
+            record["run_s"] = round(self.last_elapsed, 3)
+        if self.checking is not None and self.checking.get("stage") == "coarse":
+            return self._coarse_done(payload, record)   # the automatic mesh check's coarser run
         if self.repair is not None:                     # this run is the self-repair's retry
             record["repair"] = dict(self.repair)
             self.repair = None
@@ -883,6 +904,8 @@ class ChatSession:
         asked = (self.asked or {}).get("numbers") or []
         trust = self._trust_data(payload, asked, self.runs + [record], run=number)
         self._result(record, asked, new=True, marks=trust["marks"])
+        if self.checking is not None and self.checking.get("stage") == "main":
+            self._check_note(record)                    # the coarser mesh's number next to this one
         if series is None or len(series["runs"]) >= len(series["values"]):
             self._add(Message("app", "trust", trust))   # a series: once, for its last run (each run has its ticks)
         if series is not None:
@@ -891,6 +914,102 @@ class ChatSession:
         if kind in answers.PICTURE_KINDS:
             self._picture(kind, (self.asked or {}).get("field"), record)
         self.asked = None
+
+    def _check_applies(self) -> bool:
+        """The automatic mesh check runs when its coarser run is quick: 1D and 2D Euler runs (seconds), or any 2D run
+        whose last run in this chat took under 3 x AUTO_CHECK_SECONDS (the coarser mesh has about a third of the
+        cells). 3D and the slow viscous runs keep the "Run a finer mesh" button."""
+        from aeroflowsim.chat.plan import template_dim
+        p = self.project
+        if not self.auto_check or p is None or template_dim(p.case) == 3:
+            return False
+        last = next((float(r["run_s"]) for r in reversed(self.runs) if r.get("run_s") and not r.get("check")), None)
+        if last is not None:
+            return last / 3.0 < AUTO_CHECK_SECONDS
+        return p.values.get("flow_model", "Euler") == "Euler"
+
+    def _launch(self, fresh, check=True):
+        """Start the run of the plan; with the automatic mesh check, first the same case on the next COARSER mesh
+        (coarser_mesh_inputs: sizes x 2, half the cells or one preset coarser), then the plan's own mesh. The
+        difference is a conservative estimate of the plan mesh's own error, and the project ends on the plan's mesh
+        (its result is current, as the card showed)."""
+        p = self.project
+        changes, text = coarser_mesh_inputs(p.case, p.values) if check and self._check_applies() else ({}, "")
+        if changes and self.checking is None:
+            from aeroflowsim.api import _plain
+            asked = (self.asked or {}).get("numbers") or []
+            self.checking = _plain({"stage": "coarse", "before": {k: p.values.get(k) for k in changes}, "text": text,
+                                    "asked": list(asked), "fresh": bool(fresh)})
+            self.host.apply_inputs(changes, "Chat: automatic mesh check (a coarser mesh)")
+            self.plan_values = self.last_values = _plain(dict(p.values))
+            self._start_progress()
+            if self.progress is not None:
+                self.progress.data["stage"] = "Mesh check (a coarser mesh first)"
+            error = self.host.start_run(True)
+        else:
+            self._start_progress()
+            error = self.host.start_run(fresh)
+        if error:
+            self._end_progress()
+            if self.checking is not None:
+                self.host.apply_inputs(self.checking["before"], "Chat: back to the plan's mesh")
+                self.checking = None
+            if self.series is not None and self.series.get("active"):
+                self.series["active"] = False           # a series stops here; the user can carry it on
+                self.say(error, level="error", actions=[action("Continue the series", "series_continue")])
+            else:
+                self.say(error, level="error", actions=[action("Open in workbench", "workbench", step="run")])
+
+    def _coarse_done(self, payload, record):
+        """The coarser check run finished: a small card, back to the plan's mesh, then the plan's own run."""
+        check = self.checking
+        record["check"] = True
+        if record.get("status") == "stopped":             # Stop means stop: the plan's own run does not start
+            self.checking = None
+            self.host.apply_inputs(check["before"], "Chat: back to the plan's mesh")
+            from aeroflowsim.api import _plain
+            self.plan_values = self.last_values = _plain(dict(self.project.values))
+            self.say(f"Stopped during the automatic mesh check (the coarser mesh, iteration {record['iterations']:,}). "
+                     "The plan's own run has not started; the inputs are back on the plan's mesh.",
+                     actions=[action("Run", "run"), action("Turn off automatic mesh checks", "auto_check", on=False)])
+            return "stopped"
+        self._add(Message("app", "result", {"record": record, "asked": check["asked"], "new": True, "check": True,
+                                            "values": record["inputs"], "actions": [], "marks": {}}))
+        self.host.apply_inputs(check["before"], "Chat: back to the plan's mesh")
+        from aeroflowsim.api import _plain
+        self.plan_values = self.last_values = _plain(dict(self.project.values))
+        self.checking = {**check, "stage": "main", "coarse": record["run"]}
+
+        def go():
+            self._start_progress()
+            error = self.host.start_run(True)
+            if error:
+                self._end_progress()
+                self.checking = None
+                self.say(error, level="error")
+        self.host.later(go)
+        return "checking"
+
+    def _check_note(self, record):
+        """After the plan's run: its number next to the coarser mesh's, in words, under the result card."""
+        from aeroflowsim.chat.trust import mesh_study
+        check = self.checking
+        self.checking = None
+        coarse = next((r for r in self.runs if r["run"] == check.get("coarse")), None)
+        if coarse is None or record.get("status") != "converged":
+            return
+        study = mesh_study([coarse, record], check["asked"])
+        if study.get("change_percent") is None:
+            self.say("Mesh check: the coarser mesh gave no number to compare (it did not converge or the number is "
+                     "zero).", actions=[action("Turn off automatic mesh checks", "auto_check", on=False)])
+            return
+        a, b = (answers.readable(v, study["unit"], 4, prefs=self.host.units) for v in study["values"])
+        unit = "" if b[1] in ("", "-") else f" {b[1]}"
+        change = study["change_percent"]
+        self.say(f"Mesh check: {study['number']} {b[0]}{unit} on this mesh ({study['cells'][1]:,} cells); on a coarser "
+                 f"mesh ({study['cells'][0]:,} cells) {a[0]}{unit} ({change:.2g} %): this mesh is within about "
+                 f"{change:.2g} % of a mesh-independent value (the difference to a coarser mesh is a conservative "
+                 "estimate).", actions=[action("Turn off automatic mesh checks", "auto_check", on=False)])
 
     def _retry(self, payload, record) -> bool:
         """Self-repair: a diverged chat run is run again ONCE, from the free stream, with the smart rule's first fix
@@ -957,7 +1076,9 @@ class ChatSession:
         from aeroflowsim.chat.trust import trust_panel
         records = self.runs if records is None else records
         data = trust_panel(self.project, payload, records, asked, self.host.units)
-        repair = (records[-1] if records else {}).get("repair")
+        last = records[-1] if records else {}
+        main = next((r for r in records if r.get("run") == last.get("check_of")), {}) if last.get("check_of") else last
+        repair = main.get("repair")                     # the run's own fix (also when its mesh check came after it)
         if repair:                                      # the self-repair's change, as a tip (with its undo)
             data["rows"].append({"level": "info", "title": "Automatic fix",
                                  "short": f"The first try diverged at iteration {repair['iteration']:,}; this run "
@@ -1129,6 +1250,7 @@ class ChatSession:
                 return
             self._series_answer(series)
         elif kind == "compare":
+            runs = [r for r in runs if not r.get("check")]    # the user's runs (not the automatic mesh check's)
             if len(runs) < 2:
                 self.say("There is only one run in this chat so far. Change an input (for example \"now at 30 bar\") "
                          "or check with a finer mesh, run again, and then compare.",
@@ -1158,6 +1280,7 @@ class ChatSession:
         for k in changes:
             self.sources[k] = ("finer", text)
         self.host.apply_inputs(changes, "Chat: finer mesh")
+        self.finer_pending = True                       # its run is the mesh study: no automatic coarser check
         self._plan(note=f"Mesh independence check: {text}. {self._kept_note(same_mesh=False)}".strip())
 
     def _explain(self, text):
@@ -1397,6 +1520,34 @@ class ChatSession:
             self.say("There is a newer result from the workbench.",
                      actions=[action("Show its numbers", "result", kind="numbers")])
         return self._since(n0)
+
+
+def coarser_mesh_inputs(case, values) -> tuple[dict, str]:
+    """({input: value}, what it does) for a mesh one step COARSER (the automatic mesh check): a size preset one step
+    coarser; else half the number of cells; else cell sizes x 2 (the old external_2d default); ({}, "") if none."""
+    from aeroflowsim.parameters import is_shown
+    params = case.parameters()
+    shown = [p for p in params if p.step == "mesh" and is_shown(p, values, params)]
+    for p in shown:
+        if p.type == "choice" and p.name.endswith("preset"):
+            ladder = [o for o in ("Coarse", "Medium", "Fine") if o in p.options]
+            current = values.get(p.name)
+            if current in ladder and ladder.index(current) > 0:
+                new = ladder[ladder.index(current) - 1]
+                return {p.name: new}, f"{p.label} {current} -> {new}"
+            if current in ladder:
+                return {}, ""
+    for p in shown:
+        if p.type == "int" and ("cells" in p.name.lower() or "cells" in p.label.lower()):
+            new = max(int(values.get(p.name, p.default)) // 2, int(p.min or 2))
+            if new < values.get(p.name, p.default):
+                return {p.name: new}, f"{p.label} {values.get(p.name)} -> {new}"
+    sizes = [p for p in shown if p.type == "float" and "size" in p.label.lower() and "growth" not in p.label.lower()
+             and "far" not in p.label.lower()]
+    if sizes:
+        changes = {p.name: min(float(values.get(p.name, p.default)) * 2.0, float(p.max)) for p in sizes}
+        return changes, ", ".join(f"{p.label} x 2" for p in sizes)
+    return {}, ""
 
 
 def finer_mesh_inputs(case, values) -> tuple[dict, str]:

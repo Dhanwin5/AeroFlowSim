@@ -4,15 +4,15 @@ external_2d with its defaults (Euler, default triangle mesh, triangle update lim
 
 | Body | Mach | Result | Iterations | Cells | Time [s] | Cd |
 |---|---:|---|---:|---:|---:|---:|
-| Nose cone (Von Karman, flat base) | 2 | converged | 1,723 | 5056 | 5 | 0.3678 |
-| Nose cone (Von Karman, flat base) | 3 | converged | 1,342 | 5056 | 4 | 0.2138 |
-| Wedge 10 deg | 2 | converged | 1,478 | 10227 | 9 | 0.2051 |
-| Wedge 10 deg | 3 | converged | 1,573 | 10227 | 9 | 0.1143 |
-| Cone 15 deg | 2 | converged | 3,832 | 5462 | 9 | 0.5060 |
-| Cone 15 deg | 3 | converged | 1,453 | 5462 | 5 | 0.3254 |
-| NACA 0012 | 2 | converged | 1,808 | 8931 | 8 | 0.0927 |
-| NACA 0012 | 3 | converged | 2,456 | 8931 | 9 | 0.0850 |
-| Cylinder | 2 | converged | 7,347 | 11435 | 30 | 1.4449 |
-| Cylinder | 3 | converged | 5,912 | 11435 | 27 | 1.3452 |
+| Nose cone (Von Karman, flat base) | 2 | converged | 2,479 | 9033 | 11 | 0.3666 |
+| Nose cone (Von Karman, flat base) | 3 | converged | 2,556 | 9033 | 12 | 0.2148 |
+| Wedge 10 deg | 2 | converged | 2,422 | 18223 | 21 | 0.2059 |
+| Wedge 10 deg | 3 | converged | 1,962 | 18223 | 18 | 0.1138 |
+| Cone 15 deg | 2 | converged | 4,565 | 9863 | 18 | 0.5155 |
+| Cone 15 deg | 3 | converged | 3,678 | 9863 | 15 | 0.3272 |
+| NACA 0012 | 2 | converged | 2,203 | 16101 | 17 | 0.0929 |
+| NACA 0012 | 3 | converged | 2,334 | 16101 | 17 | 0.0851 |
+| Cylinder | 2 | converged | 7,797 | 21456 | 63 | 1.4317 |
+| Cylinder | 3 | converged | 11,648 | 21456 | 92 | 1.3435 |
 
 **10 of 10 converged.**

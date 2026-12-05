@@ -103,7 +103,7 @@ Sources:
 
 | Cells | Iterations | Converged | Time [s] | beta [deg] | beta Taylor-Maccoll [deg] | Cp | Cp Taylor-Maccoll |
 |---:|---:|---:|---:|---:|---:|---:|---:|
-| 5,823 | 1,966 | yes | 4 | 34.267 | 33.915 | 0.2020 | 0.2022 |
+| 5,823 | 1,966 | yes | 3 | 34.267 | 33.915 | 0.2020 | 0.2022 |
 
 - Taylor-Maccoll (aeroflowsim.gasdynamics.taylor_maccoll) agrees with Sims (1964, NASA SP-3004, Tables 9 and 11) to 7e-5 in Cp and 2e-6 rad in the shock angle (tests/test_gasdynamics.py).
 
@@ -124,8 +124,8 @@ Sources:
 
 | Run | Cells | Iterations | Converged | Final residual | Time [s] | Stand-off / D | Shock roughness | Carbuncle metric | Positivity events |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| polar grid, carbuncle fix on | 4,800 | 2,730 | yes | 9.7e-07 | 5 | 0.2249 | 0.77 | 2.69e-06 | 0 |
-| polar grid, carbuncle fix OFF | 4,800 | 12,000 | NO | 3.3e-01 | 22 | 0.2244 | 1.51 | 1.05e-03 | 0 |
+| polar grid, carbuncle fix on | 4,800 | 2,730 | yes | 9.7e-07 | 4 | 0.2249 | 0.77 | 2.69e-06 | 0 |
+| polar grid, carbuncle fix OFF | 4,800 | 12,000 | NO | 3.3e-01 | 19 | 0.2244 | 1.51 | 1.05e-03 | 0 |
 | Gmsh quad-dominant, fix on | 1,329 | 501 | NO | 6.4e-02 | 0 | 0.2296 | - | 1.12e+00 | 0 |
 
 - Billig correlation: stand-off / D = 0.2197.
@@ -140,7 +140,7 @@ Case: `cases/external_2d`, references: `validation/euler2d_cylinder_triangles/re
 
 | Quantity | Reference | AeroFlowSim | Error % | Tolerance % | Pass/fail |
 |---|---:|---:|---:|---:|:---:|
-| Bow-shock stand-off distance / cylinder radius on the stagnation line (Gmsh triangles) | 0.648542 | 0.702779 | 8.363 | 5 | SHORTFALL |
+| Bow-shock stand-off distance / cylinder radius on the stagnation line (Gmsh triangles) | 0.648542 | 0.704383 | 8.610 | 5 | SHORTFALL |
 
 **Shortfall (explained):** Bow-shock stand-off distance / cylinder radius on the stagnation line (Gmsh triangles): The reference, not the solver (diagnosed 30 Nov 2026 by controlled runs, recorded before re-scoring): the converged INVISCID stand-off at Mach 3 is 0.698 R, 7.6 % above Billig's correlation of wind-tunnel data (real air). Shock-aligned structured polar grids, refined twice (4,800 / 19,200 / 76,800 cells, all converged to 1e-6): 0.7013 / 0.6987 / 0.6980 R, changes 0.0026 then 0.0007 (about second order). This triangle mesh gives 0.7028 R, 0.7 % from that converged inviscid value. The ruler was tested on a pressure step at a known position on this mesh: 0.7000 R read as 0.7012 R (within 0.2 %). Billig is kept as the reference; an inviscid reference (literature) would make this a direct comparison.
 
@@ -152,7 +152,7 @@ Sources:
 
 | Cells | Iterations | Status | Final residual | Time [s] | Stand-off / R | Billig | Cd | Cd range, last 1,000 it | Limited updates |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 11,435 | 5,912 | converged | 2.0e-07 | 22 | 0.7028 | 0.6485 | 1.3452 | 0.001 % | 66,203 |
+| 21,456 | 11,648 | converged | 1.0e-06 | 81 | 0.7044 | 0.6485 | 1.3435 | 0.000 % | 118,589 |
 
 - The residual of an inviscid blunt-body wake on triangles does not reach 1e-6 (the wake keeps moving); the forebody quantities settle (Cd range in the table).
 
@@ -204,12 +204,12 @@ Sources:
 
 | Condition | Mesh | Cells | Iterations | Converged | Time [s] | Cl | Cd | Cm |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| Mach 0.8 | wall 0.01 c | 14,523 | 5,485 | yes | 25 | 0.34102 | 0.022088 | -0.03544 |
-| Mach 0.8 | wall 0.005 c | 40,388 | 7,530 | yes | 102 | 0.33879 | 0.021793 | -0.03478 |
-| Mach 0.8 | wall 0.0025 c | 136,920 | 13,610 | yes | 861 | 0.34163 | 0.021920 | -0.03563 |
-| Mach 0.5 | wall 0.01 c | 14,523 | 7,056 | yes | 40 | 0.17400 | 0.000508 | -0.00143 |
-| Mach 0.5 | wall 0.005 c | 40,388 | 10,005 | yes | 160 | 0.17427 | 0.000357 | -0.00147 |
-| Mach 0.5 | wall 0.0025 c | 136,920 | 14,108 | yes | 995 | 0.17609 | 0.000264 | -0.00186 |
+| Mach 0.8 | wall 0.01 c | 14,523 | 5,485 | yes | 24 | 0.34102 | 0.022088 | -0.03544 |
+| Mach 0.8 | wall 0.005 c | 40,388 | 7,530 | yes | 97 | 0.33879 | 0.021793 | -0.03478 |
+| Mach 0.8 | wall 0.0025 c | 136,920 | 13,610 | yes | 787 | 0.34163 | 0.021920 | -0.03563 |
+| Mach 0.5 | wall 0.01 c | 14,523 | 7,056 | yes | 35 | 0.17400 | 0.000508 | -0.00143 |
+| Mach 0.5 | wall 0.005 c | 40,388 | 10,005 | yes | 140 | 0.17427 | 0.000357 | -0.00147 |
+| Mach 0.5 | wall 0.0025 c | 136,920 | 14,108 | yes | 880 | 0.17609 | 0.000264 | -0.00186 |
 
 - Reference (Vassberg & Jameson 2010, Table 11, p. 1165): Mach 0.8, alpha 1.25 deg: continuum Cl 0.3482 (CFL3D) to 0.3562 (FLO82), Cd 0.02245 to 0.02268; Table 10: Mach 0.5, alpha 1.25 deg: Cl 0.17978 to 0.18035, Cd -> 0 (FLO82 4.5e-8).
 - Cm here is about the quarter chord (template convention); the reference's Cm is about the quarter chord as well.
@@ -432,7 +432,7 @@ Sources:
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | 3D Mach 3 | 230,826 | 1,366 | yes | 275 | 0.2154 | 0.2134 | 0.2050 | +5.1 | 0.9941 | 1.0059 | 0.9718 | 0 | 0 |
 | 2D axisymmetric Mach 3 | 4,800 | 2,355 | yes | 4 | 0.2143 | nan | 0.2050 | +4.5 | nan | nan | 0.9579 | 0 | 0 |
-| 3D Mach 6 | 230,826 | 1,243 | yes | 259 | 0.1503 | 0.1496 | 0.1565 | -4.0 | 0.9838 | 1.0101 | 0.8984 | 0 | 0 |
+| 3D Mach 6 | 230,826 | 1,243 | yes | 256 | 0.1503 | 0.1496 | 0.1565 | -4.0 | 0.9838 | 1.0101 | 0.8984 | 0 | 0 |
 
 - Billig (1967) is a correlation of experiments (photographs: several percent of scatter) and lies about 5 % below inviscid theory at Mach 3 (Van Dyke & Gordon 0.2130 R; this code's mesh-converged Euler value ~0.215 R in 2D and in 3D). It is therefore reported here and not scored.
 - The 2D axisymmetric run (structured O-grid, Medium) is reported: its stand-off ruler (cell values on the axis) reads up to 0.001 R low on that grid (known-shock test, theory manual 13m).
@@ -444,21 +444,21 @@ Case: `cases/external_2d`, references: `validation/external_geometry/reference.t
 
 | Quantity | Reference | AeroFlowSim | Error % | Tolerance % | Pass/fail |
 |---|---:|---:|---:|---:|:---:|
-| Cylinder D = 1 m: wall patch length, default mesh | 3.14159 m | 3.14158 m | 0.00044 | 0.1 | PASS |
-| Cylinder D = 1 m: wall patch length, fine mesh (sizes / 2) | 3.14159 m | 3.14159 m | 0.00012 | 0.1 | PASS |
-| Cylinder D = 1 m: wall patch length, finer mesh (sizes / 4) | 3.14159 m | 3.14159 m | 4e-05 | 0.1 | PASS |
-| Cylinder: domain area, default mesh | 1255.85 m² | 1255.28 m² | 0.046 | 0.1 | PASS |
-| Cylinder: domain area, fine mesh (sizes / 2) | 1255.85 m² | 1255.35 m² | 0.040 | 0.1 | PASS |
-| Cylinder: domain area, finer mesh (sizes / 4) | 1255.85 m² | 1255.72 m² | 0.010 | 0.1 | PASS |
-| Diamond airfoil t/c = 0.1: domain area, default mesh | 1256.59 m² | 1256.01 m² | 0.046 | 0.1 | PASS |
-| Diamond airfoil t/c = 0.1: domain area, fine mesh (sizes / 2) | 1256.59 m² | 1256.08 m² | 0.040 | 0.1 | PASS |
-| Diamond airfoil t/c = 0.1: domain area, finer mesh (sizes / 4) | 1256.59 m² | 1256.46 m² | 0.010 | 0.1 | PASS |
-| Wedge 10 deg: domain area, default mesh | 1256.46 m² | 1255.89 m² | 0.046 | 0.1 | PASS |
-| Wedge 10 deg: domain area, fine mesh (sizes / 2) | 1256.46 m² | 1255.96 m² | 0.040 | 0.1 | PASS |
-| Wedge 10 deg: domain area, finer mesh (sizes / 4) | 1256.46 m² | 1256.33 m² | 0.010 | 0.1 | PASS |
-| Cone 15 deg: volume of revolution of the half domain, default mesh | 33510.2 m³ | 33487.3 m³ | 0.069 | 0.1 | PASS |
-| Cone 15 deg: volume of revolution of the half domain, fine mesh (sizes / 2) | 33510.2 m³ | 33490.1 m³ | 0.060 | 0.1 | PASS |
-| Cone 15 deg: volume of revolution of the half domain, finer mesh (sizes / 4) | 33510.2 m³ | 33505 m³ | 0.016 | 0.1 | PASS |
+| Cylinder D = 1 m: wall patch length, default mesh | 3.14159 m | 3.14159 m | 0.00012 | 0.1 | PASS |
+| Cylinder D = 1 m: wall patch length, fine mesh (sizes / 2) | 3.14159 m | 3.14159 m | 4e-05 | 0.1 | PASS |
+| Cylinder D = 1 m: wall patch length, finer mesh (sizes / 4) | 3.14159 m | 3.14159 m | 1.9e-05 | 0.1 | PASS |
+| Cylinder: domain area, default mesh | 1255.85 m² | 1255.35 m² | 0.040 | 0.1 | PASS |
+| Cylinder: domain area, fine mesh (sizes / 2) | 1255.85 m² | 1255.72 m² | 0.010 | 0.1 | PASS |
+| Cylinder: domain area, finer mesh (sizes / 4) | 1255.85 m² | 1255.82 m² | 0.0026 | 0.1 | PASS |
+| Diamond airfoil t/c = 0.1: domain area, default mesh | 1256.59 m² | 1256.08 m² | 0.040 | 0.1 | PASS |
+| Diamond airfoil t/c = 0.1: domain area, fine mesh (sizes / 2) | 1256.59 m² | 1256.46 m² | 0.010 | 0.1 | PASS |
+| Diamond airfoil t/c = 0.1: domain area, finer mesh (sizes / 4) | 1256.59 m² | 1256.55 m² | 0.0026 | 0.1 | PASS |
+| Wedge 10 deg: domain area, default mesh | 1256.46 m² | 1255.96 m² | 0.040 | 0.1 | PASS |
+| Wedge 10 deg: domain area, fine mesh (sizes / 2) | 1256.46 m² | 1256.33 m² | 0.010 | 0.1 | PASS |
+| Wedge 10 deg: domain area, finer mesh (sizes / 4) | 1256.46 m² | 1256.43 m² | 0.0026 | 0.1 | PASS |
+| Cone 15 deg: volume of revolution of the half domain, default mesh | 33510.2 m³ | 33490.1 m³ | 0.060 | 0.1 | PASS |
+| Cone 15 deg: volume of revolution of the half domain, fine mesh (sizes / 2) | 33510.2 m³ | 33505 m³ | 0.016 | 0.1 | PASS |
+| Cone 15 deg: volume of revolution of the half domain, finer mesh (sizes / 4) | 33510.2 m³ | 33508.9 m³ | 0.0039 | 0.1 | PASS |
 | Rounded-throat nozzle volume, structured Coarse | 6.34994 mm³ | 6.34977 mm³ | 0.0026 | 0.1 | PASS |
 | Rounded-throat nozzle volume, structured Medium | 6.34994 mm³ | 6.34985 mm³ | 0.0013 | 0.1 | PASS |
 | Rounded-throat nozzle volume, structured Fine | 6.34994 mm³ | 6.34987 mm³ | 0.001 | 0.1 | PASS |
@@ -559,8 +559,8 @@ Case: `cases/geometry_2d`, references: `validation/geometry_workspace/reference.
 | Circle minus cylinder: wall patch length, fine mesh (sizes / 2) | 3.14159 m | 3.14159 m | 0.00011 | 0.1 | PASS |
 | Circle minus cylinder: wall patch length, finer mesh (sizes / 4) | 3.14159 m | 3.14159 m | 2.7e-05 | 0.1 | PASS |
 | C-domain minus NACA 0012: domain area, default mesh | 466.998 m² | 466.928 m² | 0.015 | 0.1 | PASS |
-| C-domain minus NACA 0012: domain area, fine mesh (sizes / 2) | 466.998 m² | 466.928 m² | 0.015 | 0.1 | PASS |
-| C-domain minus NACA 0012: domain area, finer mesh (sizes / 4) | 466.998 m² | 466.935 m² | 0.014 | 0.1 | PASS |
+| C-domain minus NACA 0012: domain area, fine mesh (sizes / 2) | 466.998 m² | 466.935 m² | 0.014 | 0.1 | PASS |
+| C-domain minus NACA 0012: domain area, finer mesh (sizes / 4) | 466.998 m² | 466.982 m² | 0.0035 | 0.1 | PASS |
 | Nozzle + plume region: volume of revolution, default mesh | 600.152 mm³ | 600.152 mm³ | 1.3e-11 | 0.1 | PASS |
 | Nozzle + plume region: volume of revolution, fine mesh (sizes / 2) | 600.152 mm³ | 600.152 mm³ | 1.3e-11 | 0.1 | PASS |
 | Nozzle + plume region: volume of revolution, finer mesh (sizes / 4) | 600.152 mm³ | 600.152 mm³ | 1.3e-11 | 0.1 | PASS |
@@ -904,8 +904,8 @@ Case: `cases/external_2d`, references: `validation/shapes_and_grids/reference.to
 | NACA 0012 C-grid, medium preset: cells / ((n_body + 2 n_wake) n_normal) | 1 | 1 | 0.000 | 1e-06 | PASS |
 | NACA 0012 C-grid, fine preset: domain area / exact | 1 | 0.999992 | 0.00078 | 0.005 | PASS |
 | NACA 0012 C-grid, fine preset: cells / ((n_body + 2 n_wake) n_normal) | 1 | 1 | 0.000 | 1e-06 | PASS |
-| Cylinder, Gmsh triangles, default mesh: domain area / exact | 1 | 0.999543 | 0.046 | 0.1 | PASS |
-| Cylinder, Gmsh triangles, sizes / 2: domain area / exact | 1 | 0.999598 | 0.040 | 0.1 | PASS |
+| Cylinder, Gmsh triangles, default mesh: domain area / exact | 1 | 0.999598 | 0.040 | 0.1 | PASS |
+| Cylinder, Gmsh triangles, sizes / 2: domain area / exact | 1 | 0.999896 | 0.010 | 0.1 | PASS |
 
 Sources:
 
@@ -1074,8 +1074,8 @@ Sources:
 
 | Grid | Cells | Iterations | Status | Residual | Cd | L/D (approx.) | Cd friction | Time [s] |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| Medium | 12,800 | 8,331 | converged | 1.0e-06 | 1.5461 | 2.217 | 0.5276 | 51 |
-| Fine | 51,200 | 23,533 | converged | 1.0e-06 | 1.5414 | 2.280 | 0.5260 | 679 |
+| Medium | 12,800 | 8,331 | converged | 1.0e-06 | 1.5461 | 2.217 | 0.5276 | 60 |
+| Fine | 51,200 | 23,533 | converged | 1.0e-06 | 1.5414 | 2.280 | 0.5260 | 740 |
 
 - L/D: u = 0 on the wake centre line, linear between cell centres.
 

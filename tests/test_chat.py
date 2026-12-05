@@ -50,7 +50,8 @@ def press(session, kind, label):
     for row in card.data.get("rows", []):
         if row.get("action"):
             buttons.append(row["action"])
-    button = next(b for b in buttons if b["label"] == label)
+    button = next((b for b in buttons if b["label"] == label), None) or next(  # "Run" also presses "Run (may take
+        b for b in buttons if b["label"].startswith(label + " ("))                 # up to 15 min)" of a longer case
     return session.act(button["action"], button["args"], button["label"])
 
 
@@ -234,6 +235,10 @@ def test_project_names_from_the_first_message():
 @pytest.fixture(scope="module")
 def nozzle_chat(tmp_path_factory):
     """A whole guided chat, from the first sentence to the answer with only buttons: quasi-1D nozzle."""
+    return _nozzle_chat(tmp_path_factory)
+
+
+def _nozzle_chat(tmp_path_factory):
     tmp = tmp_path_factory.mktemp("chat")
     session, host = chat(tmp)
     session.send("Nitrogen nozzle, 10 bar, 300 K, 2 mm throat, 6 mm exit diameter, 8 mm inlet diameter, what thrust?")
@@ -255,7 +260,7 @@ def test_a_nozzle_from_first_sentence_to_answer_with_only_buttons(nozzle_chat):
     assert plan.data["others"]["count"] > 0 and not plan.data["problems"]
     result = last(session, "result")
     record = result.data["record"]
-    assert record["status"] == "converged" and record["snapshot"] == "Chat run 1"
+    assert record["status"] == "converged" and record["snapshot"] == "Chat run 2"   # run 1: the automatic mesh check
     numbers = answers.number_rows(record, result.data["asked"], host.units)
     assert numbers[0]["asked"] and numbers[0]["key"].startswith("F_")    # the asked thrust first
     payload = p.load_results()
@@ -265,9 +270,8 @@ def test_a_nozzle_from_first_sentence_to_answer_with_only_buttons(nozzle_chat):
     titles = [r["title"] for r in trust["rows"]]
     assert "Theory" in titles and "Mesh check" in titles and "Validation" in titles
     mesh_row = next(r for r in trust["rows"] if r["title"] == "Mesh check")
-    assert mesh_row["level"] == "info" and "Only one mesh" in mesh_row["short"]       # a tip, with its button
-    assert mesh_row["action"]["label"] == "Run a finer mesh"
-    assert trust["level"] in ("info", "warning") and trust["headline"] != ""           # never green on one mesh
+    assert mesh_row["level"] == "ok" and "Only one mesh" not in mesh_row["short"]     # the automatic check: 2 meshes
+    assert trust["headline"] != ""
     assert result.data["marks"]                                         # the ticks next to the key numbers
     assert (p.folder / "chat.jsonl").is_file()
 
@@ -281,8 +285,8 @@ def test_pictures_numbers_and_files_on_demand(nozzle_chat):
         out = session.send(text)
         assert out[-1].kind == kind, (text, kinds(out))
     p = host.project
-    for kind in answers.available_pictures(p, "Chat run 1"):
-        png, title = answers.picture(p, kind, None, "Chat run 1", host.units)
+    for kind in answers.available_pictures(p, "Chat run 2"):
+        png, title = answers.picture(p, kind, None, "Chat run 2", host.units)
         assert png[:4] == b"\x89PNG" and title
     assert Path(last(session, "file").data["paths"][0]).is_file()
 
@@ -290,21 +294,21 @@ def test_pictures_numbers_and_files_on_demand(nozzle_chat):
 def test_follow_up_change_keeps_the_old_run_and_compares(nozzle_chat):
     session, host = nozzle_chat
     out = session.send("now at 30 bar")
-    assert out[-1].kind == "plan" and "kept as \"Chat run 1\"" in out[-1].data["note"]
+    assert out[-1].kind == "plan" and "kept as \"Chat run 2\"" in out[-1].data["note"]
     assert host.project.values["p0"] == 3e6
-    first = session.runs[0]
+    first = next(r for r in session.runs if not r.get("check"))        # the answer (not the coarser check run)
     assert answers.freshness(host.project, first) == "out_of_date"     # old results never shown as current
     press(session, "plan", "Run")
-    assert answers.freshness(host.project, session.runs[0]) == "earlier"
+    assert answers.freshness(host.project, first) == "earlier"
     assert answers.freshness(host.project, session.runs[-1]) == "current"
     out = session.send("compare")
     data = out[-1].data
-    assert out[-1].kind == "compare" and data["a"] == 1 and data["b"] == 2
+    assert out[-1].kind == "compare" and data["a"] == 2 and data["b"] == 4      # runs 1 and 3: the mesh checks
     labels = [r["label"] for r in data["inputs"]]
     assert labels == ["Total (chamber) pressure"]
     thrust = next(r for r in data["numbers"] if r["label"] == "Thrust (vacuum)")
     assert thrust["change"].startswith("+")
-    png, _t = answers.picture(host.project, "contour", "M", "Chat run 1", host.units)   # the earlier run's picture
+    png, _t = answers.picture(host.project, "contour", "M", "Chat run 2", host.units)   # the earlier run's picture
     assert png[:4] == b"\x89PNG"
 
 
@@ -334,6 +338,7 @@ def test_a_workbench_change_shows_in_the_chat(nozzle_chat):
 
 def test_mesh_independence_with_a_finer_mesh_and_gci(tmp_path):
     session, host = chat(tmp_path)
+    session.auto_check = False                          # the user's own mesh study (the automatic check: below)
     session.send("quick 1D nozzle at 5 bar")
     host.project.set_value("n_cells", 100)
     press(session, "question", "Use these values")
@@ -388,6 +393,7 @@ def test_a_diverged_wedge_gives_no_numbers_and_what_to_try(tmp_path):
 
 def test_an_airfoil_chat_stop_and_continue(tmp_path):
     session, host = chat(tmp_path, stop_after=40)
+    session.auto_check = False                          # Stop of the plan's own run (during the check: below)
     session.send("diamond airfoil at Mach 2 in air")
     assert host.project.case.name == "external_2d" and host.project.values["shape"] == "Diamond airfoil"
     press(session, "question", "Use these values")
@@ -603,7 +609,8 @@ def test_every_card_of_a_chat_has_a_view(nozzle_chat):
         view = card_view(Message("app", kind, data), host.project, host.units)
         assert view.kind == kind and (view.title or view.lines)
     assert card_view(Message("app", "picture", {"kind": "contour", "field": "M", "run": 1})).title ==         "Mach number (run 1)"
-    result = card_view(next(m for m in session.messages if m.kind == "result"), host.project, host.units)
+    result = card_view(next(m for m in session.messages if m.kind == "result" and not m.data.get("check")),
+                       host.project, host.units)
     assert result.table["headers"] == ["Result", "Value", "Unit", "Trust"] and result.table["bold"][0]
     assert "e+0" not in json.dumps(result.table["rows"])                 # 21650, never 2.165e+04
     plan = card_view(next(m for m in session.messages if m.kind == "plan"))
@@ -1248,7 +1255,7 @@ def test_a_diverged_chat_run_is_repaired_once_and_says_so(tmp_path):
     note = next(m.data["text"] for m in session.messages if m.kind == "text" and "first try diverged" in
                 m.data.get("text", ""))
     assert "update limit" in note.lower()
-    results = [m.data["record"] for m in session.messages if m.kind == "result"]
+    results = [m.data["record"] for m in session.messages if m.kind == "result" and not m.data.get("check")]
     assert len(results) == 1 and results[0]["status"] == "converged"            # the failed try has no red card
     assert results[0]["repair"]["inputs"] == {"update_limit": 0.2} and host.project.values["update_limit"] == 0.2
     assert results[0]["inputs"]["update_limit"] == 0.2                           # reproducible: in project.yaml
@@ -1265,7 +1272,7 @@ def test_a_second_failure_shows_the_red_card_and_never_loops(tmp_path, monkeypat
     useless = [Suggestion("Lower CFL", "0.8", "test: a fix that does not help", "input", {"cfl": 0.8})]
     monkeypatch.setattr(smart_rules, "diagnose", lambda *a, **k: list(useless))
     press(session, "plan", last(session, "plan").data["actions"][0]["label"])
-    results = [m.data["record"] for m in session.messages if m.kind == "result"]
+    results = [m.data["record"] for m in session.messages if m.kind == "result" and not m.data.get("check")]
     assert len(results) == 1 and results[0]["status"] == "diverged" and results[0]["repair"]["title"] == "Lower CFL"
     assert last(session, "trust").data["level"] == "error"                      # the red card, as without repair
     assert len([m for m in session.messages if m.kind == "text" and "first try diverged" in m.data.get("text", "")]) == 1
@@ -1277,7 +1284,66 @@ def test_only_the_failing_member_of_a_series_is_retried(tmp_path):
     host.apply_inputs({"update_limit": 0.0, "auto_update_limit": False, "max_iter": 6000}, "test: the old default")
     press(session, "question", "Use these values")
     press(session, "plan", "Run 2 runs")
-    records = [m.data["record"] for m in session.messages if m.kind == "result"]
+    records = [m.data["record"] for m in session.messages if m.kind == "result" and not m.data.get("check")]
     assert [r["inputs"]["mach"] for r in records] == [1.5, 2.0]
     assert "repair" not in records[0] and records[1]["repair"]["inputs"] == {"update_limit": 0.2}
     assert last(session, "series").data["complete"] and len(last(session, "series").data["columns"]) == 2
+
+
+# ---------------------------------------------------------------------------------- the automatic mesh check
+
+def test_a_quick_run_is_checked_against_a_coarser_mesh_first(tmp_path_factory):
+    session, host = _nozzle_chat(tmp_path_factory)                              # its own chat (the shared one moves on)
+    checks = [m.data["record"] for m in session.messages if m.kind == "result" and m.data.get("check")]
+    mains = [m.data["record"] for m in session.messages if m.kind == "result" and not m.data.get("check")]
+    assert len(checks) == 1 and checks[0]["run"] < mains[0]["run"]              # the coarser mesh first
+    assert checks[0]["cells"] < mains[0]["cells"]
+    assert host.project.steps["run"]["fingerprint"] == mains[0]["fingerprint"]  # the project ends on the plan's mesh
+    assert host.project.status("run") == "ok"
+    note = next(m.data for m in session.messages if m.kind == "text" and m.data.get("text", "").startswith("Mesh check:"))
+    assert "on a coarser mesh" in note["text"] and "this mesh is within about" in note["text"]
+    assert note["actions"][0]["label"] == "Turn off automatic mesh checks"
+    trust = next(m.data for m in session.messages if m.kind == "trust")
+    mesh = next(r for r in trust["rows"] if r["title"] == "Mesh check")
+    assert "from the coarser mesh" in mesh["short"] or "uncertainty" in mesh["short"]  # two meshes compared
+
+
+def test_stop_during_the_mesh_check_stops_and_restores_the_plans_mesh(tmp_path):
+    session, host = chat(tmp_path, stop_after=20)
+    session.send("diamond airfoil at Mach 2 in air")
+    press(session, "question", "Use these values")
+    size = host.project.values["surface_size"]
+    press(session, "plan", "Run")
+    assert session.runs == [] and session.checking is None                   # the plan's own run never started
+    assert host.project.values["surface_size"] == size                       # back on the plan's mesh
+    note = last(session, "text").data
+    assert note["text"].startswith("Stopped during the automatic mesh check") and note["actions"][0]["label"] == "Run"
+
+
+def test_a_slow_run_gets_the_button_with_its_time_and_the_check_can_be_switched_off(tmp_path, monkeypatch):
+    monkeypatch.setattr(ChatSession, "_check_applies", lambda self: False)      # as a 3D or a slow viscous run
+    session, host = chat(tmp_path)
+    session.send("Quick 1D estimate of a nitrogen thruster at 5 bar")
+    press(session, "question", "Use these values")
+    press(session, "plan", "Run")
+    assert not any(m.data.get("check") for m in session.messages if m.kind == "result")
+    trust = last(session, "trust").data
+    mesh = next(r for r in trust["rows"] if r["title"] == "Mesh check")
+    assert mesh["level"] == "info" and mesh["action"]["label"].startswith("Run a finer mesh (about ")
+    assert trust["level"] != "ok"                                                # never green without the check
+    monkeypatch.undo()
+    session.act("auto_check", {"on": False}, "Turn off automatic mesh checks")
+    session.send("now at 6 bar")
+    press(session, "plan", "Run")
+    assert not any(m.data.get("check") for m in session.messages if m.kind == "result")
+
+
+def test_the_mesh_check_is_automatic_only_where_the_coarser_run_is_quick(tmp_path):
+    session, host = chat(tmp_path)
+    session.send("sphere of diameter 1 m in 3D at Mach 2")
+    assert not session._check_applies()                                          # 3D: the button only
+    session2, host2 = chat(tmp_path / "b")
+    session2.send("nose cone at Mach 2")
+    assert session2._check_applies()                                             # 2D Euler: automatic
+    host2.apply_inputs({"flow_model": "Spalart-Allmaras"}, "test")
+    assert not session2._check_applies()                                         # turbulent, no run yet: the button

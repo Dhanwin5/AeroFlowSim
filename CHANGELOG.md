@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased - finer default mesh, automatic mesh check (5 December 2026)
+
+- **Default mesh of the body template (external_2d) halved** (surface 0.0025 L, far field 1 L), chosen by a mesh
+  refinement study (validation/results/mesh_study_external_2d.md): Cd of the first-hour bodies within 0.7 % of the
+  extrapolated value (was up to 2.1 % off). Runs take 11-92 s instead of 4-30 s. Validation: all pass; the cylinder on
+  triangles stand-off (an explained shortfall) moved from 8.363 % to 8.610 % off Billig's correlation.
+- **Automatic mesh check in the chat:** a quick run is first run on a coarser mesh, and the answer says how much the
+  number changes ("this mesh is within about 0.3 %"); green needs it within 1 %. 3D and slow viscous runs keep the
+  button "Run a finer mesh (about N min)". Not for the runs of a series or a "Run a finer mesh" run; Stop during the
+  check stops. It can be switched off in the chat.
+- Found: Cd on triangle meshes scatters by about +-0.5 % once the mesh is fine enough (a noise floor); the 1 % green
+  threshold sits just above it (gap register).
+- Found: the NACA 0012 Mach 0.8 lift plateaus 2.8-3.3 % below its reference on every mesh (transonic shock capturing on
+  triangles; gap register, P1); no reference or tolerance changed.
+
 ## Unreleased - AI chat, Part 2, and the triangle update limit (5 December 2026)
 
 - **Divergence fixed:** the nose cone with a flat base (Mach 2, 3) and the 10 deg wedge (Mach 2) on the default triangle
