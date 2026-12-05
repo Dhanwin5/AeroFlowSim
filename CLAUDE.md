@@ -142,6 +142,7 @@ aeroflowsim/               the Python package
                            (intent form + review), brains.py (Guided / Local AI / Fixed), catalogue.py (templates
                            with chat.toml, result kinds), plan.py, answers.py, trust.py ("Can you trust it?"),
                            store.py (chat.jsonl, feedback.jsonl), hardware.py (memory, card, brain suggestion)
+                           post_commands.py (chat words -> the Results workspace's Scene, body framing)
     api.py                 AI connector tool layer: one method per MCP tool, JSON in / out, no Qt (safety rules in its docstring)
     connector/             AI connector: settings.py (off by default, JSON in app data), sandbox.py (workspace), jobs.py
                            (one background run), server.py (MCP over stdio; imports the optional `mcp` package), snippets.py,

@@ -2628,9 +2628,63 @@ mistakes that the review and the rules fallback above now catch (a wrong unit co
 change, "explain" for a result request); after the fixes the card run understood all five messages (the
 processor run, made before the last fix, four of five).
 
+**6. Fixes from the first tester's chat (5 Dec 2026).** One message, *"Draw a 2D nose cone of dia = 1m and length =1
+and analyze them at mach 1 and mach 3"*, showed four faults; each now has a test that fails on the old code.
+
+* **What runs is exactly the plan card.** The tester pressed *Apply* on the flow-model suggestion (Spalart-Allmaras)
+  and the next card listed it only among "other settings"; the run was viscous on a mesh without wall layers (y+ 229).
+  Now the flow model is always a row, every input that differs from the default is a row with its source, and `Run`
+  compares the project's inputs with the last card's values (`ChatSession._run`): any difference gives a new card,
+  never a run. A viscous model brings its wall layers onto the card (`smart_rules.wall_layers`):
+  $$y_1 = \frac{y^+\,\mu}{\rho\,u_\tau},\quad u_\tau = U\sqrt{C_f/2},\quad C_f = 0.026\,Re^{-1/7}$$
+  for $y^+ = 1$ (first cell; White 2006 eq. 6-70, section 9 of the smart rules), a boundary-layer thickness
+  $\delta = 0.37\,L\,Re^{-1/5}$ (turbulent flat plate; laminar $5L/\sqrt{Re}$), and the number of layers
+  $n = \lceil \ln(1 + \delta (g-1)/y_1) / \ln g \rceil$ so the stack $y_1 (g^n - 1)/(g - 1)$ at growth rate $g$
+  covers $\delta$ (within the template's limits).
+* **A series is one card.** Several numbers for one input are a series (`assistant/rules.py`, `chat/intent.py`):
+  the same input named again ("mach 1 and mach 3") or a list joined by commas / "and" / "or" ("Mach 1, 2 and 3",
+  "at 10 and 20 bar": the items without a unit take the list's unit; items of different quantities are not a list).
+  A model may fill `"series": {"field", "values", "unit"}`; every value goes through the review of point 2 like a
+  proposal; 2 to 12 runs. The runs go one after another (`ChatSession._series_next`), each from the free stream
+  (`fresh`), each kept as a snapshot; the answer is a table of the runs' own key numbers in one display unit per row
+  (`answers.series_table`) and a picture of each run. The smart rules are asked for every value (`plan_suggestions`
+  with the series' input changed), so a strong-shock start needed only for the last Mach number is on the card.
+* **Units from the same message.** A number with no unit for an input that has one takes the unit of a placed number
+  of the same quantity in the same message ("dia = 1m and length =1" -> m) and says so in its reason; without one it
+  is not placed and the user is asked. Label words said once ("a nose cone of ...") count for every number at half
+  weight, but only next to a number that has a label word of its own; a number whose label words are not next to it
+  gets half the evidence (so "nose cone at Mach 1" is the Mach number, not the cone's point count).
+* **Mesh independence compares a number that is not zero.** The study took the first key number, Cl, which is
+  exactly 0 for an axisymmetric body: no relative change. It now takes the asked number, else the first key number
+  that is non-zero in every run and not below $10^{-6}$ of the largest coefficient (Cd, change +0.58 %: green).
+
+**7. Pictures frame the body; words change the same Scene.** A contour of a body in a free stream shows the region
+$[x_0 - 0.75L,\ x_1 + 1.5L] \times [y_0 - 0.9L,\ y_1 + 0.9L]$ around the body's box ($L$ = its largest size: the
+shock in front, the wake behind), mirrored for axisymmetric results (`chat/post_commands.zoom_box`; the body's box is
+the mesher's `body_bbox` or the wall patches, used only when the body is less than a third of the domain). The
+colour range comes from the region shown. Words ("temperature with 20 levels", "streamlines", "zoom on the nose",
+"Mach from 0.5 to 3") change the settings of the Results workspace's own Scene (`gui/results_logic.Scene`,
+`post_commands.apply`): the picture card (matplotlib, `post/pictures.field_picture`) and the chat's Results panel
+(a second instance of the workbench's Results page) draw the same Scene, so the chat has no picture code of its own.
+
+**8. The trust panel says what can be used.** The headline lists the affected numbers in plain words, worst first:
+with a Wall y+ warning and a pressure / friction split, "Cd can be used (pressure drag is $100\,D_p/D$ % of it); the
+friction drag is not reliable because y+ is ..."; otherwise "numbers that depend on wall friction or heat transfer are
+not reliable"; "mesh independence is not shown yet", "Cd still changes x % with the mesh", "not converged". Every
+amber or red row carries a button that does the fix after a new plan card (re-mesh for y+ about 1 with point 6's
+layers, a finer mesh, continue the run, a smart rule's input, or the documentation). Wall y+ rows only for viscous
+runs. The Validation row is one line ("9 validation cases for this template, 9 pass", explained shortfalls counted)
+with the list behind *Details*.
+
+**Known (5 Dec 2026, not changed here):** the nose cone with a flat base diverges at Mach 2 and 3 on the default
+external_2d mesh about 100 iterations after the switch to second order, also with the smart rules' starts (Supersonic
+start, Strong-shock start, Lower CFL); Mach 1 and 1.5 converge. It is the trailing-corner divergence of the default
+wedge (gap register P1), now known to hit the first request a tester makes.
+
 Where: `aeroflowsim/chat/` (session.py = the conversation and its Host interface; intent.py, brains.py, plan.py,
-answers.py, trust.py, catalogue.py, store.py, hardware.py), `gui/chat_logic.py` (cards, no Qt),
-`gui/chat_window.py`, `gui/local_ai_dialog.py`, `assistant/local_setup.py`. User side: user guide, "The AI chat".
+answers.py, trust.py, catalogue.py, store.py, hardware.py, post_commands.py), `gui/chat_logic.py` (cards, no Qt),
+`gui/chat_window.py` (with the Results panel), `gui/local_ai_dialog.py`, `assistant/local_setup.py`. User side: user
+guide, "The AI chat".
 
 ## 16. References
 

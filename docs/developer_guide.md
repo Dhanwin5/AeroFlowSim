@@ -509,7 +509,7 @@ from the results only.
 
 **Drawing.** `gui/chat_logic.py` turns a Message into a `CardView` (title, lines, table rows, buttons, picture path,
 level) with one function per kind in `_MAKERS` (`text`, `question`, `plan`, `progress`, `result`, `trust`,
-`picture`, `compare`, `file`, `docs`; unknown kinds are drawn as text) and builds the sidebar rows; `ChatPage` only draws CardViews (`Card.fit` gives a card
+`picture`, `compare`, `file`, `docs`, `series`, `validation`; unknown kinds are drawn as text) and builds the sidebar rows; `ChatPage` only draws CardViews (`Card.fit` gives a card
 a fixed width and the height its wrapped text needs). A new card kind = one view function + a test in
 `tests/test_chat.py::test_every_card_of_a_chat_has_a_view`.
 
@@ -535,6 +535,27 @@ writes a temporary template with a chat.toml and a new input and runs a chat on 
 the window stays live and the "Reading..." card has Cancel (raises `BrainCancelled`; the session reads the message in
 guided mode instead). The brain is warmed up in a thread when the chat opens. `brains.make_brain(settings)` picks it
 from the assistant settings (Tools > Set up local AI, `gui/local_ai_dialog.py`, writes them).
+
+**Series** (`ChatSession._series_next`, `answers.series_table`). `self.series` = {field, label, values, texts, runs,
+active}, restored from the last plan card's `series` on `open()`. Run on a series plan applies nothing new (the first
+value is already set), marks it active and starts run 1 (`fresh`). `job_ended` -> `_finished` (result card, the
+record gets `series`) -> `_series_next`: apply the next value, then `host.later(go)` starts the next run once the job
+has fully ended (`HeadlessHost` at once, recursively; `GuiHost` with `QTimer.singleShot(0)`). A stopped 2D run, a
+cancel or a failure ends the series (`_series_ended`, button "Continue the series"); a reopened chat never resumes a
+series by itself. After the last run: one `series` card, a picture per run, one trust panel.
+
+**Plan = run.** `_plan` stores the card's values in `plan_values`; `_run` compares them with the project's values and
+shows a new card when they differ. `_wall_layers()` runs after every input change: a viscous model without inflation
+layers gets `smart_rules.wall_layers` (rows with source "smart rule").
+
+**Pictures and the Results panel.** A contour card carries `scene` (a `results_logic.Scene` dict) and `zoom`;
+`answers.picture(..., scene, zoom)` draws it off-screen framed by `post_commands.zoom_box`, and `Host.post(command)`
+shows it live. `post_commands.parse(text, fields)` turns words into a command, `apply(scene, cmd)` gives the new Scene
+(the next picture keeps the last card's settings, as the workbench does). In the GUI `ChatPage.show_post` puts the
+Scene in view 1 of the chat's **Results panel**, which is a second `ResultsPage(window)` made on first use
+(`results_panel()`): the same panels, views, plots, export and report as the workbench, reading the same
+`window.results`; it is refreshed when a job ends and follows the theme in `rebuild()`. Do not reparent the
+workbench's own Results page into the chat: VTK views do not survive a change of parent window reliably.
 
 **Rules.** No numbers from a model in any answer (tested with a fake model). No network code here: the local brain
 uses `assistant/local.py`, Set up local AI uses `assistant/local_setup.py`, both through `assistant/net.py`

@@ -287,3 +287,62 @@ register changes, and what to check by hand before sending it to testers.
   Advanced. The installer address names the server's vendor in code only. Whether docs and GUI may name the server
   and model family is asked in the final report (plan rule: ask first).
 * Next: Part 5, docs and finish.
+
+### Ledger entry 5 (5 Dec 2026): Part 5, docs and finish
+* Done (commit eb860eb): user guide chapter "The AI chat (start here)" (examples, what it can and cannot do, trust
+  panel, sidebar, privacy, Set up local AI with the measured times, when it misunderstands); theory manual 15c;
+  developer guide "The AI chat"; gap register (section 8, rows of 4 Dec 2026); CHANGELOG; roadmap README; next stage
+  file docs/roadmap/ai_chat_part2.md; CLAUDE.md layout.
+* Verified: full fast suite 1659 passed, 1 failed: tests/gui/test_gas_qt.py looked for the Tools menu by its position,
+  which the new Chat menu moved; now found by name (passes). Quick validation: the first run stopped with exit code 4
+  during turbulent_flat_plate (no traceback, no report: the computer probably slept); the remaining 8 cases were run
+  again: report rebuilt, Overall FAIL, 35 of 37 pass. The two FAILs are not from the chat (no solver code changed in
+  this stage): the 10 deg cone in 3D (FAIL already on 7 Nov) and ONERA M6 (a case of the wing work merged into
+  wip/wing-cgrid). The committed report_quick.md (7 Nov) is older than the solver work of the branches merged since,
+  so it was NOT replaced from this branch (a copy of the new one was kept outside the repository).
+* The starting session merged this branch into wip/wing-cgrid (f39c8a1, with the GUI crash fix d8e1fde); this branch
+  was fast-forwarded to it.
+* Next: the testers' first chat (entry 6).
+
+### Ledger entry 6 (5 Dec 2026): fixes from the first tester's chat
+* Evidence: project "Draw a 2D nose cone of dia 1m and length" (chat.jsonl, project.yaml), message "Draw a 2D nose
+  cone of dia = 1m and length =1 and analyze them at mach 1 and mach 3".
+* Bug 1, plan card != run. Cause found from the chat log: the first card (Euler) had the smart rule's flow-model
+  suggestion with a button "Apply"; the user pressed it (6 s later, probably taking it for the card's own button);
+  the second card listed "Flow model" only in "other settings changed", still under the title "2D Euler", and the mesh
+  had no wall layers (y+ 229 and 193). The run matched the SECOND card, but the card did not show it. Fixed: the flow
+  model is always a row; every input that differs from the default is a row with its source; the suggestion's button
+  names the change ("Use Spalart-Allmaras") and says what comes with it; a viscous model applies
+  `smart_rules.wall_layers` (inflation on, first cell for y+ about 1, layers to cover the boundary layer) as rows;
+  `Run` compares the project with the last card's values and shows a new card on any difference. Tests:
+  test_what_runs_is_exactly_the_plan_card (headless), GUI test of the tester's chat.
+* Bug 2, Mach 3 dropped. Cause: the rules placed one number per input and dropped the second silently (no unit, so
+  no note). Fixed: series (rules: the same input named again, or a list joined by commas / and / or with the list's
+  unit; intent: optional reviewed `series`; session: one card "2 runs: ...", runs one after another, Stop ends it,
+  Continue the series, a table and a picture per run; the smart rules for every value). Not possible: two inputs at
+  once (said so).
+* Bug 3, "2 meshes, but no number to compare". Cause: mesh_study took the first key number, Cl, which is exactly 0 for
+  the axisymmetric body; its relative change is undefined. Fixed: the first non-zero key number (Cd: +0.58 %, green).
+* Bug 4, length from the default. Cause: "length =1" has no unit (only dimensionless inputs were tried) and only the
+  generic word "length" next to it (score 0.3 < 0.8). Fixed: the unit of a placed number of the same quantity in the
+  message (m from "1m"), label words said once count at half weight for every number, and a value typed equal to the
+  default still shows "from your text".
+* Requirement 5/6, pictures and post-processing: pictures frame the body (post_commands.zoom_box), mirrored for
+  axisymmetric results; words change the Results workspace's own Scene (post_commands.parse / apply); off-screen
+  pictures draw it (field_picture: box, bands, edges, streamlines, log); exports CSV / VTU / Tecplot / PNG (the
+  chat's CSV and VTU had NO fields before: `()` was passed as the field list); the chat page has a Results panel = a
+  second ResultsPage (the workbench's own workspace, not a copy; reparenting the workbench's page was rejected
+  because VTK views do not survive a change of window reliably).
+* Trust panel: headline names what can be used ("Cd can be used (pressure drag is 99.97 % of it); the friction drag
+  is not reliable because y+ is 193"); every amber row has a fix button (wall_layers, finer mesh, continue, a smart
+  rule, explain); y+ rows only for viscous runs; Validation = one line + Details (a `validation` card).
+* Found and NOT fixed (numerics; needs the user's OK): the nose cone (Von Karman, flat base, D = L = 1 m, default
+  mesh, Euler) diverges at Mach 2 (iteration 361-568) and Mach 3 (about 190; 500 with Strong-shock start), about 100
+  iterations after the switch to second order, also with Supersonic start / Strong-shock start / Lower CFL; Mach 1
+  and 1.5 converge. Same family as the default wedge (gap register P1). The tester's Mach 3 run would have diverged.
+  Handed to docs/roadmap/ai_chat_part2.md, Part 0.
+* Verified: every new test fails on the old code f39c8a1 (12 of 12, run in a temporary worktree) and passes now;
+  tests/test_chat.py 67 passed; GUI test of the tester's chat passed; full fast suite: see the commit of this entry.
+  Screenshots (light and dark): docs/screenshots/chat/chat_series_*, chat_framed_contour_*, chat_results_panel_*,
+  chat_trust_panel_* (a converging series, Mach 1.2 and 1.5, because of the divergence above).
+* Next: AI chat, Part 2 (docs/roadmap/ai_chat_part2.md).

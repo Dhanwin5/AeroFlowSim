@@ -1,5 +1,33 @@
 # Changelog
 
+## Unreleased - AI chat, fixes from the first tester's chat (5 December 2026)
+
+- **What runs is exactly the plan card.** The flow model is always on the card, and every setting that differs from
+  the template's defaults is a row with its source. Choosing a viscous model puts the smart rule's inflation layers
+  (first cell for y+ about 1, enough layers for the boundary layer) on the card too. If inputs changed after the card,
+  Run shows a new card. Before, a suggestion's *Apply* could switch to Spalart-Allmaras with the card still reading
+  "2D Euler" and no wall layers.
+- **Series:** "at mach 1 and mach 3", "Mach 1, 2 and 3", "at 10 and 20 bar" give one plan card with N runs and the time
+  for all; the runs go one after another, then one table of the key numbers and a picture of each run. Stop ends the
+  series; *Continue the series* runs the rest. The smart rules look at every value. Before, the second value was
+  dropped silently.
+- **Reading:** a number without a unit takes the unit of the same kind of number in the message ("dia = 1m and
+  length =1"), and it is traced on the card even when it equals the default; a number that cannot be placed is
+  always named in *Not used*.
+- **Can you trust it?** The first line says what can be used ("Cd can be used (pressure drag is 99.97 % of it); the
+  friction drag is not reliable because y+ is 193"). Every amber row has a button that does the fix (Re-mesh for
+  y+ about 1, Check with a finer mesh, Continue the run, Apply: ...). Wall y+ rows appear only for viscous runs. The
+  Validation row is one line with *Details*. Mesh independence now compares a key number that is not zero (Cd of a
+  symmetric body, not Cl = 0).
+- **Pictures and post-processing in the chat:** pictures frame the body (about three body lengths, mirrored for
+  axisymmetric results) instead of the whole far field. Words change the picture ("temperature with 20 levels",
+  "banded pressure, viridis", "streamlines", "zoom on the nose", "Cp along the wall"). Exports: CSV, VTU, Tecplot,
+  PNG. The CSV and VTU exports of the chat had no fields before; fixed. The new **Results panel** next to the chat is
+  the workbench's own Results workspace (zoom, pan, probe, every panel and export), so the chat never needs the
+  workbench.
+- Known: a nose cone or wedge with a flat base at Mach 2 and above can diverge on the default external_2d mesh
+  (gap register; to be diagnosed in AI chat, Part 2, Part 0). No solver code and no validated number changed.
+
 ## Unreleased - AI chat, Part 1 (4 December 2026)
 
 - **The AI chat** (start page: *Start a chat*; tool bar *Chat*, Ctrl+Shift+C): type what you want ("Nitrogen nozzle,

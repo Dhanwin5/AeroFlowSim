@@ -93,21 +93,76 @@ for these.
 An airfoil works the same way: `NACA 0012 at Mach 0.8 and 1.25 degrees angle of attack`, or
 `10 degree wedge at Mach 2 in air`.
 
+**4. Several values: a series.** `Draw a 2D nose cone of dia = 1m and length =1 and analyze them at mach 1.2 and
+mach 1.5` gives ONE plan card with *2 runs: Mach number 1.2, Mach number 1.5* and the time for both (also `Mach 1, 2
+and 3`, `at 10 and 20 bar`). **Run 2 runs** runs them one after another on the same project; each run is kept
+("Chat run 1", "Chat run 2"). The answer is one table (a column per run, a row per key number) and a picture of each
+run. **Stop** ends the series after the run it stopped (**Continue the series** runs the rest); a series never
+resumes by itself. The smart rules look at every value: a strong-shock start needed only for the highest Mach number
+is on the card too ("For Mach number 3: ..."). A number written without a unit takes the unit of the same kind of
+number in your message (`dia = 1m and length = 1` -> 1 m; the plan says so).
+
+![A series answer](screenshots/chat/chat_series_light.png)
+
+### Pictures and the Results panel
+
+Pictures show the body, not the whole far field: a body in a free stream is framed with about three body lengths of
+flow around it (the shock in front, the wake behind), mirrored about the axis for axisymmetric results. Change a
+picture in words; it keeps its other settings, as the workbench does:
+
+| Say | It does |
+|---|---|
+| `temperature`, `pressure`, `Cp`, `total pressure`, `density`, `velocity`, `schlieren` | that field (also your own fields) |
+| `20 levels`, `contour lines`, `12 bands`, `banded`, `cell values` | contour lines / colour bands |
+| `viridis`, `coolwarm`, `grey`, `Mach from 0.5 to 3`, `automatic range`, `log scale` | colour map and range |
+| `streamlines`, `vectors`, `mesh edges`, `mirror` (and `no streamlines` ...) | overlays |
+| `zoom on the nose`, `the wake`, `the base`, `the body`, `zoom out` / `whole domain` | the region shown |
+| `Cp along the wall`, `pressure along the axis`, `residuals`, `the mesh` | a plot instead |
+| `export csv`, `export vtu`, `export tecplot`, `export png`, `report` | a file (Open / Show folder) |
+| `integrals`, `surfaces`, `snapshots`, `xy plot`, `custom field` | that tab of the Results panel |
+
+**The Results panel** (button **Results** at the top, or *Show in the Results panel* under a picture) opens next to
+the chat: it is the workbench's own Results workspace, with the same views and panels, so nothing needs the
+workbench. Zoom with the wheel, pan by dragging, hover to read the values, click to probe a point, right-click for
+a line probe or a streamline seed. The Display, Surfaces, Reports, XY plot, Snapshots, Fields and Animation tabs do
+everything the Results step does (any field and custom formula, bands, ranges, colour maps, streamlines, line
+probes, surface plots, integrals and report definitions, snapshots side by side, export, the report). A chat command
+changes its first view. **Hide** closes it.
+
+![The Results panel in the chat](screenshots/chat/chat_results_panel_light.png)
+
 ### What it can do, and what it cannot
 
 | It can | It cannot (yet) |
 |---|---|
 | Quasi-1D nozzles, axisymmetric nozzles (2D Euler), bodies and airfoils in a free stream (2D) | 3D templates, your own CAD drawing, an imported mesh: it offers to open those in the workbench |
+| A series: several values of one input, one run each, compared in one table | Two inputs varied at once (a series is one input; run one series, then ask for the next) |
 | Read numbers with units (bar, kPa, psi, K, degC, mm, in, deg), gases by name, options by name | Guess a number you did not type: anything missing is asked with buttons, defaults are listed openly |
 | Run, stop, continue, cancel; keep every run of the chat for comparison | Run anything without your click on **Run** |
 | Numbers, contours, wall and axis plots, residuals, mesh, CSV / VTU export, HTML report | Write its own numbers: every number comes from AeroFlowSim's results |
 | "Can you trust it?", a finer mesh for mesh independence (the Grid Convergence Index after three meshes) | Several simulations in one chat: one chat is one project (start a **New chat**) |
 
 **Can you trust it?** Under every result, in plain words, green / amber / red, never more confident than the
-software's own checks: the verdict (converged, stopped, diverged), the residual drop, the mass balance, every validity
-check that warns (with *what to try* and an **Apply** button), the difference to theory where there is one (the
-isentropic quasi-1D solution), mesh independence ("not checked" with one mesh, and the button **Check with a finer
-mesh**), and the validation cases of this template from the validation report. A diverged run shows no numbers.
+software's own checks. The first line says what you can use and what not, for example *"Cd can be used (pressure
+drag is 99.97 % of it); the friction drag is not reliable because y+ is 193; mesh independence is not shown yet (one
+mesh)."* The rows: the verdict (converged, stopped, diverged), the residual drop, the mass balance, every validity
+check that warns, *what to try* (smart rules), the difference to theory where there is one (the isentropic quasi-1D
+solution), mesh independence ("not checked" with one mesh; with two meshes the change of a key number that is not
+zero, e.g. Cd, green below 1 %; the Grid Convergence Index after three meshes), and one short Validation line ("9
+validation cases for this template, 9 pass") with **Details** for the list. Every amber or red row has a button that
+does the fix here, after a new plan card: **Re-mesh for y+ about 1**, **Check with a finer mesh**, **Continue the
+run**, **Apply: Lower CFL**, ... or **What does it mean?**. Wall y+ rows appear only for viscous runs. A diverged run
+shows no numbers.
+
+**What runs is exactly the plan card.** The card always shows the flow model (Euler, Laminar, Spalart-Allmaras, ...)
+and every setting that differs from the template's defaults, each with its source. Choosing a viscous model (for
+example with the suggestion's **Use Spalart-Allmaras**) also puts the smart rule's inflation layers on the card: a
+first cell for y+ about 1 and enough layers for the boundary layer, so the wall is resolved. If anything changed
+after the card (in the workbench, say), **Run** shows a new card instead of running.
+
+**Known limit (Dec 2026):** a body with a sharp rear corner (a nose cone or a wedge with a flat base) at Mach 2 and
+above can diverge on the default mesh right after the switch to second order; the chat says so in red with what to
+try. The fix is a numerics stage of its own (gap register, external_2d divergence).
 
 ### The sidebar: your chats
 
@@ -155,7 +210,10 @@ solver's own time is the same with every brain.
 
 ### When it misunderstands
 
-* Read the run plan before pressing Run: every value says where it came from. **Edit** changes them in a small form.
+* Read the run plan before pressing Run: every value says where it came from (also a value you typed that equals the
+  default). **Edit** changes them in a small form.
+* A number written without a unit and with no other number of its kind in the message is not guessed: **Not used**
+  asks for the unit (`length 1 m`).
 * A line **Not used: ...** says what was refused and why (for example a number that was not in your text).
 * Write numbers with their unit and name: `throat diameter 2 mm`, `30 bar chamber pressure`, `5 degrees angle of attack`.
 * "It did not understand": use a button, or say it differently (`show the Mach number`, `what thrust?`).

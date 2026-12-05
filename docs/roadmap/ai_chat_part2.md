@@ -53,8 +53,22 @@ meshes and series of runs, and the chat explains its results in words (from the 
 * Pre-existing, found by the chat tests: the external_2d DEFAULT (10 deg wedge, Mach 2) DIVERGES at about iteration
   152 (trailing corner), also with the smart rules' Lower CFL (0.4) and First-order start (500). A tester's first
   airfoil-type request may hit it. Gap register P1.
-* Open questions to the user (gap register): naming the local AI server / model family in GUI and docs; merging the
-  GUI-crash branch.
+* Open questions to the user (gap register): naming the local AI server / model family in GUI and docs. (The GUI-crash
+  branch was merged into wip/wing-cgrid by the user's session on 5 Dec 2026.)
+* Done after Part 1 (5 Dec 2026, ai_chat.md ledger entry 6, from the first tester's chat): plan card = run (flow model
+  always a row, every changed input a row, viscous model -> smart-rule wall layers, Run re-checks the card); SERIES of
+  listed values ("at mach 1 and mach 3", "Mach 1, 2 and 3", "at 10 and 20 bar": one card, runs in turn, Stop /
+  Continue the series, table + picture per run; intent key `series`, reviewed); units from the same message; mesh
+  study on a non-zero number; trust headline says what can be used, a fix button per amber row; pictures framed on the
+  body; chat words drive the Results workspace's Scene (`chat/post_commands.py`); the chat's Results panel = a second
+  ResultsPage. Part 3 below therefore only adds: "from 5 to 30 bar in 6 steps" (from / to / steps in the rules and the
+  intent), the XY plot of the asked number against the swept input, estimates per run and memory on the card, a
+  reopened half-done series offered on the plan.
+* Found 5 Dec 2026 (Part 0 must include it): the NOSE CONE with a flat base (external_2d, default mesh, Euler)
+  diverges at Mach 2 and 3 about 100 iterations after the switch to second order, also with the smart rules' starts;
+  Mach 1 and 1.5 converge. Same family as the default wedge. It is the testers' first kind of request.
+* Small: an axisymmetric body's drag is labelled "Drag per unit span" (answers.label_of, from the planar wording):
+  label by the result's geometry.
 
 ## Decisions (made: follow them)
 

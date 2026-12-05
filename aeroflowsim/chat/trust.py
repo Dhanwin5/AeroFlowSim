@@ -226,7 +226,8 @@ def trust_panel(project, payload, records, asked=(), prefs=None, report_path=Non
                          "shows how much the numbers still change.", FIX_FINER))
         said.append("mesh independence is not shown yet (one mesh)")
     elif "change_percent" in study and study["change_percent"] is not None:
-        values = ", ".join(" ".join(readable(v, study["unit"], 5, prefs=prefs)) for v in study["values"])
+        values = ", ".join(" ".join(x for x in readable(v, study["unit"], 5, prefs=prefs) if x not in ("", "-"))
+                           for v in study["values"])
         cells = ", ".join(f"{c:,}" for c in study["cells"])
         change = study["change_percent"]
         gci = study.get("gci")
