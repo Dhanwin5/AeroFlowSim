@@ -1,5 +1,25 @@
 # Changelog
 
+## Unreleased - AI chat, Part 1 (4 December 2026)
+
+- **The AI chat** (start page: *Start a chat*; tool bar *Chat*, Ctrl+Shift+C): type what you want ("Nitrogen nozzle,
+  10 bar, 300 K, 2 mm throat, what thrust?"); AeroFlowSim asks what is missing with buttons, shows a run plan with the
+  source of every value, runs it after your click (progress, Stop, Cancel) and answers with the key numbers, pictures
+  (contours, wall and axis plots, residuals, mesh), exports and a report. Follow-ups ("now at 30 bar", "compare")
+  keep every run of the chat for comparison. Templates: quasi-1D nozzle, axisymmetric nozzle, 2D bodies and airfoils.
+- **Can you trust it?** under every result: the software's verdict, residual drop, mass balance, every warning with
+  what to try, the difference to theory, mesh independence (a finer mesh with one click; the Grid Convergence Index
+  after three meshes) and the template's validation cases. Never greener than the checks.
+- Works with **no AI** (guided mode); a **local AI** on your own computer reads longer sentences. Every number in an
+  answer comes from AeroFlowSim's results, never from the AI.
+- **Sidebar of chats** (each chat is a project; search, rename, duplicate, delete to the recycle bin) and a
+  **Chat / Workbench** switch on the same project.
+- **Tools > Set up local AI**: looks at your memory and graphics card, suggests a brain, downloads the local AI
+  server's official installer and the model with progress and Cancel, only after your click (CLAUDE.md rule 12).
+- Fix (Setup-step assistant too): a number written with a unit is now traced only in that unit, so a model that
+  turns "10 bar" into 100 bar is refused.
+- No change to the solver, the meshes or any validated number.
+
 ## 0.4.1 - Neutral wording for AI apps (1 December 2026)
 
 - Installer: the PATH option now reads "Let AI apps and the command line start AeroFlowSim" (it was "Let Claude and the

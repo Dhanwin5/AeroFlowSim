@@ -2558,6 +2558,80 @@ Where: `aeroflowsim/api.py` (`Api.set_inputs`, `Api._estimate`, `Api.get_results
 Claude and other AI assistants". Standard: Model Context Protocol, modelcontextprotocol.io (specification and Python
 SDK, version pinned in the `ai` extra).
 
+## 15c. The AI chat: one form per message, the software writes every number
+
+**What it is.** A chat page in the main window (`gui/chat_window.py`, logic without Qt in `aeroflowsim/chat/`):
+the user types what they want; the chat sets up a project of a template, shows a run plan, runs it after the user's
+click and answers with numbers, pictures and a "Can you trust it?" panel. It works with no AI at all (guided mode);
+a local language model, if the user installs one, only reads longer sentences better.
+
+**1. The brain fills one form, nothing more.** For each message the brain returns ONE JSON object (the intent form,
+`chat/intent.py`): `intent` (new_case, change_inputs, run, ask_result, explain, other), `template`, `proposals`
+(field, value, unit, reason) and `result_request` (kind, field). A local model is forced into exactly this layout
+(the server's structured output with an enum of the template's fields, `intent.layout`). Small models (2.5-5 GB) are
+reliable at turning one sentence into one strict form and unreliable as agents that pick tools or write answers,
+so the brain never runs anything and never writes text the user reads. Brains (`chat/brains.py`):
+
+* **Guided (no AI)**, `RulesBrain`: keyword rules. Numbers are read with the assistant's Rules provider (a number,
+  its unit and the words next to it, matched to the input labels; section 15), the template and result request with
+  the catalogue's words (`cases/<t>/chat.toml`). Always available.
+* **Local AI**, `LocalBrain`: a model on this computer (`assistant/local.py`, localhost only).
+* `FixedBrain`: a fixed answer, for tests.
+
+**2. The review decides what is used** (`intent.review`, reusing `assistant/review.review_proposals` of section 15).
+For a model's form, besides the schema checks of section 15:
+
+* a template must be named in the text (`catalogue.traceable_template`);
+* a number must be traceable to the text: some number $x$ the user wrote, read in a unit $u$, equals the proposed
+  value, $|u(x) - v| \le 10^{-6}|v|$. If the user wrote a unit of the input's quantity right after $x$ ("10 bar"),
+  only that unit counts; without one, every unit of the quantity may be meant (`review._readings`). Found on 4 Dec
+  2026: the Standard brain converted "10 bar" itself to $10^7$ Pa; the looser rule accepted it as "10 MPa";
+* a gas, option or on/off switch must be named in the text; a result kind and field must be in the catalogue.
+
+What the review refuses is listed to the user ("Not used: ..."). A field whose model value was refused is read
+again by the guided rules from the same text (`ChatSession._rescue`), and a message the model could not place
+(`other`) is read by the rules too; both go through the same review. Anything still missing is asked: chips for
+gases and options, a small form for numbers, generated from `schema.toml` (`gui/panel_model.py`); defaults are
+listed openly in the run plan with the source of every value ("from your text", "you chose", "default").
+
+**3. Every number in an answer is the software's.** Answers are templates filled from the run's results
+(`chat/answers.py`: `run_record`, `numbers_text`, `compare_text`), in display units, never text from the model.
+Tested with a fake model that writes numbers in its reasons: none reaches the answer.
+
+**4. "Can you trust it?"** (`chat/trust.py`). Rows, each green / amber / red; the panel colour is the worst row:
+
+* verdict: `checks.run_verdict` (converged, stopped, maximum iterations, diverged; a diverged run shows no numbers);
+* convergence and mass balance, then every validity check that warns, each with the smart rules' "what to try";
+* theory, where the template has it: the largest difference to the exact or isentropic solution
+  (`runner.max_errors`), and pairs computed vs theory ($\dot m$ vs $\dot m_\text{isentropic}$, $I_{sp}$ vs the ideal
+  quasi-1D $I_{sp}$), as $100\,(a-b)/|b|$ %;
+* mesh independence from the chat's own runs whose inputs differ only in mesh inputs (`mesh_study`): one mesh "not
+  checked" (amber, button "Check with a finer mesh": the template's mesh preset one step finer, else twice the
+  cells, else cell sizes / $\sqrt 2$; `session.finer_mesh_inputs`); two meshes the change $100\,|f_2 - f_1|/|f_2|$ (green below 1 %); three meshes the Grid Convergence
+  Index of the finest mesh (`gci.three_mesh`, section 13; Roache 1998; Celik et al. 2008), with
+  $h = (1/N)^{1/d}$ from the cell count $N$ and dimension $d$ (green when $\mathrm{GCI}_{fine} \le 1$ % and not
+  oscillating);
+* validation: the sections of `validation/report.md` that test this template, PASS or SHORTFALL.
+
+Only green when every row is green; a single mesh therefore never gives "yes" without "mesh independence not
+checked".
+
+**5. Which brain for which computer** (`chat/hardware.py`). Memory from the operating system, a graphics card's
+memory from `nvidia-smi` if present. Rule: a card with at least 4 GB: Large (8 billion parameters, 5 GB); no such card
+but at least 16 GB of memory (counted as $\ge 0.92 \times 16$ GB, since a "16 GB" laptop reports about 15.6): Standard
+(4 billion, 2.5 GB); otherwise guided mode, because a model would compete with the solver for memory. Measured on
+4 Dec 2026 (32 GB laptop, 8 GB card, Standard brain, one session = first message, run, four follow-ups):
+on the card 6.8 s for the first message and 2.8-3.4 s for each follow-up (warm-up 4.7 s, whole session with two runs
+57 s); on the processor only (`num_gpu = 0`) 27-38 s and 5-16 s (whole session 72-84 s). On 16 GB laptops without a
+card the earlier trials gave 14-73 s a message (section 15, 2-3 Dec 2026). The same trial found the three model
+mistakes that the review and the rules fallback above now catch (a wrong unit conversion, "other" for a value
+change, "explain" for a result request); after the fixes the card run understood all five messages (the
+processor run, made before the last fix, four of five).
+
+Where: `aeroflowsim/chat/` (session.py = the conversation and its Host interface; intent.py, brains.py, plan.py,
+answers.py, trust.py, catalogue.py, store.py, hardware.py), `gui/chat_logic.py` (cards, no Qt),
+`gui/chat_window.py`, `gui/local_ai_dialog.py`, `assistant/local_setup.py`. User side: user guide, "The AI chat".
+
 ## 16. References
 
 - Abbott, I. H., von Doenhoff, A. E. (1959). *Theory of Wing Sections*. Dover.

@@ -137,6 +137,11 @@ aeroflowsim/               the Python package
                            proposal against schema.toml), units_map.py, rules.py (provider "Rules (no AI)"), local.py
                            (localhost model server), online.py (opt-in, own key), net.py (the ONLY network code),
                            keystore.py (OS keyring), config.py (settings, make_provider), command.py (CLI assist)
+                           local_setup.py (Set up local AI: server's model list, /api/pull, official installer)
+    chat/                  AI chat without Qt: session.py (conversation, Host interface, HeadlessHost), intent.py
+                           (intent form + review), brains.py (Guided / Local AI / Fixed), catalogue.py (templates
+                           with chat.toml, result kinds), plan.py, answers.py, trust.py ("Can you trust it?"),
+                           store.py (chat.jsonl, feedback.jsonl), hardware.py (memory, card, brain suggestion)
     api.py                 AI connector tool layer: one method per MCP tool, JSON in / out, no Qt (safety rules in its docstring)
     connector/             AI connector: settings.py (off by default, JSON in app data), sandbox.py (workspace), jobs.py
                            (one background run), server.py (MCP over stdio; imports the optional `mcp` package), snippets.py,
@@ -172,6 +177,8 @@ aeroflowsim/               the Python package
         geometry3d_view.py       3D workspace view (faces, picking, box selection, hide / isolate, section plane)
         sketch_tools.py, icons.py   mouse drawing tools (no Qt), the app's own icon set
         connector_page.py        Tools > Use with AI assistants (allow, workspace, snippets, Test)
+        chat_logic.py, chat_window.py   the AI chat: cards and sidebar rows (no Qt) + the chat page (GuiHost = this window)
+        local_ai_dialog.py       Tools > Set up local AI (hardware, suggestion, installer, model)
         assistant_panel.py, assistant_settings.py   optional Assistant panel of the Setup step + Tools > Assistant settings
                                  (no network code; imports aeroflowsim.assistant only when the assistant is on)
         gas_logic.py, gas_dialog.py  gas dropdown / Details / custom-gas form: logic (no Qt) + dialogs
@@ -184,6 +191,7 @@ aeroflowsim/               the Python package
 cases/<case_name>/         one folder per case
     schema.toml            inputs (key, label, unit, type, default, min, max, group, step, help, show_if)
     case.py                build_mesh(), run() (+ optional reference, geometry, reference_lines)
+    chat.toml              optional: words and a note that put the template into the AI chat (not in the fingerprint)
     README.md              physics and assumptions
     test_case.py           pytest validation test
     mesh/                  generated mesh.npz + mesh.vtu (git-ignored)
@@ -204,6 +212,7 @@ tools/gas_data/            developer tool that writes aeroflowsim/gases/*.toml f
 tools/structured_flow_checks.py, tools/nozzle_flow_checks.py   quick flow runs on the new grids and nozzle contours (shapes, grids and mesh import)
 tools/assistant_screenshots.py   screenshots of the Assistant panel (off / review / online, light and dark)
 tools/connector_screenshots.py   screenshots of Tools > Use with AI assistants (light and dark)
+tools/chat_screenshots.py   screenshots of the AI chat (docs/screenshots/chat/, light and dark)
 integrations/claude/       Claude skill, Claude Code plugin, Desktop / generic MCP config examples (marketplace: .claude-plugin/)
 tools/screenshots.py       screenshots of every GUI page (light/dark, scaling); tools/build_installer.py: Windows
                            installer (PyInstaller + Inno Setup, tools/installer/); tools/make_examples.py
@@ -266,7 +275,12 @@ Commands (from the project folder):
     the optional assistant (AI assistant): off by default; only its "Local model" provider (localhost only) and its
     "Online (your own key)" provider (own explicit opt-in, the user's key in the OS keyring) open a connection, and
     only `aeroflowsim/assistant/net.py` contains network code (`tests/test_assistant.py`); the GUI files stay free of
-    it. Never change this without asking. User data (results/,
+    it. The AI chat's local brain uses the same localhost connection. Tools > Set up local AI (decided by the user,
+    3 Dec 2026) may, each only after the user's click: ask the local AI server (localhost) for its models and to get a
+    model (`/api/pull`: the server downloads it from its official library), and download the server's official
+    installer over HTTPS from its official address; this is the one internet connection AeroFlowSim itself makes, its
+    code is in `assistant/local_setup.py` (uses net.py; the only other module allowed to). Nothing else in the GUI
+    touches the network. Never change this without asking. User data (results/,
     uploads/, cases/*/settings/, cases/*/mesh/) is git-ignored and must never be committed.
 13. **Verification and validation:** every new numerical method gets a Method of Manufactured
     Solutions (MMS) order-of-accuracy test where possible, plus validation against theory or

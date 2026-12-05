@@ -1,0 +1,5 @@
+# The AI chat (aeroflowsim/chat/): this template can be set up and run from a chat message.
+# Not physics: this file is not part of the template's fingerprint, so editing it never makes results out of date.
+[chat]
+words = ["nozzle", "thruster", "rocket", "quasi-1d", "quasi 1d", "1d", "one-dimensional", "quick", "isentropic"]
+note = "Quick estimate in seconds: ideal 1D nozzle flow, compared with isentropic theory"

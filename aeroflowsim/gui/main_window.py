@@ -175,7 +175,11 @@ class MainWindow(QMainWindow):
         layout.setSpacing(0)
         layout.addWidget(self.stack, 1)
         layout.addWidget(self.strip)
-        self.setCentralWidget(central)
+        self.modes = QStackedWidget()           # Workbench (index 0) or Chat (gui/chat_window.py, made when first shown)
+        self.modes.addWidget(central)
+        self.setCentralWidget(self.modes)
+        self.chat_page = None
+        self.dock_visible = {}                  # which panels were open before the chat hid them
 
         self.build_docks()
         self.build_actions()
@@ -186,6 +190,8 @@ class MainWindow(QMainWindow):
             self.restoreState(state)
         self.set_dark(self.dark, save=False)
         self.show_welcome()
+        if self.settings.value("mode", "workbench") == "chat":
+            self.set_chat_mode(True, save=False)   # the mode the user left the program in
 
     def _single_shot(self, ms, slot):
         timer = QTimer(self)
@@ -251,6 +257,13 @@ class MainWindow(QMainWindow):
             "generate": a("&Generate mesh", lambda: self.generate_mesh(), "Ctrl+G", "Build the mesh"),
             "run": a("&Run", self.run_case, "F5", "Mesh if needed, then solve"),
             "stop": a("&Stop", self.cancel_job, "Shift+F5", "Stop the running job"),
+            "chat": a("&Chat", lambda on: self.set_chat_mode(on), "Ctrl+Shift+C",
+                      "Chat: describe a simulation in plain words; press again for the workbench", checkable=True),
+            "new_chat": a("&New chat", lambda: self.new_chat(), "Ctrl+Shift+N", "Start a new chat (a new project)"),
+            "local_ai": a("Set up &local AI...", self.show_local_ai, None,
+                          "Choose the chat's brain: guided (no AI) or a local AI on this computer"),
+            "copy_feedback": a("Copy &feedback", self.copy_feedback, None,
+                               "Put the feedback saved in this project's chat on the clipboard (to send it yourself)"),
             "validation": a("Run &validation suite...", self.run_validation, None, "Run all validation cases"),
             "project_report": a("Project &report (HTML / PDF)...", self.make_report, None,
                                 "Write the automatic report of this project"),
@@ -299,6 +312,10 @@ class MainWindow(QMainWindow):
         panels = view_menu.addMenu("&Panels")
         for dock in self.docks.values():
             panels.addAction(dock.toggleViewAction())
+        chat_menu = menu.addMenu("&Chat")
+        chat_menu.addActions([self.act["chat"], self.act["new_chat"]])
+        chat_menu.addSeparator()
+        chat_menu.addActions([self.act["local_ai"], self.act["copy_feedback"]])
         tools_menu = menu.addMenu("&Tools")
         tools_menu.addActions([self.act[k] for k in ("generate", "run", "stop")])
         tools_menu.addSeparator()
@@ -306,6 +323,7 @@ class MainWindow(QMainWindow):
         tools_menu.addAction(self.act["validation"])
         tools_menu.addAction(self.act["gases"])
         tools_menu.addAction(self.act["assistant"])
+        tools_menu.addAction(self.act["local_ai"])
         tools_menu.addAction(self.act["connector"])
         tools_menu.addSeparator()
         tools_menu.addAction(self.act["preferences"])
@@ -318,13 +336,15 @@ class MainWindow(QMainWindow):
         toolbar.setObjectName("toolbar_main")
         toolbar.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
         toolbar.setIconSize(QSize(20, 20))
+        toolbar.addAction(self.act["chat"])
+        toolbar.addSeparator()
         toolbar.addActions([self.act[k] for k in ("new", "open", "save")])
         toolbar.addSeparator()
         # Toolbar Undo/Redo keep short fixed labels; the Edit menu shows what will be undone
         # ("Undo change Throat diameter"), which would make toolbar buttons grow and jump.
         self.icon_actions = {self.act[k]: name for k, name in (
             ("new", "new"), ("open", "open"), ("save", "save"), ("undo", "undo"), ("redo", "redo"),
-            ("generate", "mesh"), ("run", "run"), ("stop", "stop"), ("fit", "fit"), ("dark", "theme"),
+            ("generate", "mesh"), ("run", "run"), ("stop", "stop"), ("fit", "fit"), ("dark", "theme"), ("chat", "chat"),
             ("import", "import"))}
         for key, slot, signal in (("undo", self.undo.undo, self.undo.canUndoChanged),
                                   ("redo", self.undo.redo, self.undo.canRedoChanged)):
@@ -481,6 +501,8 @@ class MainWindow(QMainWindow):
         if save:
             self.settings.setValue("theme", "dark" if dark else "light")
         self.redraw_for_theme()
+        if getattr(self, "chat_page", None) is not None:
+            self.chat_page.rebuild()             # card colours belong to the theme
 
     def redraw_for_theme(self):
         """Things that carry colours inside their content (plots, check list, Details, card) are
@@ -600,6 +622,8 @@ class MainWindow(QMainWindow):
         self.go_to("geometry")
         self.refresh_all()
         self.pages["geometry"].refresh()
+        if self.chat_page is not None:
+            self.chat_page.project_changed()     # one chat = one project: the chat follows
 
     def reload_project_results(self):
         """Read the project's mesh and result again (after a snapshot was restored) and refresh every page."""
@@ -680,6 +704,8 @@ class MainWindow(QMainWindow):
                 self.inputs.setCurrentWidget(self.panels[PANEL_FOR_STEP[self.current_step]])
             self.pages["results"]._shown = None     # refill tables and plots in the new units
             self.refresh_all()
+        if getattr(self, "chat_page", None) is not None:
+            self.chat_page.rebuild()             # numbers in the cards in the new units
         self.log("Units: " + ", ".join(f"{q} {n}" for q, n in prefs.as_dict().items()))
 
     def choose_units(self):
@@ -698,6 +724,8 @@ class MainWindow(QMainWindow):
         self.project = self.mesh = self.results = None
         self.undo.clear()
         self.show_welcome()
+        if self.chat_page is not None:
+            self.chat_page.project_changed()
         return True
 
     def maybe_save(self) -> bool:
@@ -1134,6 +1162,71 @@ class MainWindow(QMainWindow):
         if QMessageBox.question(self, "Validation", "Validation finished. Open the report?") == QMessageBox.Yes:
             self.open_local(app_info.VALIDATION_REPORT)
 
+    # ================================================================================== chat
+
+    def chat_mode(self) -> bool:
+        return self.chat_page is not None and self.modes.currentWidget() is self.chat_page
+
+    def set_chat_mode(self, on, save=True):
+        """Switch between the Chat and the Workbench. Both show the same project; the panels (docks) and the workflow
+        strip belong to the workbench and are hidden in the chat."""
+        if on == self.chat_mode():
+            self.act["chat"].setChecked(on)
+            return
+        if on:
+            if self.chat_page is None:
+                from aeroflowsim.gui.chat_window import ChatPage
+                self.chat_page = ChatPage(self)
+                self.modes.addWidget(self.chat_page)
+            self._workbench_state = self.saveState()
+            self.dock_visible = {k: d.isVisible() for k, d in self.docks.items()}
+            for dock in self.docks.values():
+                dock.hide()
+            self.modes.setCurrentWidget(self.chat_page)
+            self.chat_page.shown()
+        else:
+            self.modes.setCurrentIndex(0)
+            for key, dock in self.docks.items():
+                dock.setVisible(self.dock_visible.get(key, True))
+            if self.project is not None:
+                self.refresh_all()
+        self.act["chat"].setChecked(on)
+        self.act["fit"].setEnabled(not on)
+        if save:
+            self.settings.setValue("mode", "chat" if on else "workbench")
+
+    def new_chat(self, text=""):
+        self.set_chat_mode(True)
+        self.chat_page.new_chat(text)
+
+    def show_local_ai(self):
+        """Tools > Set up local AI (imports the assistant package only now)."""
+        from aeroflowsim.gui.local_ai_dialog import LocalAIDialog
+        dialog = LocalAIDialog(self.settings, self)
+        if dialog.exec():
+            if self.chat_page is not None:
+                self.chat_page.choose_brain()
+            self.log(f"Chat brain: {dialog.use_button.text().replace('Use ', '')}"
+                     + (f" ({dialog.chosen_model()})" if dialog.chosen() else ""))
+            for page in self.pages.values():          # the Setup step's assistant panel reads the same settings
+                panel = getattr(page, "assistant", None)
+                if panel is not None and hasattr(panel, "refresh"):
+                    panel.refresh()
+
+    def copy_feedback(self):
+        from PySide6.QtWidgets import QApplication
+        from aeroflowsim.chat.store import feedback_text
+        if self.project is None:
+            QMessageBox.information(self, "Copy feedback", "Open a chat (project) first.")
+            return
+        text = feedback_text(self.project.folder)
+        if not text:
+            QMessageBox.information(self, "Copy feedback", "There is no feedback in this chat yet (the Useful / Not "
+                                    "useful buttons under results).")
+            return
+        QApplication.clipboard().setText(text)
+        self.log("Chat feedback copied to the clipboard (nothing was sent).")
+
     def open_local(self, path):
         """Open a local document with the system's viewer (no network)."""
         if Path(path).is_file():
@@ -1154,7 +1247,9 @@ class MainWindow(QMainWindow):
         if not self.maybe_save():
             event.ignore()
             return
-        self.settings.setValue("window_state", self.saveState())
+        self.settings.setValue("window_state", self.saveState() if self.chat_page is None or
+                               self.modes.currentWidget() is not self.chat_page else self._workbench_state)
+        self.settings.setValue("mode", "chat" if self.chat_mode() else "workbench")
         self.geometry_timer.stop()          # no delayed redraw after the views are closed
         self.auto_mesh_timer.stop()
         self.runner.shutdown()

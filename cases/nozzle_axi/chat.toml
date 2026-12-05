@@ -1,0 +1,5 @@
+# The AI chat (aeroflowsim/chat/): this template can be set up and run from a chat message.
+# Not physics: this file is not part of the template's fingerprint, so editing it never makes results out of date.
+[chat]
+words = ["nozzle", "thruster", "rocket", "axisymmetric", "2d", "two-dimensional", "discharge coefficient", "divergence loss"]
+note = "2D axisymmetric Euler: 2D effects (discharge coefficient, divergence loss); about a minute"

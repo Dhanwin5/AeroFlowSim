@@ -287,6 +287,14 @@ class Worker:
             self._kill()
             self._finish(task, "cancelled")
 
+    def terminate(self):
+        """Cancel: end the current job at once (mesh or run), keeping nothing; the helper process is restarted."""
+        task = self.task
+        if task is None or not task.running:
+            return
+        self._kill()
+        self._finish(task, "cancelled")
+
     def poll(self) -> list:
         """Read every message that arrived; update self.task. Returns the messages (for logging)."""
         received = []

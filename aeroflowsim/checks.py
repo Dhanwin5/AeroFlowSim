@@ -1054,6 +1054,22 @@ def run_geometry_checks(built, settings=None) -> list[CheckResult]:
     return results
 
 
+VERDICTS = {"converged": "converged", "stopped": "stopped (not converged)", "diverged": "DIVERGED",
+            "max_iterations": "max iterations reached (not converged)"}
+
+
+def run_verdict(result, checks=()) -> tuple[str, str]:
+    """The software's own verdict on a run: (status, text). status is "converged", "stopped", "diverged" or
+    "max_iterations"; a converged run with an error-level check says so. Used by the AI connector (api.get_results)
+    and the AI chat (aeroflowsim/chat/), so both say exactly the same."""
+    info = getattr(result, "info", None) or {}
+    status = info.get("status") or ("converged" if result.converged else "max_iterations")
+    text = VERDICTS.get(status, status)
+    if status == "converged" and any(getattr(c, "level", "") == "error" for c in checks):
+        text = "converged, but a check failed (see failed_checks)"
+    return status, text
+
+
 def run_checks(case, params, mesh, result, checks=None) -> list[CheckResult]:
     """Run every check that applies; a check that crashes is reported as an error, not raised.
 

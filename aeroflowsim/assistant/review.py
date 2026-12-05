@@ -85,7 +85,9 @@ def _convert(p, proposal: Proposal):
         return clean_value(p, to_schema_unit(value, proposal.unit, p.unit))
     if not isinstance(value, str):
         raise ValueError("must be text.")
-    if proposal.unit not in ("", "-"):
+    # A gas or option has no unit. Small models often repeat the value in the unit slot ("N2", unit "N2"; 4 Dec
+    # 2026 trial): that is noise, not a different value. Any other unit text is still refused.
+    if proposal.unit not in ("", "-", None) and str(proposal.unit).strip().lower() != value.strip().lower():
         raise ValueError(f"this input has no unit, but the proposal gives '{proposal.unit}'.")
     if p.type == "gas":
         from aeroflowsim.gases import builtin_ids
@@ -99,11 +101,25 @@ def _convert(p, proposal: Proposal):
     return clean_value(p, value)
 
 
+def _readings(match, text: str, dimension: str) -> list:
+    """The values a number the user wrote can mean, in the input's unit. Written with a unit of this quantity
+    ("10 bar"), it means only that ("10 bar" is never 10 MPa: a model that converts it wrongly to 1e7 Pa must be
+    caught; 4 Dec 2026 trial). Written without one, it may be read in any unit of the quantity."""
+    number = float(match.group())
+    after = UNIT_AFTER.match(text, match.end())
+    word = after.group(1) if after else ""
+    unit = (find_unit(word) or find_unit(word.rstrip("sS"))) if word else None
+    if unit is not None and unit.quantity == dimension and word.lower() not in AMBIGUOUS_UNIT_WORDS:
+        return [float(unit.to_si(number))]
+    return readings_of(number, dimension)
+
+
 def _traceable(p, value, text: str) -> bool:
-    """True if a number the user wrote, read in some unit of this input's quantity, equals the value."""
+    """True if a number the user wrote, read in its written unit (or, without one, in some unit of this input's
+    quantity), equals the value."""
     dimension = dimension_of(p.unit)
     for match in NUMBER.finditer(text):
-        for reading in readings_of(float(match.group()), dimension):
+        for reading in _readings(match, text, dimension):
             if math.isclose(reading, float(value), rel_tol=1e-6, abs_tol=1e-12):
                 return True
     return False

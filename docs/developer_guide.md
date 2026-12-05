@@ -494,3 +494,49 @@ snippets; its Test button runs `connector/selftest.py` in another process, so th
 **New templates and inputs** need nothing here: tools read `schema.toml` through `find_cases` / `Case.parameters()`;
 `tests/test_mcp_server.py` discovers templates from `cases/`, and `tests/test_integrations.py` fails until the new
 template has a row in the skill's chooser table.
+
+## The AI chat (`aeroflowsim/chat/`, `gui/chat_window.py`, AI chat stage)
+
+**Layers.** `chat/` has no Qt. `ChatSession` (session.py) is the conversation: `send(text)` and `act(name, args)` (a
+button) return the new `Message`s (role, kind, data), which `store.ChatLog` appends to `<project>/chat.jsonl`. The
+session never touches Qt, files of the GUI or the job runner directly: it calls a **Host** (`create_project`,
+`apply_inputs`, `start_run`, `stop`, `cancel`, `show_workbench`, `new_chat`, `open_path`, `read_intent`).
+`HeadlessHost` (session.py) runs everything synchronously for tests and scripts; `GuiHost` (gui/chat_window.py) is
+the main window: the SAME `Project`, `JobRunner` and undo stack as the workbench, so a chat and the workbench never
+need synchronising. Each message passes through a brain (`brains.py`) into one intent form (`intent.py`), which
+`intent.review` checks (theory manual 15c) before anything is used. Answers are built by `answers.py` and `trust.py`
+from the results only.
+
+**Drawing.** `gui/chat_logic.py` turns a Message into a `CardView` (title, lines, table rows, buttons, picture path,
+level) with one function per kind in `_MAKERS` (`text`, `question`, `plan`, `progress`, `result`, `trust`,
+`picture`, `compare`, `file`, `docs`; unknown kinds are drawn as text) and builds the sidebar rows; `ChatPage` only draws CardViews (`Card.fit` gives a card
+a fixed width and the height its wrapped text needs). A new card kind = one view function + a test in
+`tests/test_chat.py::test_every_card_of_a_chat_has_a_view`.
+
+**A new template in the chat needs no code.** Add `cases/<t>/chat.toml`:
+
+```toml
+[chat]
+words = ["nozzle", "thruster", "quick"]   # lower-case words that name the template in a message
+note = "Quick estimate in seconds: ..."  # one line under its button
+```
+
+Everything else comes from `schema.toml` and the template's results: the inputs the chat asks for
+(`catalogue.key_inputs`: shown setup inputs of type float/int/gas/choice outside technical groups and the mesh step;
+geometry numbers stay defaults and are listed on the plan), the form widgets (`panel_model`), units, the pictures
+(`answers.available_pictures`: what the result holds), the key numbers and their words (`catalogue.NUMBER_WORDS`,
+generic prefixes such as "thrust" -> `F_`), the finer mesh (`session.finer_mesh_inputs`: a size preset, a cell count
+or cell sizes of the mesh step) and the validation rows (sections of `validation/report.md` naming the template).
+`chat.toml` is deliberately NOT part of `schema.toml`: schema.toml is in the template fingerprint, so editing chat
+words there would mark every project of the template out of date. Test: `test_a_new_template_with_a_chat_file_reaches_the_chat_without_code`
+writes a temporary template with a chat.toml and a new input and runs a chat on it.
+
+**The brain in the GUI.** `GuiHost.read_intent` reads a local model's answer in a thread with a local event loop, so
+the window stays live and the "Reading..." card has Cancel (raises `BrainCancelled`; the session reads the message in
+guided mode instead). The brain is warmed up in a thread when the chat opens. `brains.make_brain(settings)` picks it
+from the assistant settings (Tools > Set up local AI, `gui/local_ai_dialog.py`, writes them).
+
+**Rules.** No numbers from a model in any answer (tested with a fake model). No network code here: the local brain
+uses `assistant/local.py`, Set up local AI uses `assistant/local_setup.py`, both through `assistant/net.py`
+(CLAUDE.md rule 12, `tests/test_assistant.py`). The workbench start imports neither `chat` nor `assistant`
+(tested).

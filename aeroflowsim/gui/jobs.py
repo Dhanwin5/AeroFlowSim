@@ -49,6 +49,11 @@ class JobRunner(QObject):
         self.worker.cancel()
         self._poll()                        # a cancelled mesh ends at once
 
+    def terminate(self):
+        """Cancel at once (the chat's Cancel): the helper process is terminated; nothing of the job is kept."""
+        self.worker.terminate()
+        self._poll()
+
     def _poll(self):
         task = self.worker.task
         if task is None:

@@ -1,0 +1,380 @@
+# AeroFlowSim - open-source CFD for nozzle aerodynamics and propulsion
+# Copyright (C) 2026 Dhanwin Mehta
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+"""Results on demand in the chat. Every number and picture here comes from the project's saved results, through the
+same code the workbench, the report and the AI connector use (checks.run_verdict, post/pictures.py, post/export.py,
+post/report.py, api.search_docs). Nothing here reads anything a brain wrote.
+
+* `run_record()` - what a result card stores in chat.jsonl: verdict, key numbers (SI), cells, inputs, run number,
+  the snapshot that keeps this run (post/snapshots.py), the fingerprint (to label it out of date later).
+* `number_rows()` - the key numbers in the user's display units; the ones the user asked about first.
+* `picture()` - PNG of a contour, wall distribution, residual history, line along the axis or the mesh.
+* `compare_rows()` - two runs side by side, and the inputs that differ.
+* `export()`, `report()` - files in the project's results folder (new names every time).
+* `explain()` - matching sections of the user guide / theory manual / gap register, with where they come from.
+"""
+
+import io
+import math
+from pathlib import Path
+
+import numpy as np
+
+from aeroflowsim.chat.catalogue import matches
+
+SNAPSHOT_PREFIX = "Chat run "
+FIELD_TITLES = {"M": "Mach number", "p": "Pressure", "T": "Temperature", "rho": "Density", "p0": "Total pressure",
+                "Cp": "Pressure coefficient", "speed": "Velocity", "schlieren": "Schlieren", "u": "Velocity x"}
+PICTURE_KINDS = ("contour", "wall", "residuals", "axis", "mesh")
+
+
+def _num(value, digits=8):
+    try:
+        value = float(value)
+    except (TypeError, ValueError):
+        return None
+    return float(f"{value:.{digits}g}") if math.isfinite(value) else None
+
+
+def readable(value, unit, digits=4, prefs=None) -> tuple[str, str]:
+    """(text, unit) as the workbench writes a number (gui.logic.readable, display units), but never "2.165e+04":
+    numbers from 1,000 up to a million are written out (21650)."""
+    from aeroflowsim.gui.logic import readable as workbench
+    text, shown = workbench(value, unit, digits, prefs=prefs)
+    if "e+0" in text:
+        try:
+            number = float(text)
+        except ValueError:
+            return text, shown
+        if 1e3 <= abs(number) < 1e6:
+            text = f"{number:.0f}"
+    return text, shown
+
+
+def label_of(name: str) -> str:
+    """A readable name of a key number ("F_vacuum" -> "Thrust (vacuum)"), from the workbench's own labels."""
+    from aeroflowsim.gui.logic import KEY_RESULTS
+    labels = dict(KEY_RESULTS)
+    labels.update({"mdot_theory": "Mass flow (isentropic theory)", "M_throat": "Throat Mach number",
+                   "T_exit": "Exit temperature", "u_exit": "Exit velocity", "area_ratio": "Area ratio",
+                   "Cf": "Thrust coefficient Cf", "lift": "Lift per unit span", "drag": "Drag per unit span",
+                   "mdot_inlet": "Mass flow at the inlet", "mdot_throat": "Mass flow at the throat",
+                   "mdot_exit": "Mass flow at the exit", "d_inlet": "Inlet diameter", "d_throat": "Throat diameter",
+                   "d_exit": "Exit diameter", "length": "Nozzle length", "x_throat": "Throat position",
+                   "A_ref": "Reference area", "L_ref": "Reference length", "q_inf": "Free-stream dynamic pressure",
+                   "Fx": "Force x", "Fy": "Force y"})
+    return labels.get(name, name.replace("_", " "))
+
+
+# Key numbers that describe the set-up or the run rather than the flow: listed last, under "more".
+SETUP_NUMBERS = ("d_inlet", "d_throat", "d_exit", "length", "x_throat", "A_ref", "L_ref", "q_inf", "wall_time",
+                 "positivity_events", "cfl_final", "Fx", "Fy")
+
+
+def run_record(project, payload, run_number, snapshot=None) -> dict:
+    """The JSON-able summary of a finished run that a result card stores."""
+    from aeroflowsim.api import _plain
+    from aeroflowsim.checks import run_verdict
+    result = payload["result"]
+    status, verdict = run_verdict(result, payload.get("checks", []))
+    numbers = {} if status == "diverged" else {k: [_num(v), u] for k, (v, u) in result.key_numbers.items()}
+    record = project.steps.get("run") or {}
+    return {"run": run_number, "status": status, "verdict": verdict, "iterations": int(result.iterations),
+            "run_s": _num((project.steps.get("run") or {}).get("run_s") or (result.info or {}).get("wall_time_s"), 4),
+            "key_numbers": numbers, "cells": (project.steps.get("mesh") or {}).get("cells"),
+            "fingerprint": record.get("fingerprint"), "snapshot": snapshot, "inputs": _plain(dict(project.values)),
+            "template": project.case.name}
+
+
+def number_rows(record, asked=(), prefs=None) -> list:
+    """[{"label", "value", "unit", "asked", "setup"}] in display units; asked numbers first, set-up numbers last."""
+    rows = []
+    for name, (value, unit) in (record.get("key_numbers") or {}).items():
+        if value is None:
+            continue
+        text, shown = readable(value, unit, 4, prefs=prefs)
+        rows.append({"key": name, "label": label_of(name), "value": text, "unit": "" if shown in ("-", "") else shown,
+                     "asked": matches(name, asked), "setup": name in SETUP_NUMBERS})
+    return sorted(rows, key=lambda r: (not r["asked"], r["setup"]))
+
+
+def freshness(project, record) -> str:
+    """"current", "out_of_date" (the run of this card, but inputs changed since) or "earlier" (an older run)."""
+    current = (project.steps.get("run") or {}).get("fingerprint")
+    if record.get("fingerprint") and record["fingerprint"] != current:
+        return "earlier"
+    return "current" if project.status("run") == "ok" else "out_of_date"
+
+
+# ---------------------------------------------------------------------------------- pictures
+
+def _solution(project, snapshot=None):
+    """The post-processing Solution of the current result, or of a snapshot ON ITS OWN MESH (a finer-mesh run)."""
+    from aeroflowsim.post.solution import Solution
+    if not snapshot:
+        return Solution.from_project(project)
+    return Solution.from_payload(_mesh(project, snapshot), _payload(project, snapshot), case=project.case,
+                                 base=project.folder, name=snapshot, custom_fields=getattr(project, "custom_fields", {}))
+
+
+def _payload(project, snapshot=None):
+    if snapshot:
+        from aeroflowsim.post.snapshots import snapshot_path
+        from aeroflowsim.result_io import load_run
+        return load_run(snapshot_path(project, snapshot))
+    return project.load_results()
+
+
+def _mesh(project, snapshot=None):
+    if snapshot:
+        from aeroflowsim.post.snapshots import snapshot_mesh
+        return snapshot_mesh(project, snapshot)
+    return project.load_mesh()
+
+
+def picture_fields(project, snapshot=None) -> list:
+    """Fields that can be shown as a picture: [(name, label)] (2D: the flow fields; 1D: the solution fields)."""
+    payload = _payload(project, snapshot)
+    if payload is None:
+        return []
+    result = payload["result"]
+    order = ["M", "p", "T", "rho", "p0", "Cp", "speed", "schlieren", "u"]
+    if "mesh1d" in payload or not hasattr(_mesh(project, snapshot), "patches"):
+        return [(k, f.label) for k, f in result.fields.items()]
+    names = [n for n in order if n in result.fields or n in ("Cp", "speed", "schlieren")]
+    if "Cp" in names and "q_inf" not in result.key_numbers:
+        names.remove("Cp")
+    return [(n, FIELD_TITLES.get(n, n)) for n in names]
+
+
+def available_pictures(project, snapshot=None) -> list:
+    """The picture kinds this result has (for the chips under a result)."""
+    payload = _payload(project, snapshot)
+    if payload is None:
+        return []
+    result = payload["result"]
+    series = getattr(result, "series", {}) or {}
+    two_d = hasattr(_mesh(project, snapshot), "patches")
+    kinds = ["contour"]
+    if two_d and "wall_x" in series and ("wall_p" in series or "wall_Cp" in series):
+        kinds.append("wall")
+    if len(result.residuals):
+        kinds.append("residuals")
+    if two_d:
+        kinds += ["axis", "mesh"]
+    return kinds
+
+
+def _png(fig) -> bytes:
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    FigureCanvasAgg(fig)
+    buffer = io.BytesIO()
+    fig.savefig(buffer, format="png", dpi=110, facecolor="white")
+    return buffer.getvalue()
+
+
+def _convert(prefs):
+    if prefs is None:
+        return None
+
+    def convert(values, unit):
+        if prefs.unit_for(unit) is None:
+            return values, unit
+        shown, name = prefs.display(np.asarray(values), unit)
+        return np.asarray(shown), name
+    return convert
+
+
+def picture(project, kind, field=None, snapshot=None, prefs=None) -> tuple[bytes, str]:
+    """(PNG bytes, title) of a picture of the project's result (or of a snapshot = an earlier run)."""
+    from matplotlib.figure import Figure
+    payload = _payload(project, snapshot)
+    if payload is None:
+        raise ValueError("There is no result yet: run it first.")
+    result = payload["result"]
+    mesh = _mesh(project, snapshot)
+    two_d = hasattr(mesh, "patches")
+    convert = _convert(prefs)
+    if kind == "residuals":
+        fig = Figure(figsize=(7.0, 3.2), dpi=110, layout="constrained")
+        ax = fig.add_subplot()
+        series = getattr(result, "series", {}) or {}
+        names = [k for k in series if k.startswith("residual_")]
+        if names:
+            for k in names:
+                ax.semilogy(np.arange(1, len(series[k]) + 1), series[k], lw=1.2, label=k[len("residual_"):])
+            ax.legend(fontsize=7)
+        else:
+            ax.semilogy(np.arange(1, len(result.residuals) + 1), result.residuals, lw=1.5)
+        ax.set_xlabel("iteration")
+        ax.set_ylabel("normalised residual")
+        ax.grid(alpha=0.3)
+        title = "Convergence history (residuals)"
+        ax.set_title(title)
+        return _png(fig), title
+    if kind == "mesh":
+        if not two_d:
+            raise ValueError("A picture of the mesh is for 2D results; this is a 1D mesh of cells along x.")
+        from aeroflowsim.post.pictures import mesh_picture
+        fig = mesh_picture(mesh)
+        return _png(fig), f"Mesh: {mesh.n_cells:,} cells"
+    if kind == "wall":
+        series = getattr(result, "series", {}) or {}
+        if "wall_x" not in series:
+            raise ValueError("This result has no wall distribution.")
+        fig = Figure(figsize=(7.0, 3.2), dpi=110, layout="constrained")
+        ax = fig.add_subplot()
+        x = np.asarray(series["wall_x"])
+        if "wall_Cp" in series:
+            y, label, title = np.asarray(series["wall_Cp"]), "Cp", "Pressure coefficient Cp along the wall"
+            ax.invert_yaxis()
+        else:
+            y, unit = np.asarray(series["wall_p"]), "Pa"
+            if convert:
+                y, unit = convert(y, unit)
+            label, title = f"wall pressure [{unit}]", "Pressure along the wall"
+        xs, xunit = (convert(x, "m") if convert else (x, "m"))
+        order = np.argsort(xs) if "wall_Cp" not in series else np.arange(len(xs))
+        ax.plot(xs[order], y[order], ".", ms=3)
+        ax.set_xlabel(f"x [{xunit}]")
+        ax.set_ylabel(label)
+        ax.grid(alpha=0.3)
+        ax.set_title(title)
+        return _png(fig), title
+    name = field or "M"
+    if not two_d:                                   # 1D: the field along x, with the exact / isentropic reference
+        if name not in result.fields:
+            name = next(iter(result.fields))
+        f = result.fields[name]
+        values, unit = np.asarray(f.values), f.unit
+        x = np.asarray(payload["mesh1d"].x if "mesh1d" in payload else mesh.x)
+        if len(x) != len(values):
+            x = 0.5 * (x[1:] + x[:-1])
+        if convert:
+            values, unit = convert(values, unit)
+            x, xunit = convert(x, "m")
+        else:
+            xunit = "m"
+        fig = Figure(figsize=(7.0, 3.2), dpi=110, layout="constrained")
+        ax = fig.add_subplot()
+        ax.plot(x, values, lw=1.8, label="AeroFlowSim")
+        reference = payload.get("reference") or {}
+        if name in reference:
+            ref = np.asarray(reference[name].values)
+            if convert:
+                ref, _u = convert(ref, f.unit)
+            ax.plot(x[:len(ref)], ref, "--", lw=1.2, label="theory (isentropic / normal shock)")
+            ax.legend(fontsize=8)
+        ax.set_xlabel(f"x [{xunit}]")
+        ax.set_ylabel(f"{f.label} [{unit}]" if unit not in ("", "-") else f.label)
+        ax.grid(alpha=0.3)
+        title = f"{f.label} along the nozzle"
+        ax.set_title(title)
+        return _png(fig), title
+    sol = _solution(project, snapshot)
+    if kind == "axis":
+        from aeroflowsim.post.fields import field_info
+        from aeroflowsim.post.sampling import values_at
+        lo, hi = mesh.nodes[:, 0].min(), mesh.nodes[:, 0].max()
+        y0 = 0.0 if mesh.nodes[:, 1].min() <= 1e-12 else 0.5 * (mesh.nodes[:, 1].min() + mesh.nodes[:, 1].max())
+        x = np.linspace(lo, hi, 400)
+        pts = np.column_stack([x, np.full_like(x, y0 + 1e-9 * max(hi - lo, 1e-12)), np.zeros_like(x)])
+        v = np.asarray(values_at(sol, name, pts), dtype=float)
+        info = field_info(sol, name)
+        unit = info.unit
+        if convert:
+            v, unit = convert(v, unit)
+            x, xunit = convert(x, "m")
+        else:
+            xunit = "m"
+        fig = Figure(figsize=(7.0, 3.2), dpi=110, layout="constrained")
+        ax = fig.add_subplot()
+        ax.plot(x, v, lw=1.6)
+        ax.set_xlabel(f"x [{xunit}]")
+        ax.set_ylabel(f"{info.label} [{unit}]" if unit not in ("", "-") else info.label)
+        ax.grid(alpha=0.3)
+        where = "the axis" if y0 == 0.0 else "the centre line"
+        title = f"{info.label} along {where}"
+        ax.set_title(title)
+        return _png(fig), title
+    from aeroflowsim.post.pictures import field_picture
+    mirror = bool(sol.axisymmetric)
+    fig = field_picture(sol, name, mirror=mirror, unit_convert=convert)
+    return _png(fig), fig.axes[0].get_title()
+
+
+# ---------------------------------------------------------------------------------- compare, export, report, docs
+
+def compare_rows(a, b, prefs=None, case=None) -> dict:
+    """Two run records side by side: {"numbers": [...], "inputs": [...]} in display units."""
+    numbers = []
+    na, nb = a.get("key_numbers") or {}, b.get("key_numbers") or {}
+    for name in [k for k in na if k in nb and k not in SETUP_NUMBERS]:
+        (va, unit), (vb, _u) = na[name], nb[name]
+        if va is None or vb is None:
+            continue
+        ta, shown = readable(va, unit, 4, prefs=prefs)
+        tb, _s = readable(vb, unit, 4, prefs=prefs)
+        change = f"{100.0 * (vb - va) / abs(va):+.3g} %" if va else ""
+        numbers.append({"label": label_of(name), "a": ta, "b": tb, "unit": "" if shown in ("-", "") else shown,
+                        "change": change})
+    inputs = []
+    params = {p.name: p for p in case.parameters()} if case is not None else {}
+    ia, ib = a.get("inputs") or {}, b.get("inputs") or {}
+    from aeroflowsim.chat.plan import value_text
+    for key in ia:
+        if key in ib and ia[key] != ib[key] and key in params:
+            p = params[key]
+            ta, unit = value_text(p, ia[key], prefs)
+            tb, _u = value_text(p, ib[key], prefs)
+            inputs.append({"label": p.label, "a": ta, "b": tb, "unit": unit})
+    return {"numbers": numbers, "inputs": inputs, "a": a.get("run"), "b": b.get("run"),
+            "verdicts": [a.get("verdict"), b.get("verdict")]}
+
+
+def _unique(path: Path) -> Path:
+    from aeroflowsim.api import _unique as unique
+    return unique(path)
+
+
+def export(project, fmt) -> Path:
+    """Export the current result: csv (cell values; 1D: fields.csv) or vtu (ParaView). A new file every time."""
+    from aeroflowsim.post import export as ex
+    if project.load_results() is None:
+        raise ValueError("There is no result yet: run it first.")
+    folder = project.results_dir / "exports"
+    folder.mkdir(parents=True, exist_ok=True)
+    mesh = project.load_mesh()
+    if mesh is None or not hasattr(mesh, "patches"):
+        source = project.results_dir / "fields.csv"
+        if fmt != "csv" or not source.is_file():
+            raise ValueError("A 1D result is exported as CSV (fields.csv of the run).")
+        path = _unique(folder / "fields.csv")
+        path.write_bytes(source.read_bytes())
+        return path
+    sol = _solution(project)
+    if fmt == "vtu":
+        return Path(ex.fields_vtu(sol, _unique(folder / "fields.vtu"), ()))
+    return Path(ex.fields_csv(sol, _unique(folder / "fields_cell.csv"), (), "cell"))
+
+
+def report(project, prefs=None) -> list:
+    """The automatic HTML report of the project (the same as Tools > Project report)."""
+    from aeroflowsim.post.report import write_report
+    return [Path(p) for p in write_report(project, _unique(project.results_dir / "report_chat"), formats=("html",),
+                                          prefs=prefs)]
+
+
+def explain(text, max_results=3) -> list:
+    """Matching sections of the documentation: [{"file", "section", "snippet"}] (shown with their source)."""
+    from aeroflowsim.api import search_docs
+    stop = {"what", "does", "how", "why", "the", "is", "a", "an", "of", "to", "do", "you", "can", "me", "about", "tell",
+            "explain", "please", "this", "it", "are", "and", "in", "for", "with"}
+    import re
+    words = [w for w in re.findall(r"[a-z0-9+]+", text.lower()) if w not in stop and len(w) > 1]
+    for n in range(len(words), 0, -1):                 # fewer words until something matches
+        hits = search_docs(" ".join(words[:n]), max_results)
+        if hits:
+            return hits
+    return []
