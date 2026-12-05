@@ -342,7 +342,7 @@ register changes, and what to check by hand before sending it to testers.
   and 1.5 converge. Same family as the default wedge (gap register P1). The tester's Mach 3 run would have diverged.
   Handed to docs/roadmap/ai_chat_part2.md, Part 0.
 * Verified: every new test fails on the old code f39c8a1 (12 of 12, run in a temporary worktree) and passes now;
-  tests/test_chat.py 67 passed; GUI test of the tester's chat passed; full fast suite: see the commit of this entry.
+  tests/test_chat.py 67 passed; GUI test of the tester's chat passed; full fast suite: see entry 7.
   Screenshots (light and dark): docs/screenshots/chat/chat_series_*, chat_framed_contour_*, chat_results_panel_*,
   chat_trust_panel_* (a converging series, Mach 1.2 and 1.5, because of the divergence above).
 * Next: AI chat, Part 2 (docs/roadmap/ai_chat_part2.md).
@@ -360,3 +360,4 @@ register changes, and what to check by hand before sending it to testers.
 * Screenshots: docs/screenshots/chat/chat_trust_{green,blue,amber,red}_{light,dark}.png (made-up numbers through the
   real trust_panel; the series, contour and Results panel shots are real runs).
 
+* Verified: full fast suite 1679 passed, 1 skipped, 0 failed (18.5 min, after commit ad561a2); tests/gui/test_chat_gui.py 10 passed.
