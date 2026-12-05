@@ -30,7 +30,7 @@ NOT_SYMMETRIC = {"Custom coordinates file", "NACA 5-digit airfoil", "Ramp intake
 
 
 def test_registry_finds_every_shape_in_group_order():
-    assert len(SHAPES) == 17
+    assert len(SHAPES) == 19                              # + rocket body, nozzle with plenum (5 Dec 2026)
     assert {"Wedge", "Diamond airfoil", "NACA 4-digit airfoil", "Circular cylinder", "Conical nose cone",
             "Custom coordinates file"} <= set(SHAPES)       # the first six (the desktop GUI and geometry workspace stages)
     assert SHAPES[-1] == "Custom coordinates file"        # group "Custom" comes last
@@ -174,3 +174,44 @@ def test_shape_inputs_are_prefixed_and_shown_only_for_their_shape():
     assert not is_shown(by_name["cone.afterbody_length"], values, PARAMS)
     assert is_shown(by_name["cone.afterbody_length"], {**values, SHAPE_KEY: "Conical nose cone"}, PARAMS)
     assert by_name["coordinates_file.file"].file_types == ("dat", "csv", "txt")
+
+
+# ---- composite shapes (draw from words stage, 5 Dec 2026) -----------------------------------------------------------
+
+def test_the_rocket_body_is_a_nose_a_cylinder_and_a_boat_tail():
+    from aeroflowsim.shapes import shape_by_name
+    p = profile("Rocket body (nose, body, boat-tail)")
+    d = defaults(shape_by_name("Rocket body (nose, body, boat-tail)").inputs)
+    total = d["nose_length"] + d["body_length"] + d["boattail_length"]
+    assert p.reference_length == pytest.approx(total)
+    assert p.reference_area == pytest.approx(np.pi * (0.5 * d["diameter"]) ** 2)
+    upper = p.points[p.points[:, 1] > 0]
+    assert upper[:, 1].max() == pytest.approx(0.5 * d["diameter"])
+    base = p.points[np.isclose(p.points[:, 0], total)]
+    assert np.abs(base[:, 1]).max() == pytest.approx(0.5 * d["base_diameter"])     # the boat-tail ends at the base
+
+
+def test_the_nozzle_with_plenum_has_its_plenum_throat_and_exit():
+    from aeroflowsim.shapes import shape_by_name
+    from aeroflowsim.shapes.plenum_nozzle import wall
+    d = defaults(shape_by_name("Nozzle with plenum").inputs)
+    x, r, corners = wall(d)
+    assert r[0] == pytest.approx(0.5 * d["plenum_diameter"]) and r.min() == pytest.approx(0.5 * d["throat_diameter"])
+    assert r[-1] == pytest.approx(0.5 * d["exit_diameter"]) and np.all(np.diff(x) > 0)
+    slopes = np.diff(r) / np.diff(x)
+    k = int(np.argmin(r))
+    assert abs(slopes[k - 1]) < 0.05 and abs(slopes[k]) < 0.05                   # smooth at the throat (two arcs)
+    with pytest.raises(ValueError, match="wider than the throat"):
+        wall({**d, "exit_diameter": 0.5 * d["throat_diameter"]})
+
+
+@pytest.mark.parametrize("text, shape", [
+    ("rocket body at Mach 2", "Rocket body (nose, body, boat-tail)"),
+    ("a model rocket at Mach 1.5", "Rocket body (nose, body, boat-tail)"),
+    ("nozzle with a plenum in a free stream at Mach 2", "Nozzle with plenum"),
+])
+def test_the_composite_shapes_are_reached_from_the_chat(tmp_path, text, shape):
+    from aeroflowsim.chat.session import ChatSession, HeadlessHost
+    host = HeadlessHost(tmp_path)
+    ChatSession(host).send(text)
+    assert host.project.case.name == "external_2d" and host.project.values["shape"] == shape

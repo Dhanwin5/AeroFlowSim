@@ -296,3 +296,11 @@ Experiments: scratchpad script exp.py (one Project per run via run_project, 4,00
 * Proposed CLAUDE.md sentence (Intelligence; for the user's OK, not written): "the AI may fill a geometry form (sketch
   steps) that AeroFlowSim checks and shows before use; it never runs its own code".
 
+
+### Ledger entry 12 (6 Dec 2026): composite shapes
+* Shape library (rule 17): `rocket_body` (Haack / ogive / power-series / elliptical nose from `nose_cone`, a cylinder, a
+  conical boat-tail; fins need the 3D template) and `plenum_nozzle` (settling chamber, conical contraction, two throat
+  arcs, conical divergence; planar or axisymmetric). Reached from the chat: "rocket body", "a model rocket" (the word
+  "rocket" added to external_2d's chat.toml), "nozzle with a plenum" (article-free and "body"-free name variants in
+  the Rules reader). A shape library that names a body with several of its shapes counts once when choosing the
+  template (the rocket body otherwise outscored "nose cone in 3D").

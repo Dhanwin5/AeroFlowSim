@@ -213,6 +213,7 @@ class RulesProvider(AssistantProvider):
     def _choices(self, text, context, merged):
         proposals = []
         lowered = text.lower()
+        bare = re.sub(r"\b(a|an|the)\s+", "", lowered)     # "nozzle with a plenum" = "nozzle with plenum"
         used = set()                                        # one word names one option ("sphere": the body, not the
                                                             # far-field shape that is also called Sphere)
         for _ in range(2):                                  # a second pass for choices that appear after another choice
@@ -224,8 +225,12 @@ class RulesProvider(AssistantProvider):
                 hits = {}
                 for option in p.options:
                     phrase = re.sub(r"\(.*?\)", "", option).strip().lower()
-                    for said in (phrase, re.sub(r"^circular\s+", "", phrase)):   # "cylinder" = "Circular cylinder"
-                        if len(said) >= 3 and re.search(rf"(?<![a-z0-9-]){re.escape(said)}(?![a-z0-9-])", lowered):
+                    variants = (phrase, re.sub(r"^circular\s+", "", phrase),     # "cylinder" = "Circular cylinder"
+                                re.sub(r"\s+body$", "", phrase))                 # "rocket" = "Rocket body"
+                    for said in variants:
+                        if len(said) >= 3 and (re.search(rf"(?<![a-z0-9-]){re.escape(said)}(?![a-z0-9-])", lowered)
+                                               or re.search(rf"(?<![a-z0-9-]){re.escape(said)}(?![a-z0-9-])",
+                                                            bare)):
                             hits[option] = said
                             break
                 for option in list(hits):                   # "blunted cone" hides "cone"

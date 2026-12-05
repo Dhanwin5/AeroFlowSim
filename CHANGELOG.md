@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased - finer default mesh, automatic mesh check, draw from words (5 December 2026)
+## Unreleased - finer default mesh, automatic mesh check, draw from words, composite shapes (5 December 2026)
 
 - **Default mesh of the body template (external_2d) halved** (surface 0.0025 L, far field 1 L), chosen by a mesh
   refinement study (validation/results/mesh_study_external_2d.md): Cd of the first-hour bodies within 0.7 % of the
@@ -17,6 +17,7 @@
   (closed, not crossing, sensible size, the asked length) and builds with the geometry kernel; mechanical slips (a
   straight "arc", a step to nowhere, a half outline off the axis) are repaired and listed. The pick becomes the
   geometry, editable in the sketcher; nothing is meshed before. Measured with small local models (gap register).
+- **New shapes:** *Rocket body (nose, body, boat-tail)* and *Nozzle with plenum*, in the shape library and the chat.
 - Found: the NACA 0012 Mach 0.8 lift plateaus 2.8-3.3 % below its reference on every mesh (transonic shock capturing on
   triangles; gap register, P1); no reference or tolerance changed.
 

@@ -1,0 +1,95 @@
+# A converging-diverging nozzle with an upstream plenum (settling chamber): a composite flow path.
+
+[shape]
+name = "Nozzle with plenum"
+group = "Nozzles"
+symmetry = "either"
+description = "A cylindrical plenum (settling chamber), a conical contraction, a throat rounded by two arcs and a conical divergence to the exit. Drawn as the nozzle flow path."
+
+[[input]]
+key = "body_type"
+label = "Nozzle type"
+type = "choice"
+default = "Axisymmetric"
+options = ["Axisymmetric", "Planar"]
+help = "Axisymmetric: round nozzle (diameters). Planar: two-dimensional nozzle (heights)."
+
+[[input]]
+key = "plenum_diameter"
+label = "Plenum diameter"
+unit = "m"
+type = "float"
+default = 0.05
+min = 1e-6
+max = 1000.0
+help = "Diameter (height for planar) of the settling chamber; larger than the throat."
+
+[[input]]
+key = "plenum_length"
+label = "Plenum length"
+unit = "m"
+type = "float"
+default = 0.04
+min = 1e-6
+max = 1000.0
+help = "Length of the cylindrical settling chamber."
+
+[[input]]
+key = "throat_diameter"
+label = "Throat diameter (height for planar)"
+unit = "m"
+type = "float"
+default = 0.01
+min = 1e-6
+max = 1000.0
+help = "The narrowest section."
+
+[[input]]
+key = "exit_diameter"
+label = "Exit diameter (height for planar)"
+unit = "m"
+type = "float"
+default = 0.025
+min = 1e-6
+max = 1000.0
+help = "Diameter (height) at the exit; larger than the throat."
+
+[[input]]
+key = "contraction_angle"
+label = "Contraction half-angle"
+unit = "deg"
+type = "float"
+default = 30.0
+min = 5.0
+max = 75.0
+help = "Half-angle of the conical contraction from the plenum to the throat."
+
+[[input]]
+key = "divergence_angle"
+label = "Divergence half-angle"
+unit = "deg"
+type = "float"
+default = 15.0
+min = 2.0
+max = 45.0
+help = "Half-angle of the conical divergence from the throat to the exit."
+
+[[input]]
+key = "upstream_ratio"
+label = "Upstream throat radius / throat radius"
+unit = "-"
+type = "float"
+default = 1.5
+min = 0.0
+max = 10.0
+help = "Radius of curvature of the throat's upstream arc, in throat radii (0: a sharp corner)."
+
+[[input]]
+key = "downstream_ratio"
+label = "Downstream throat radius / throat radius"
+unit = "-"
+type = "float"
+default = 0.382
+min = 0.0
+max = 10.0
+help = "Radius of curvature of the throat's downstream arc, in throat radii (0.382: the Rao value)."

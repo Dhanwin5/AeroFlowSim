@@ -2,5 +2,5 @@
 # Not physics: this file is not part of the template's fingerprint, so editing it never makes results out of date.
 # The names of the shape library's shapes (NACA, wedge, cylinder, ...) also choose this template.
 [chat]
-words = ["airfoil", "aerofoil", "wing section", "free stream", "freestream", "lift", "drag", "body", "projectile", "nose cone"]
+words = ["airfoil", "aerofoil", "wing section", "free stream", "freestream", "lift", "drag", "body", "projectile", "nose cone", "rocket"]
 note = "A 2D or axisymmetric body in a free stream: Cl, Cd, Cm, Cp along the wall; seconds to minutes"

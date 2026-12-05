@@ -1,0 +1,87 @@
+# Rocket body of revolution: a nose (von Karman, ogive, power series ... as the nose-cone shape), a cylindrical body and
+# a conical boat-tail to the base. Fins are not part of an axisymmetric body (they need a 3D run).
+
+[shape]
+name = "Rocket body (nose, body, boat-tail)"
+group = "Nose cones"
+symmetry = "axisymmetric"
+description = "A composite body of revolution: nose (Haack, ogive, power series, ellipse), cylindrical body and conical boat-tail to a smaller base. Fins are not included: an axisymmetric run cannot have them (use the 3D template)."
+
+[[input]]
+key = "kind"
+label = "Nose profile"
+type = "choice"
+default = "Von Karman (LD-Haack)"
+options = ["Tangent ogive", "Von Karman (LD-Haack)", "LV-Haack", "Power series", "Ellipse"]
+help = "The nose's profile (see the nose-cone shape for each one)."
+
+[[input]]
+key = "power"
+label = "Power n"
+unit = "-"
+type = "float"
+default = 0.75
+min = 0.05
+max = 1.0
+help = "Nose radius = R (x / L)^n."
+show_if = { kind = "Power series" }
+
+[[input]]
+key = "nose_length"
+label = "Nose length"
+unit = "m"
+type = "float"
+default = 0.3
+min = 1e-6
+max = 1000.0
+help = "Tip to the start of the cylindrical body."
+
+[[input]]
+key = "diameter"
+label = "Body diameter"
+unit = "m"
+type = "float"
+default = 0.1
+min = 1e-6
+max = 1000.0
+help = "Diameter of the cylindrical body (the reference area is its cross-section)."
+
+[[input]]
+key = "body_length"
+label = "Cylindrical body length"
+unit = "m"
+type = "float"
+default = 0.8
+min = 0.0
+max = 1000.0
+help = "Length of the cylindrical part."
+
+[[input]]
+key = "boattail_length"
+label = "Boat-tail length"
+unit = "m"
+type = "float"
+default = 0.08
+min = 0.0
+max = 1000.0
+help = "Length of the conical boat-tail (0: a flat base at the body diameter)."
+
+[[input]]
+key = "base_diameter"
+label = "Base diameter (end of the boat-tail)"
+unit = "m"
+type = "float"
+default = 0.08
+min = 1e-6
+max = 1000.0
+help = "Diameter of the flat base after the boat-tail; at most the body diameter."
+
+[[input]]
+key = "points"
+label = "Points on the nose"
+unit = "-"
+type = "int"
+default = 120
+min = 20
+max = 2000
+help = "Points along the nose curve."

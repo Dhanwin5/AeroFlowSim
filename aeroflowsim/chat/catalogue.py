@@ -87,9 +87,8 @@ def template_score(t: ChatTemplate, text: str) -> tuple[int, list]:
     from aeroflowsim.assistant.context import option_named
     low = " ".join(text.lower().split())
     found = [w for w in t.words if _said(w, low)]
-    for option in shape_options(t.case):
-        if option_named(option, low):
-            found.append(option)
+    shapes = [option for option in shape_options(t.case) if option_named(option, low)]
+    found += shapes[:1]                     # the shape library names the body once, however many shapes fit the words
     dimension_words = {w for words in DIMENSION_WORDS.values() for w in words}
     found = [w for w in found if w not in dimension_words]     # "3D" alone names no template, it only decides below
     score = len(found)

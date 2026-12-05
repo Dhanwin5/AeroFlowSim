@@ -210,6 +210,10 @@ attach your CAD file. A shape of the
 library (`draw a nose cone`, `a rocket at Mach 2`) uses the library's exact shape instead. In guided mode (no AI) the
 chat offers the library, Attach and the sketcher.
 
+**New shapes.** *Rocket body (nose, body, boat-tail)* (a Haack, ogive, power-series or elliptical nose, a cylinder and a
+conical boat-tail; fins need the 3D template) and *Nozzle with plenum* (settling chamber, conical contraction, rounded
+throat, conical divergence).
+
 **The automatic mesh check.** When the run is quick (1D, 2D Euler: seconds), the chat first runs the same case by
 itself on the next coarser mesh (cell sizes x 2), then on the plan's mesh, and the answer says how much the number
 changes: *Mesh check: Cd 0.3666 on this mesh (9,033 cells); on a coarser mesh (5,056 cells) 0.3678 (0.33 %): this mesh is
