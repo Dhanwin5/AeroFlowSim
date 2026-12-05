@@ -110,4 +110,5 @@ def test_gas_library_window_lists_every_gas_and_adds_custom_ones(qtbot, window, 
     monkeypatch.setattr(CustomGasDialog, "exec", fake_exec)
     dialog.new_gas()
     assert dialog.list.count() == 12 and dialog.list.currentItem().text() == "Wet N2 (my gases)"
-    assert window.act["gases"] in window.menuBar().actions()[3].menu().actions()
+    tools = next(a.menu() for a in window.menuBar().actions() if a.text() == "&Tools")   # by name: menus may be added
+    assert window.act["gases"] in tools.actions()

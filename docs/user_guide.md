@@ -4,7 +4,7 @@ AeroFlowSim 0.4.1 (2D and 3D Euler; 2D laminar and turbulent; 3D laminar). A GUI
 built-in validity checks and published validation. This guide shows how to install it, make a first project, use
 every step page and the post-processing tools, write a report, and where your files live.
 
-Contents: [Install](#install) · [First project](#first-project) · [The steps](#the-five-steps) ·
+Contents: [Install](#install) · [The AI chat](#the-ai-chat-start-here) · [First project](#first-project) · [The steps](#the-five-steps) ·
 [Post-processing](#post-processing-the-results-step-for-2d-flows) · [Report](#the-automatic-report) ·
 [Units](#units) · [Keyboard](#keyboard-shortcuts) · [Files](#where-files-live) ·
 [Command line](#command-line-and-scripts) · [Troubleshooting](#troubleshooting)
@@ -58,6 +58,108 @@ python -m venv .venv
 .venv\Scripts\python.exe -m pip install -e .
 .venv\Scripts\python.exe -m aeroflowsim gui
 ```
+
+## The AI chat (start here)
+
+Type what you want in plain words; AeroFlowSim sets the simulation up, shows you its plan, runs it when you press
+**Run**, and answers with numbers, pictures and how far you can trust them. You never need the workbench (the
+Geometry, Mesh, Setup, Run and Results steps), but it is one click away and shows the same project.
+
+**Open it:** press **Start a chat** on the start page, or **Chat** in the tool bar (Ctrl+Shift+C; press it again for
+the workbench). The chat works on every computer with no AI at all (**Guided (no AI)**, shown at the top right);
+a local AI (Tools > Set up local AI, below) only reads longer sentences better.
+
+### Three example conversations
+
+**1. Thrust of a cold-gas thruster.**
+
+> **You:** Nitrogen nozzle, 10 bar, 300 K, 2 mm throat, 6 mm exit diameter, 8 mm inlet diameter, what thrust?
+> **AeroFlowSim:** Which kind of simulation? [Axisymmetric nozzle (2D Euler)] [Quasi-1D nozzle]
+> **You:** *(click)* Quasi-1D nozzle
+> **AeroFlowSim:** Please check these: Geometry source [Parametric (conical)] · Gas [Nitrogen] · Back pressure [1] kPa · [Use these values]
+> **You:** *(click)* Use these values
+> **AeroFlowSim:** *Run plan:* every input with its value and where it came from ("from your text", "you chose",
+> "default"), the number of other settings left at the template's defaults, the size and a time estimate. [Run] [Edit] [Open in workbench]
+> **You:** *(click)* Run - a progress card with **Stop** and **Cancel**, then *Run 1: converged*: the thrust first
+> (the number you asked for), then every key number; and **Can you trust it?** (below).
+
+**2. A follow-up.** Type `now at 30 bar`: a new plan (the first run is kept as "Chat run 1"), **Run**, then
+`compare`: both runs side by side with the change of every number in %.
+
+**3. Pictures and files.** `show me the Mach number`, `plot the wall pressure`, `residual history`,
+`temperature along the axis`, `show the mesh`, `export a csv`, `make a report`. Every result card also has buttons
+for these.
+
+An airfoil works the same way: `NACA 0012 at Mach 0.8 and 1.25 degrees angle of attack`, or
+`10 degree wedge at Mach 2 in air`.
+
+### What it can do, and what it cannot
+
+| It can | It cannot (yet) |
+|---|---|
+| Quasi-1D nozzles, axisymmetric nozzles (2D Euler), bodies and airfoils in a free stream (2D) | 3D templates, your own CAD drawing, an imported mesh: it offers to open those in the workbench |
+| Read numbers with units (bar, kPa, psi, K, degC, mm, in, deg), gases by name, options by name | Guess a number you did not type: anything missing is asked with buttons, defaults are listed openly |
+| Run, stop, continue, cancel; keep every run of the chat for comparison | Run anything without your click on **Run** |
+| Numbers, contours, wall and axis plots, residuals, mesh, CSV / VTU export, HTML report | Write its own numbers: every number comes from AeroFlowSim's results |
+| "Can you trust it?", a finer mesh for mesh independence (the Grid Convergence Index after three meshes) | Several simulations in one chat: one chat is one project (start a **New chat**) |
+
+**Can you trust it?** Under every result, in plain words, green / amber / red, never more confident than the
+software's own checks: the verdict (converged, stopped, diverged), the residual drop, the mass balance, every validity
+check that warns (with *what to try* and an **Apply** button), the difference to theory where there is one (the
+isentropic quasi-1D solution), mesh independence ("not checked" with one mesh, and the button **Check with a finer
+mesh**), and the validation cases of this template from the validation report. A diverged run shows no numbers.
+
+### The sidebar: your chats
+
+Every chat is a project in `Documents\AeroFlowSim Projects` (its conversation is the file `chat.jsonl` inside, so a
+zipped project carries its chat). The sidebar lists the chats, newest first, with a dot: green converged, amber
+stopped, red diverged, grey not run yet, blue running. Search finds words in names and messages. Right-click a chat:
+**Open**, **Rename** (renames the project folder), **Duplicate**, **Open in workbench**, **Delete** (moves the whole
+project folder to the recycle bin after asking; restore it from there).
+
+Changing an input in the workbench while the chat is open is fine: the chat says "Changed in the workbench: ..." when
+you come back. Inputs set in the chat are saved at once and can be undone with Edit > Undo in the workbench.
+
+### Privacy
+
+| What | Where it goes |
+|---|---|
+| Your messages, projects, results | Nowhere. Guided mode reads them inside AeroFlowSim; a local AI runs on this computer (localhost) |
+| Feedback (**Useful** / **Not useful** under each answer) | The file `feedback.jsonl` in the project. **Chat > Copy feedback** puts it on the clipboard; you send it yourself if you want |
+| The internet | Only for **Set up local AI**, and only when you click *Download the installer* or *Get the model* |
+
+### Set up local AI (optional)
+
+**Tools > Set up local AI** (also on the chat's first card) looks at your computer and suggests a brain:
+
+* **Large (more reliable, 5 GB download)** with a graphics card of 4 GB or more;
+* **Standard (fast, 2.5 GB download)** with no such card but 16 GB of memory;
+* **Guided (no AI)** below 16 GB, where a model would compete with the solver for memory.
+
+The local AI runs in a separate free program, the local AI server. If it is not installed, press **Download the
+installer** (Windows and macOS; progress and Cancel), then **Run the installer**, then **Check again**. Press **Get
+the model** (the server downloads it; progress and Cancel), then **Use this brain**. The technical model name and the
+server's port are under *Advanced*. On Linux, install the server with its own one-line command (see "The optional
+assistant" below for its name), then press Check again.
+
+Measured on a laptop with 32 GB of memory and an 8 GB graphics card, one whole chat session (first message, run,
+four follow-ups with two runs) with the Standard brain:
+
+| | First message | Each follow-up | Whole session (incl. two quasi-1D runs) |
+|---|---|---|---|
+| On the graphics card | 7 s | 3 s | 57 s |
+| On the processor only | 27-38 s | 5-16 s | 72-84 s |
+
+Loading the model when the chat opens takes another 2-5 s (in the background). Guided mode answers at once. The
+solver's own time is the same with every brain.
+
+### When it misunderstands
+
+* Read the run plan before pressing Run: every value says where it came from. **Edit** changes them in a small form.
+* A line **Not used: ...** says what was refused and why (for example a number that was not in your text).
+* Write numbers with their unit and name: `throat diameter 2 mm`, `30 bar chamber pressure`, `5 degrees angle of attack`.
+* "It did not understand": use a button, or say it differently (`show the Mach number`, `what thrust?`).
+* For anything the chat cannot set, press **Open in workbench**: the same project, every input.
 
 ## First project
 

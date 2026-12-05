@@ -28,7 +28,8 @@ between sessions by hand.
 | 3D turbulence validation and release | `3d_turbulence_validation_and_release.md` | 3D SA / SST validation, corrected docs, 3D walk-through tests, the release (fifth of five stages to 3D at the 2D standard) | **next** |
 | Structured blocking | `structured_blocking.md` | Multi-block hexahedral meshes at ICEM CFD Hexa level (blocks, association, O-grids, edge laws, quality) with a beginner-friendly workflow; the sphere on a blocked O-grid | asked for by the user 13 Nov 2026; place in the order = user's decision (suggested: after the 3D Results workspace) |
 | Wing tip blocking | `wing_tip_blocking.md` | Finish the wing C-grid template: blocks beyond a flat tip with a sharp trailing edge (C-O or capped topology chosen by measurement), ONERA M6 three-level study | next in structured blocking (mixed meshes done 20 Nov 2026) |
-| AI chat, Part 1 | `ai_chat.md` | ChatGPT-like chat inside AeroFlowSim: type a request, approve a run plan, get numbers, pictures and a "Can you trust it?" panel without the workbench; sidebar of chats; guided mode without AI; local AI setup for 16 GB laptops | **next** (user's most important stage, 4 Dec 2026) |
+| AI chat, Part 1 | `ai_chat.md` | ChatGPT-like chat inside AeroFlowSim: type a request, approve a run plan, get numbers, pictures and a "Can you trust it?" panel without the workbench; sidebar of chats; guided mode without AI; local AI setup for 16 GB laptops | done (4 Dec 2026; see its ledger) |
+| AI chat, Part 2 | `ai_chat_part2.md` | 3D templates, own geometry and imported meshes in the chat, parametric sweeps, explaining results, the online provider in the chat, the installer's local-AI tick box; first: testers' feedback and the diverging external_2d default | **next** (after testers' feedback on Part 1) |
 | Low-Mach preconditioning | `low_mach_preconditioning.md` | Weiss-Smith preconditioning: accurate, fast steady flows at any Mach number | after 3D reaches the 2D standard |
 
 Earlier stages (desktop GUI, geometry workspace, gas library and units, 2D Euler solver) were planned before this
@@ -58,6 +59,8 @@ wiring (GUI, file formats, workflows, integrations, docs). Each stage file names
 | Low-Mach preconditioning | Opus | changes the equations' eigenstructure |
 | AI assistant | Sonnet | integration and GUI around a clear rule (the assistant only fills inputs) |
 | AI connector | Sonnet | protocol plumbing and safety rules around the existing engine |
+| AI chat, Part 1 | Opus | many design decisions (intent form, review, trust panel, chat inside the main window) |
+| AI chat, Part 2 | Opus | sweeps and 3D cost decisions, file attachments, a diverging default to diagnose |
 | AI chat | Opus | many design decisions (intent design for small models, trust panel, shared project between chat and workbench) |
 | Adaptive mesh refinement | Opus | mesh data structures, conservation, solution transfer |
 | Parametric studies | Sonnet | workflow on top of the existing engine |
