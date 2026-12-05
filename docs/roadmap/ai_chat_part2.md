@@ -246,3 +246,23 @@ Experiments: scratchpad script exp.py (one Project per run via run_project, 4,00
   triangle meshes"): node-value gradients cure all three. No default was changed: the user decides.
 
 * Verified: full fast suite 1707 passed, 1 skipped, 0 failed (25.5 min).
+
+### Ledger entry 9 (5 Dec 2026): node-value gradients on triangle meshes (the user's OK)
+* The switch is now "Triangle-mesh settings (node gradients, update limit 0.2)": on triangle meshes it also sets the
+  Green-Gauss node-value gradient when Gradients is left at least squares (`euler/setup.effective_gradient`); a chosen
+  gradient wins; structured and quad meshes unchanged. Plan card, run log, smart rules follow it. Tests: triangles
+  node values, quads / structured least squares, chosen gradient wins, unticked off.
+* Validation: the 11 cases rerun (full set), report read: Overall PASS 37/37. Compared numbers that moved (all on
+  triangle meshes; old -> new):
+  - 15 deg cone M2: shock angle 34.2056 -> 34.2674 deg (0.858 -> 1.040 %), Cp 0.201871 -> 0.202045;
+  - diamond: Cd(0) 0.0231626 -> 0.0231302, Cl(2) 0.0822659 -> 0.0821752, Cd(2) 0.0261137 -> 0.0260826, the four
+    face pressures by less than 0.2 %;
+  - NACA 0012 (GCI-extrapolated): M0.8 Cl 0.343705 -> 0.34163 (2.366 -> 2.955 %, tolerance 3 %), M0.8 Cd 0.0222045 ->
+    0.0219201 (1.519 -> 2.781 %, tolerance 8 %), M0.5 Cl 0.183042 -> 0.176561 (1.707 -> 1.894 %);
+  - Prandtl-Meyer: Mach 2.36616 -> 2.36867, p2/p1 0.54803 -> 0.547928;
+  - wedge: beta 39.3509 -> 39.3448 deg, p2/p1 1.70719 -> 1.70632, M2 1.63161 -> 1.62954.
+  All PASS. The NACA 0012 M0.8 Cl is now close to its tolerance (gap register).
+* Smoke check: 10 of 10 converge (cylinder M2 Cd 1.4449, M3 1.3452; cone 15 M3 0.3254). Cd moved by 1-3 % on the
+  default meshes and by 15 % for the NACA 0012 at Mach 2: those meshes are not mesh-independent (gap register, P1).
+
+* Verified: full fast suite 1707 passed, 0 failed (24 min).

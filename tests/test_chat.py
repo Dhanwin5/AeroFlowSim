@@ -990,7 +990,7 @@ def test_the_testers_nose_cone_at_mach_2_converges_with_the_template_defaults(tm
     assert host.project.values["auto_update_limit"] is True and host.project.values["update_limit"] == 0.0
     press(session, "question", "Use these values")
     plan = last(session, "plan").data
-    assert plan["numerics_rules"][0].startswith("Update limit 0.2 (automatic on a triangle mesh)")     # said first
+    assert plan["numerics_rules"][0].startswith("Triangle mesh: gradients from node values and an update limit")
     press(session, "plan", plan["actions"][0]["label"])
     record = last(session, "result").data["record"]
     assert record["status"] == "converged" and record["key_numbers"]["Cd"][0] == pytest.approx(0.724, abs=0.01)

@@ -91,8 +91,8 @@ Case: `cases/external_2d`, references: `validation/euler2d_cone/reference.toml`
 
 | Quantity | Reference | AeroFlowSim | Error % | Tolerance % | Pass/fail |
 |---|---:|---:|---:|---:|:---:|
-| Conical shock angle (fitted through the shock position at 6 stations) | 33.9146 deg | 34.2056 deg | 0.858 | 2 | PASS |
-| Surface pressure coefficient (mean between 30 % and 80 % of the cone length) | 0.202234 | 0.201871 | 0.179 | 2 | PASS |
+| Conical shock angle (fitted through the shock position at 6 stations) | 33.9146 deg | 34.2674 deg | 1.040 | 2 | PASS |
+| Surface pressure coefficient (mean between 30 % and 80 % of the cone length) | 0.202234 | 0.202045 | 0.093 | 2 | PASS |
 
 Sources:
 
@@ -103,7 +103,7 @@ Sources:
 
 | Cells | Iterations | Converged | Time [s] | beta [deg] | beta Taylor-Maccoll [deg] | Cp | Cp Taylor-Maccoll |
 |---:|---:|---:|---:|---:|---:|---:|---:|
-| 5,823 | 1,399 | yes | 3 | 34.206 | 33.915 | 0.2019 | 0.2022 |
+| 5,823 | 1,966 | yes | 4 | 34.267 | 33.915 | 0.2020 | 0.2022 |
 
 - Taylor-Maccoll (aeroflowsim.gasdynamics.taylor_maccoll) agrees with Sims (1964, NASA SP-3004, Tables 9 and 11) to 7e-5 in Cp and 2e-6 rad in the shock angle (tests/test_gasdynamics.py).
 
@@ -124,8 +124,8 @@ Sources:
 
 | Run | Cells | Iterations | Converged | Final residual | Time [s] | Stand-off / D | Shock roughness | Carbuncle metric | Positivity events |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| polar grid, carbuncle fix on | 4,800 | 2,730 | yes | 9.7e-07 | 4 | 0.2249 | 0.77 | 2.69e-06 | 0 |
-| polar grid, carbuncle fix OFF | 4,800 | 12,000 | NO | 3.3e-01 | 18 | 0.2244 | 1.51 | 1.05e-03 | 0 |
+| polar grid, carbuncle fix on | 4,800 | 2,730 | yes | 9.7e-07 | 5 | 0.2249 | 0.77 | 2.69e-06 | 0 |
+| polar grid, carbuncle fix OFF | 4,800 | 12,000 | NO | 3.3e-01 | 22 | 0.2244 | 1.51 | 1.05e-03 | 0 |
 | Gmsh quad-dominant, fix on | 1,329 | 501 | NO | 6.4e-02 | 0 | 0.2296 | - | 1.12e+00 | 0 |
 
 - Billig correlation: stand-off / D = 0.2197.
@@ -152,7 +152,7 @@ Sources:
 
 | Cells | Iterations | Status | Final residual | Time [s] | Stand-off / R | Billig | Cd | Cd range, last 1,000 it | Limited updates |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 11,435 | 5,912 | converged | 2.0e-07 | 19 | 0.7028 | 0.6485 | 1.3452 | 0.001 % | 66,203 |
+| 11,435 | 5,912 | converged | 2.0e-07 | 22 | 0.7028 | 0.6485 | 1.3452 | 0.001 % | 66,203 |
 
 - The residual of an inviscid blunt-body wake on triangles does not reach 1e-6 (the wake keeps moving); the forebody quantities settle (Cd range in the table).
 
@@ -162,13 +162,13 @@ Case: `cases/external_2d`, references: `validation/euler2d_diamond/reference.tom
 
 | Quantity | Reference | AeroFlowSim | Error % | Tolerance % | Pass/fail |
 |---|---:|---:|---:|---:|:---:|
-| Drag coefficient, alpha = 0 | 0.0231957 | 0.0231626 | 0.143 | 3 | PASS |
-| Lift coefficient, alpha = 2 deg | 0.0820936 | 0.0822659 | 0.210 | 3 | PASS |
-| Drag coefficient, alpha = 2 deg | 0.0261435 | 0.0261137 | 0.114 | 3 | PASS |
-| p/p_inf on the upper front face (middle 60 %), alpha = 2 deg | 1.22741 | 1.22727 | 0.011 | 1 | PASS |
-| p/p_inf on the upper rear face (middle 60 %), alpha = 2 deg | 0.633413 | 0.63417 | 0.120 | 1 | PASS |
-| p/p_inf on the lower front face (middle 60 %), alpha = 2 deg | 1.51704 | 1.51782 | 0.051 | 1 | PASS |
-| p/p_inf on the lower rear face (middle 60 %), alpha = 2 deg | 0.808336 | 0.809633 | 0.160 | 1 | PASS |
+| Drag coefficient, alpha = 0 | 0.0231957 | 0.0231302 | 0.282 | 3 | PASS |
+| Lift coefficient, alpha = 2 deg | 0.0820936 | 0.0821752 | 0.099 | 3 | PASS |
+| Drag coefficient, alpha = 2 deg | 0.0261435 | 0.0260826 | 0.233 | 3 | PASS |
+| p/p_inf on the upper front face (middle 60 %), alpha = 2 deg | 1.22741 | 1.2275 | 0.007 | 1 | PASS |
+| p/p_inf on the upper rear face (middle 60 %), alpha = 2 deg | 0.633413 | 0.63414 | 0.115 | 1 | PASS |
+| p/p_inf on the lower front face (middle 60 %), alpha = 2 deg | 1.51704 | 1.51654 | 0.033 | 1 | PASS |
+| p/p_inf on the lower rear face (middle 60 %), alpha = 2 deg | 0.808336 | 0.809829 | 0.185 | 1 | PASS |
 
 Sources:
 
@@ -178,8 +178,8 @@ Sources:
 
 | alpha [deg] | Cells | Iterations | Converged | Time [s] | Cl | Cd | p/p_inf upper front | upper rear | lower front | lower rear |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 0 | 10,034 | 990 | yes | 3 | 0.00006 (0.00000) | 0.02316 (0.02320) | 1.3659 (1.3660) | 0.7174 (0.7165) | 1.3666 (1.3660) | 0.7176 (0.7165) |
-| 2 | 10,034 | 975 | yes | 3 | 0.08227 (0.08209) | 0.02611 (0.02614) | 1.2273 (1.2274) | 0.6342 (0.6334) | 1.5178 (1.5170) | 0.8096 (0.8083) |
+| 0 | 10,034 | 973 | yes | 3 | -0.00003 (0.00000) | 0.02313 (0.02320) | 1.3661 (1.3660) | 0.7176 (0.7165) | 1.3657 (1.3660) | 0.7178 (0.7165) |
+| 2 | 10,034 | 976 | yes | 3 | 0.08218 (0.08209) | 0.02608 (0.02614) | 1.2275 (1.2274) | 0.6341 (0.6334) | 1.5165 (1.5170) | 0.8098 (0.8083) |
 
 - Shock-expansion theory is exact for the inviscid flow on the faces (attached shocks, simple waves); Cl = 0 at alpha = 0 is not compared as a percentage (|Cl| is listed).
 - Wall size 0.02 c in the quick set, 0.01 c in the full set.
@@ -190,9 +190,9 @@ Case: `cases/external_2d`, references: `validation/euler2d_naca0012/reference.to
 
 | Quantity | Reference | AeroFlowSim | Error % | Tolerance % | Pass/fail |
 |---|---:|---:|---:|---:|:---:|
-| Lift coefficient, Mach 0.8, alpha 1.25 deg (GCI-extrapolated) | 0.352033 | 0.343705 | 2.366 | 3 | PASS |
-| Drag coefficient, Mach 0.8, alpha 1.25 deg (GCI-extrapolated) | 0.022547 | 0.0222045 | 1.519 | 8 | PASS |
-| Lift coefficient, Mach 0.5, alpha 1.25 deg (GCI-extrapolated) | 0.179969 | 0.183042 | 1.707 | 3 | PASS |
+| Lift coefficient, Mach 0.8, alpha 1.25 deg (GCI-extrapolated) | 0.352033 | 0.34163 | 2.955 | 3 | PASS |
+| Drag coefficient, Mach 0.8, alpha 1.25 deg (GCI-extrapolated) | 0.022547 | 0.0219201 | 2.781 | 8 | PASS |
+| Lift coefficient, Mach 0.5, alpha 1.25 deg (GCI-extrapolated) | 0.179969 | 0.176561 | 1.894 | 3 | PASS |
 
 Sources:
 
@@ -204,20 +204,20 @@ Sources:
 
 | Condition | Mesh | Cells | Iterations | Converged | Time [s] | Cl | Cd | Cm |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| Mach 0.8 | wall 0.01 c | 14,523 | 5,858 | yes | 25 | 0.33749 | 0.022142 | -0.03512 |
-| Mach 0.8 | wall 0.005 c | 40,388 | 8,051 | yes | 90 | 0.33526 | 0.021854 | -0.03441 |
-| Mach 0.8 | wall 0.0025 c | 136,920 | 11,015 | yes | 610 | 0.34371 | 0.022205 | -0.03681 |
-| Mach 0.5 | wall 0.01 c | 14,523 | 7,151 | yes | 34 | 0.17428 | 0.000477 | -0.00150 |
-| Mach 0.5 | wall 0.005 c | 40,388 | 10,118 | yes | 141 | 0.17555 | 0.000288 | -0.00172 |
-| Mach 0.5 | wall 0.0025 c | 136,920 | 14,132 | yes | 774 | 0.17779 | 0.000192 | -0.00221 |
+| Mach 0.8 | wall 0.01 c | 14,523 | 5,485 | yes | 25 | 0.34102 | 0.022088 | -0.03544 |
+| Mach 0.8 | wall 0.005 c | 40,388 | 7,530 | yes | 102 | 0.33879 | 0.021793 | -0.03478 |
+| Mach 0.8 | wall 0.0025 c | 136,920 | 13,610 | yes | 861 | 0.34163 | 0.021920 | -0.03563 |
+| Mach 0.5 | wall 0.01 c | 14,523 | 7,056 | yes | 40 | 0.17400 | 0.000508 | -0.00143 |
+| Mach 0.5 | wall 0.005 c | 40,388 | 10,005 | yes | 160 | 0.17427 | 0.000357 | -0.00147 |
+| Mach 0.5 | wall 0.0025 c | 136,920 | 14,108 | yes | 995 | 0.17609 | 0.000264 | -0.00186 |
 
 - Reference (Vassberg & Jameson 2010, Table 11, p. 1165): Mach 0.8, alpha 1.25 deg: continuum Cl 0.3482 (CFL3D) to 0.3562 (FLO82), Cd 0.02245 to 0.02268; Table 10: Mach 0.5, alpha 1.25 deg: Cl 0.17978 to 0.18035, Cd -> 0 (FLO82 4.5e-8).
 - Cm here is about the quarter chord (template convention); the reference's Cm is about the quarter chord as well.
-- Mach 0.8, Cl: GCI observed order 1.95, extrapolated value 0.347411, GCI fine 1.35 %, GCI coarse 0.488 %, asymptotic ratio 0.110 (oscillatory convergence).
-- Mach 0.8, Cd: GCI observed order 0.29, extrapolated value 0.0239956, GCI fine 10.1 %, GCI coarse 10.2 %, asymptotic ratio 0.847 (oscillatory convergence).
-- Mach 0.5, Cl: GCI observed order 0.58, extrapolated value 0.183042, GCI fine 3.69 %, GCI coarse 2.62 %, asymptotic ratio 0.498.
-- Mach 0.5, Cd: GCI observed order 1.55, extrapolated value 0.000131534, GCI fine 39.6 %, GCI coarse 67.9 %, asymptotic ratio 0.668.
-- Mach 0.5 drag on the three meshes: 0.000477, 0.000288, 0.000192 (inviscid subcritical flow has zero drag; it must fall with refinement).
+- Mach 0.8, Cl: GCI observed order 0.37, extrapolated value 0.352927, GCI fine 4.13 %, GCI coarse 3.97 %, asymptotic ratio 0.768 (oscillatory convergence).
+- Mach 0.8, Cd: GCI observed order 1.56, extrapolated value 0.0219999, GCI fine 0.455 %, GCI coarse 1.39 %, asymptotic ratio 1.176 (oscillatory convergence).
+- Mach 0.5, Cl: GCI observed order 2.60, extrapolated value 0.176561, GCI fine 0.333 %, GCI coarse 0.0689 %, asymptotic ratio 0.042.
+- Mach 0.5, Cd: GCI observed order 1.19, extrapolated value 0.000176455, GCI fine 41.5 %, GCI coarse 63.3 %, asymptotic ratio 0.739.
+- Mach 0.5 drag on the three meshes: 0.000508, 0.000357, 0.000264 (inviscid subcritical flow has zero drag; it must fall with refinement).
 
 ## N2 nozzle, 2D axisymmetric Euler (default nozzle_axi; structured and triangle meshes, three sizes): PASS
 
@@ -265,8 +265,8 @@ Case: `cases/geometry_2d`, references: `validation/euler2d_prandtl_meyer/referen
 
 | Quantity | Reference | AeroFlowSim | Error % | Tolerance % | Pass/fail |
 |---|---:|---:|---:|---:|:---:|
-| Mach number downstream of the corner (wall cells, x = 0.4-0.9 m) | 2.38489 | 2.36616 | 0.786 | 1 | PASS |
-| Pressure ratio p2/p1 downstream of the corner | 0.547969 | 0.54803 | 0.011 | 1.5 | PASS |
+| Mach number downstream of the corner (wall cells, x = 0.4-0.9 m) | 2.38489 | 2.36867 | 0.680 | 1 | PASS |
+| Pressure ratio p2/p1 downstream of the corner | 0.547969 | 0.547928 | 0.0076 | 1.5 | PASS |
 
 Sources:
 
@@ -277,7 +277,7 @@ Sources:
 
 | Cells | Iterations | Converged | Time [s] | M2 | p2/p1 |
 |---:|---:|---:|---:|---:|---:|
-| 5,267 | 897 | yes | 2 | 2.3662 | 0.5480 |
+| 5,267 | 893 | yes | 2 | 2.3687 | 0.5479 |
 
 - Wall cells next to a centred expansion: the first-cell values lag the exact fan slightly on coarse meshes (the fan is smeared over a few cells at the corner).
 
@@ -318,9 +318,9 @@ Case: `cases/external_2d`, references: `validation/euler2d_wedge/reference.toml`
 
 | Quantity | Reference | AeroFlowSim | Error % | Tolerance % | Pass/fail |
 |---|---:|---:|---:|---:|:---:|
-| Shock angle beta (fitted through the shock position at 6 stations) | 39.314 deg | 39.3509 deg | 0.094 | 2 | PASS |
-| Wedge surface pressure / free-stream pressure p2/p1 | 1.7066 | 1.70719 | 0.035 | 1 | PASS |
-| Mach number behind the shock (on the wedge surface cells) | 1.6405 | 1.63161 | 0.542 | 1 | PASS |
+| Shock angle beta (fitted through the shock position at 6 stations) | 39.314 deg | 39.3448 deg | 0.078 | 2 | PASS |
+| Wedge surface pressure / free-stream pressure p2/p1 | 1.7066 | 1.70632 | 0.016 | 1 | PASS |
+| Mach number behind the shock (on the wedge surface cells) | 1.6405 | 1.62954 | 0.668 | 1 | PASS |
 
 Sources:
 
@@ -332,8 +332,8 @@ Sources:
 
 | Mesh | Cells | Iterations | Converged | Time [s] | beta [deg] | p2/p1 | M2 | Cd (incl. base) |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| wall 0.02 L | 3,553 | 1,196 | yes | 2 | 39.351 | 1.7072 | 1.6316 | 0.1965 |
-| wall 0.01 L | 11,958 | 1,910 | yes | 7 | 39.244 | 1.7067 | 1.6328 | 0.1980 |
+| wall 0.02 L | 3,553 | 1,103 | yes | 2 | 39.345 | 1.7063 | 1.6295 | 0.2020 |
+| wall 0.01 L | 11,958 | 2,010 | yes | 8 | 39.247 | 1.7063 | 1.6334 | 0.1995 |
 
 - Theory: beta = 39.314 deg, p2/p1 = 1.7066, M2 = 1.6405.
 - Cd includes the base drag of the flat base (the base pressure is not part of the oblique-shock theory).
@@ -430,9 +430,9 @@ Sources:
 
 | Run | Cells | Iterations | Converged | Time [s] | Stand-off / R | Stand-off / R (old cell method) | Billig | vs Billig % | Nose p / pitot | Nose entropy / exact | Cd | Positivity fallbacks | CFL reductions |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 3D Mach 3 | 230,826 | 1,366 | yes | 271 | 0.2154 | 0.2134 | 0.2050 | +5.1 | 0.9941 | 1.0059 | 0.9718 | 0 | 0 |
+| 3D Mach 3 | 230,826 | 1,366 | yes | 275 | 0.2154 | 0.2134 | 0.2050 | +5.1 | 0.9941 | 1.0059 | 0.9718 | 0 | 0 |
 | 2D axisymmetric Mach 3 | 4,800 | 2,355 | yes | 4 | 0.2143 | nan | 0.2050 | +4.5 | nan | nan | 0.9579 | 0 | 0 |
-| 3D Mach 6 | 230,826 | 1,243 | yes | 249 | 0.1503 | 0.1496 | 0.1565 | -4.0 | 0.9838 | 1.0101 | 0.8984 | 0 | 0 |
+| 3D Mach 6 | 230,826 | 1,243 | yes | 259 | 0.1503 | 0.1496 | 0.1565 | -4.0 | 0.9838 | 1.0101 | 0.8984 | 0 | 0 |
 
 - Billig (1967) is a correlation of experiments (photographs: several percent of scatter) and lies about 5 % below inviscid theory at Mach 3 (Van Dyke & Gordon 0.2130 R; this code's mesh-converged Euler value ~0.215 R in 2D and in 3D). It is therefore reported here and not scored.
 - The 2D axisymmetric run (structured O-grid, Medium) is reported: its stand-off ruler (cell values on the axis) reads up to 0.001 R low on that grid (known-shock test, theory manual 13m).
@@ -1074,8 +1074,8 @@ Sources:
 
 | Grid | Cells | Iterations | Status | Residual | Cd | L/D (approx.) | Cd friction | Time [s] |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| Medium | 12,800 | 8,331 | converged | 1.0e-06 | 1.5461 | 2.217 | 0.5276 | 54 |
-| Fine | 51,200 | 23,533 | converged | 1.0e-06 | 1.5414 | 2.280 | 0.5260 | 710 |
+| Medium | 12,800 | 8,331 | converged | 1.0e-06 | 1.5461 | 2.217 | 0.5276 | 51 |
+| Fine | 51,200 | 23,533 | converged | 1.0e-06 | 1.5414 | 2.280 | 0.5260 | 679 |
 
 - L/D: u = 0 on the wake centre line, linear between cell centres.
 

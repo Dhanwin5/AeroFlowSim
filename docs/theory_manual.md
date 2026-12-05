@@ -2692,10 +2692,20 @@ of its value has its whole step scaled down, $\Delta U \leftarrow s\,\Delta U$ w
 $s = \min(1, \lambda / \max_q |\Delta q|/q)$) with $\lambda = 0.2$ cures all three; the converged Cd is that of the
 unlimited explicit run (0.7241 vs 0.7243). On the structured polar O-grid of the axisymmetric sphere at Mach 3 the
 same limit stalled convergence, so it is applied by mesh type: `euler/setup.effective_update_limit` uses a typed
-limit; otherwise, with "Update limit 0.2 on triangle meshes" ticked (default in external_2d, geometry_2d,
+limit; otherwise, with "Triangle-mesh settings" ticked (default in external_2d, geometry_2d,
 imported_mesh), 0.2 when more than half the cells are triangles or tetrahedra (before meshing: when the inputs say
 Triangles on an unstructured mesh), else 0. After a divergence of an implicit run without a limit, "what to try"
 offers the limit first (`smart_rules.diagnose`).
+
+The smoke check of the first-hour requests (`tools/smoke_check.py`) then found the circular cylinder at Mach 2 (residual
+stalling at 8e-3) and Mach 3 (divergence at iteration 13,700) and the 15 deg cone at Mach 3 (stalling at 1.6e-5)
+failing on the default triangle mesh. One change at a time: only the Green-Gauss gradient from node values cured all
+three (section 6: the node value is the inverse-distance mean of the surrounding cells, so a cell's gradient
+$\nabla q_P = \frac{1}{V_P}\sum_f \bar q_f\,\mathbf{S}_f$ with $\bar q_f$ the mean of the face's node values sees
+every cell round its nodes, not only its 3 face neighbours as the least-squares fit does; the 3D default since the
+3D accuracy stage). With the user's OK the same switch, renamed "Triangle-mesh settings (node gradients, update limit
+0.2)", now also sets the gradient (`euler/setup.effective_gradient`: node values when the switch is on, Gradients is
+left at least squares and the mesh is mostly triangles; a chosen gradient wins).
 
 **10. AI chat, Part 2.**
 * 3D templates: "3D" / "2D" in the message add $\pm 2$ to the template's word score (`catalogue.template_score`), and a 3D

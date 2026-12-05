@@ -144,12 +144,14 @@ def solver_parameters(overrides=None) -> list:
                 "whose step would be larger has its whole step scaled down (a positivity guard in strong expansions, "
                 "e.g. the near-vacuum wake of a blunt body). 0 = off (as before). The converged solution does not depend "
                 "on it. Default 0.2 for 3D; on triangle meshes see the switch below."),
-        Parameter("auto_update_limit", "Update limit 0.2 on triangle meshes", "", False, help="When the mesh is "
-                  "mostly triangles (or tetrahedra) and the update limit above is 0, use 0.2. On triangles the "
-                  "near-vacuum wake behind a sharp rear corner (a flat base, a wedge) can drive a cell negative in "
-                  "one implicit step; lowering the CFL does not prevent it, the limit does (5 Dec 2026). Structured "
-                  "and quad-dominant meshes keep 0 (there the limit can slow convergence). A typed update limit "
-                  "always wins.", type="bool", group="Numerics", step="setup"),
+        Parameter("auto_update_limit", "Triangle-mesh settings (node gradients, update limit 0.2)", "", False,
+                  help="When the mesh is mostly triangles (or tetrahedra): gradients from node values instead of "
+                  "least squares (if Gradients is left at least squares), and the update limit 0.2 (if the update "
+                  "limit above is 0). On triangles the least-squares gradient uses only the 3 face neighbours and is "
+                  "noisy in the wake of a blunt body, and the near-vacuum wake behind a sharp rear corner can drive a "
+                  "cell negative in one implicit step (5 Dec 2026: the nose cone, wedge, cylinder and cone failures "
+                  "of the default mesh). Structured and quad-dominant meshes keep least squares and no limit. Untick "
+                  "it to use exactly the two settings above.", type="bool", group="Numerics", step="setup"),
         Parameter("carbuncle_fix", "Carbuncle fix (HLLE near strong shocks)", "", True, help="Blend the flux "
                   "towards the more dissipative HLLE only near strong shocks, which prevents the 'carbuncle' "
                   "shock instability.", type="bool", group="Numerics", step="setup"),
@@ -163,6 +165,7 @@ def solver_parameters(overrides=None) -> list:
 
 
 AUTO_UPDATE_LIMIT = 0.2            # the automatic update limit on triangle / tetrahedron meshes [-]
+TRIANGLE_GRADIENT = "Green-Gauss (node values)"     # the automatic gradient on triangle / tetrahedron meshes
 
 
 def simplex_share(mesh) -> float:
@@ -192,11 +195,23 @@ def effective_update_limit(params, mesh=None):
     return 0.0, ""
 
 
+def effective_gradient(params, mesh=None):
+    """(gradient method, why): node values when the triangle-mesh settings are on, Gradients is left at least squares
+    and the mesh is mostly triangles / tetrahedra (without a mesh: when the inputs say it will be); else the chosen one."""
+    chosen = params.get("gradient", GRADIENT_METHODS[0])
+    if params.get("auto_update_limit") and chosen == GRADIENT_METHODS[0]:
+        triangles = simplex_share(mesh) > 0.5 if mesh is not None else predicted_triangles(params)
+        if triangles:
+            return TRIANGLE_GRADIENT, "automatic on a triangle mesh"
+    return chosen, ""
+
+
 def numerics(params, steady=True, mesh=None) -> Numerics:
     """The Numerics of the template inputs (+ the developer knob AEROFLOWSIM_NUMERICS: a JSON object of Numerics fields
     set on top, for solver experiments; never set in normal use). mesh: for the automatic update limit."""
     num = _numerics(params, steady)
     num.update_limit = effective_update_limit(params, mesh)[0]
+    num.gradient = effective_gradient(params, mesh)[0]
     extra = os.environ.get("AEROFLOWSIM_NUMERICS")
     if extra:
         import json
@@ -235,10 +250,12 @@ def numerics_note(params, mesh=None) -> str:
     if "time_scheme" not in params or "gradient" not in params:
         return ""
     limit, why = effective_update_limit(params, mesh)
+    gradient, gwhy = effective_gradient(params, mesh)
     model = params.get("flow_model", EULER)
     parts = [f"flow model {model}" + (" (fully turbulent, low-Re wall treatment, no wall functions, no transition)"
                                       if model in TURBULENT_MODELS else ""),
-             params["time_scheme"], f"gradients {params['gradient']}", f"limiter {params['limiter']}"
+             params["time_scheme"], f"gradients {gradient}" + (f" ({gwhy})" if gwhy else ""),
+             f"limiter {params['limiter']}"
              + (f" (K = {params['venkat_k']:g})" if params["limiter"] == "Venkatakrishnan" else ""),
              (f"update limit {limit:g}" + (f" ({why})" if why and why != "typed" else "")) if limit > 0
              else "no update limit"]

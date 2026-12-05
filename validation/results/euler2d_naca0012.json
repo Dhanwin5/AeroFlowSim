@@ -16,7 +16,7 @@
     "pending": "",
     "shortfall": "speed stage (LU-SGS) study (wall AND far-field sizes halved together: 14,523 / 40,388 / 136,920 cells, LU-SGS): Cl 0.3349 / 0.3325 / 0.3352, flat within 0.8 % over a 9 x refinement (the middle mesh stopped at 40,000 iterations, residual limit cycle), so the 4.8 % gap is no longer a mesh error (the post-processing and alpha release study refined only the wall size). Most likely cause, NOT yet tested: the far field. The C-domain is 30 chords with a plain characteristic far-field condition and no point-vortex correction; the circulation of a lifting airfoil decays only like 1/r, which lowers Cl on a small domain (Vassberg and Jameson use far fields of about 1e5 chords; their CFL3D run without the vortex correction gives the lowest value, 0.348). Next: a domain-size study (30 / 100 / 300 c) or a far-field vortex correction. Cd (3.6 %) and the Mach 0.5 lift (1.7 %) are within their tolerances."
    },
-   "measured": 0.34370530740255817
+   "measured": 0.3416301396563378
   },
   {
    "reference": {
@@ -30,7 +30,7 @@
     "pending": "",
     "shortfall": ""
    },
-   "measured": 0.02220454389652872
+   "measured": 0.021920058847210575
   },
   {
    "reference": {
@@ -44,7 +44,7 @@
     "pending": "",
     "shortfall": ""
    },
-   "measured": 0.18304159987940957
+   "measured": 0.17656116044081177
   }
  ],
  "study": {
@@ -65,82 +65,82 @@
     "Mach 0.8",
     "wall 0.01 c",
     "14,523",
-    "5,858",
+    "5,485",
     "yes",
     "25",
-    "0.33749",
-    "0.022142",
-    "-0.03512"
+    "0.34102",
+    "0.022088",
+    "-0.03544"
    ],
    [
     "Mach 0.8",
     "wall 0.005 c",
     "40,388",
-    "8,051",
+    "7,530",
     "yes",
-    "90",
-    "0.33526",
-    "0.021854",
-    "-0.03441"
+    "102",
+    "0.33879",
+    "0.021793",
+    "-0.03478"
    ],
    [
     "Mach 0.8",
     "wall 0.0025 c",
     "136,920",
-    "11,015",
+    "13,610",
     "yes",
-    "610",
-    "0.34371",
-    "0.022205",
-    "-0.03681"
+    "861",
+    "0.34163",
+    "0.021920",
+    "-0.03563"
    ],
    [
     "Mach 0.5",
     "wall 0.01 c",
     "14,523",
-    "7,151",
+    "7,056",
     "yes",
-    "34",
-    "0.17428",
-    "0.000477",
-    "-0.00150"
+    "40",
+    "0.17400",
+    "0.000508",
+    "-0.00143"
    ],
    [
     "Mach 0.5",
     "wall 0.005 c",
     "40,388",
-    "10,118",
+    "10,005",
     "yes",
-    "141",
-    "0.17555",
-    "0.000288",
-    "-0.00172"
+    "160",
+    "0.17427",
+    "0.000357",
+    "-0.00147"
    ],
    [
     "Mach 0.5",
     "wall 0.0025 c",
     "136,920",
-    "14,132",
+    "14,108",
     "yes",
-    "774",
-    "0.17779",
-    "0.000192",
-    "-0.00221"
+    "995",
+    "0.17609",
+    "0.000264",
+    "-0.00186"
    ]
   ],
   "notes": [
    "Reference (Vassberg & Jameson 2010, Table 11, p. 1165): Mach 0.8, alpha 1.25 deg: continuum Cl 0.3482 (CFL3D) to 0.3562 (FLO82), Cd 0.02245 to 0.02268; Table 10: Mach 0.5, alpha 1.25 deg: Cl 0.17978 to 0.18035, Cd -> 0 (FLO82 4.5e-8).",
    "Cm here is about the quarter chord (template convention); the reference's Cm is about the quarter chord as well.",
-   "Mach 0.8, Cl: GCI observed order 1.95, extrapolated value 0.347411, GCI fine 1.35 %, GCI coarse 0.488 %, asymptotic ratio 0.110 (oscillatory convergence).",
-   "Mach 0.8, Cd: GCI observed order 0.29, extrapolated value 0.0239956, GCI fine 10.1 %, GCI coarse 10.2 %, asymptotic ratio 0.847 (oscillatory convergence).",
-   "Mach 0.5, Cl: GCI observed order 0.58, extrapolated value 0.183042, GCI fine 3.69 %, GCI coarse 2.62 %, asymptotic ratio 0.498.",
-   "Mach 0.5, Cd: GCI observed order 1.55, extrapolated value 0.000131534, GCI fine 39.6 %, GCI coarse 67.9 %, asymptotic ratio 0.668.",
-   "Mach 0.5 drag on the three meshes: 0.000477, 0.000288, 0.000192 (inviscid subcritical flow has zero drag; it must fall with refinement)."
+   "Mach 0.8, Cl: GCI observed order 0.37, extrapolated value 0.352927, GCI fine 4.13 %, GCI coarse 3.97 %, asymptotic ratio 0.768 (oscillatory convergence).",
+   "Mach 0.8, Cd: GCI observed order 1.56, extrapolated value 0.0219999, GCI fine 0.455 %, GCI coarse 1.39 %, asymptotic ratio 1.176 (oscillatory convergence).",
+   "Mach 0.5, Cl: GCI observed order 2.60, extrapolated value 0.176561, GCI fine 0.333 %, GCI coarse 0.0689 %, asymptotic ratio 0.042.",
+   "Mach 0.5, Cd: GCI observed order 1.19, extrapolated value 0.000176455, GCI fine 41.5 %, GCI coarse 63.3 %, asymptotic ratio 0.739.",
+   "Mach 0.5 drag on the three meshes: 0.000508, 0.000357, 0.000264 (inviscid subcritical flow has zero drag; it must fall with refinement)."
   ],
   "subsonic_cd": [
-   0.0004766276548735735,
-   0.0002880400829323962,
-   0.00019243502779209
+   0.0005080558441086829,
+   0.00035729188239962855,
+   0.00026414807911673494
   ]
  }
 }

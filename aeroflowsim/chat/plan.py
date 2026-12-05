@@ -222,12 +222,15 @@ def build_plan(project, sources: dict, prefs=None, mesh_for_rules=None) -> dict:
                 mesh = project.load_mesh()
             except (ValueError, OSError):
                 mesh = None
-        limit, why = effective_update_limit(project.params(), mesh if hasattr(mesh, "cell_types") else None)
-        if why.startswith("automatic"):
-            numerics_rules.append(f"Update limit {limit:g} ({why}): a cell may change by at most {100 * limit:.0f} % "
-                                  "per iteration, so the wake behind a sharp rear corner cannot go negative; the "
-                                  "converged answer is the same (Setup step, Numerics: a typed limit or unticking "
-                                  "\"Update limit 0.2 on triangle meshes\" changes it).")
+        from aeroflowsim.euler.setup import effective_gradient
+        known = mesh if hasattr(mesh, "cell_types") else None
+        limit, why = effective_update_limit(project.params(), known)
+        gradient, gwhy = effective_gradient(project.params(), known)
+        if why.startswith("automatic") or gwhy.startswith("automatic"):
+            numerics_rules.append(f"Triangle mesh: gradients from node values and an update limit of {limit:g} (a cell "
+                                  f"changes by at most {100 * limit:.0f} % per iteration). The robust settings for "
+                                  "triangles: without them a blunt body's wake can stall or diverge (Setup step, "
+                                  "Numerics: untick \"Triangle-mesh settings\" to use least squares and no limit).")
     from aeroflowsim.api import _plain
     return {"template": case.name, "title": case.title, "rows": rows,
             "others": {"count": len(others), "changed": changed},

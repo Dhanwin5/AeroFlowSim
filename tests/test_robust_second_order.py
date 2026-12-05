@@ -177,7 +177,7 @@ def test_simplex_meshes_get_the_gradient_and_update_limit_suggestion():
     from aeroflowsim.parameters import defaults
     from aeroflowsim.smart_rules import numerics_suggestions
     case = load_case("cases/external_2d")
-    p = defaults(case.parameters())
+    p = {**defaults(case.parameters()), "auto_update_limit": False}   # the switch off: the suggestion shows the pair
     tips = numerics_suggestions(case, p, rectangle_mesh(6, 4, triangles=True))
     tip = next(t for t in tips if t.title == "Triangle / tetrahedron mesh")
     assert tip.inputs == {"gradient": GREEN_GAUSS_NODES, "update_limit": 0.2}
@@ -197,8 +197,11 @@ def test_run_log_note_names_the_active_numerics():
     p2 = defaults(load_case("cases/nozzle_axi").parameters())
     assert "least squares" in numerics_note(p2) and "no update limit" in numerics_note(p2)
     pe = defaults(load_case("cases/external_2d").parameters())     # 5 Dec 2026: the base-wake divergence
-    assert "least squares" in numerics_note(pe) and "update limit 0.2 (automatic on a triangle mesh)" in numerics_note(pe)
-    assert "no update limit" in numerics_note(pe, rectangle_mesh(6, 4))          # a quad mesh: 0
+    note = numerics_note(pe)
+    assert "gradients Green-Gauss (node values) (automatic on a triangle mesh)" in note
+    assert "update limit 0.2 (automatic on a triangle mesh)" in note
+    quads = numerics_note(pe, rectangle_mesh(6, 4))                              # a quad mesh: as chosen
+    assert "least squares" in quads and "no update limit" in quads
 
 
 def test_switching_the_options_on_in_an_old_2d_project_and_running_from_the_command_line(tmp_path, capsys):
@@ -279,6 +282,13 @@ def test_the_update_limit_rule_triangles_on_structured_off_typed_wins():
     assert effective_update_limit({**p, "update_limit": 0.1}, triangles) == (0.1, "typed")
     assert effective_update_limit({**p, "auto_update_limit": False}, triangles)[0] == 0.0     # unticked: off
     assert numerics(p, mesh=triangles).update_limit == 0.2 and numerics(p, mesh=quads).update_limit == 0.0
+    from aeroflowsim.euler.setup import effective_gradient
+    assert effective_gradient(p, triangles) == (GREEN_GAUSS_NODES, "automatic on a triangle mesh")
+    assert effective_gradient(p, quads)[0] == "least squares"                    # structured / quads: as chosen
+    assert effective_gradient({**p, "mesh_type": "Structured C/O-grid"})[0] == "least squares"
+    assert effective_gradient({**p, "gradient": "Green-Gauss"}, triangles)[0] == "Green-Gauss"   # the user's choice
+    assert effective_gradient({**p, "auto_update_limit": False}, triangles)[0] == "least squares"  # unticked
+    assert numerics(p, mesh=triangles).gradient == GREEN_GAUSS_NODES and numerics(p, mesh=quads).gradient == "least squares"
 
 
 def test_triangle_rule_is_offered_before_the_mesh_exists_and_the_update_limit_after_a_divergence():
@@ -287,8 +297,11 @@ def test_triangle_rule_is_offered_before_the_mesh_exists_and_the_update_limit_af
     from aeroflowsim.parameters import defaults
     from aeroflowsim.smart_rules import diagnose, numerics_suggestions
     case = load_case("cases/external_2d")
-    p = defaults(case.parameters())
+    p = {**defaults(case.parameters()), "auto_update_limit": False}
     assert any(t.title == "Triangle / tetrahedron mesh" for t in numerics_suggestions(case, p))       # no mesh yet
+    assert not any(t.title == "Triangle / tetrahedron mesh"                                          # the switch on:
+                   for t in numerics_suggestions(case, defaults(case.parameters())))                 # nothing to suggest
+    p = defaults(case.parameters())
     quads = {**p, "cell_type": "Quad-dominant (recombined)"}
     assert not any(t.title == "Triangle / tetrahedron mesh" for t in numerics_suggestions(case, quads))
     diverged = SimpleNamespace(info={"status": "diverged", "cfl_final": 1.6, "diverged_at": [1.1, 0.06]})
@@ -310,7 +323,7 @@ def test_after_a_divergence_with_the_limit_on_triangles_node_gradients_come_firs
     from aeroflowsim.parameters import defaults
     from aeroflowsim.smart_rules import diagnose
     case = load_case("cases/external_2d")
-    p = defaults(case.parameters())                       # triangles, automatic update limit, least squares
+    p = {**defaults(case.parameters()), "auto_update_limit": False, "update_limit": 0.2}   # limit typed, LS gradient
     diverged = SimpleNamespace(info={"status": "diverged", "cfl_final": 0.8, "diverged_at": [1.1, 0.003]})
     first = diagnose(case, p, diverged)[0]
     assert first.title == "Node-value gradients" and first.inputs == {"gradient": GREEN_GAUSS_NODES}

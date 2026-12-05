@@ -382,9 +382,9 @@ def numerics_suggestions(case, params, mesh=None) -> list:
     elif mesh is None and "gradient" in params and predicted_triangles(params):
         simplex = 1.0                                   # before meshing (the chat's plan card): known from the inputs
     if simplex is not None:
-        automatic = bool(params.get("auto_update_limit")) and simplex > 0.5      # 0.2 is applied by the solver
-        if simplex > 0.5 and (params.get("gradient") != SIMPLEX_GRADIENT
-                              or not (float(params.get("update_limit", 0.0) or 0.0) > 0.0 or automatic)):
+        automatic = bool(params.get("auto_update_limit")) and simplex > 0.5      # the solver applies both itself
+        if simplex > 0.5 and not automatic and (params.get("gradient") != SIMPLEX_GRADIENT
+                                                or not float(params.get("update_limit", 0.0) or 0.0) > 0.0):
             out.append(Suggestion(
                 "Triangle / tetrahedron mesh", f"Gradients {SIMPLEX_GRADIENT}, update limit {SIMPLEX_UPDATE_LIMIT:g}",
                 f"{100 * simplex:.0f} % of the cells are triangles or tetrahedra: gradients from the 3 or 4 face "
@@ -448,7 +448,7 @@ def diagnose(case, params, result) -> list:
                               "Mach 2 and 3 and the 10 deg wedge at Mach 2 converge with the same Cd.", "input",
                               {"update_limit": SIMPLEX_UPDATE_LIMIT}))
     if (status == "diverged" and "gradient" in params and params.get("gradient") != SIMPLEX_GRADIENT
-            and predicted_triangles(params) and (automatic or float(params.get("update_limit") or 0.0) > 0.0)):
+            and predicted_triangles(params) and not automatic and float(params.get("update_limit") or 0.0) > 0.0):
         out.append(Suggestion("Node-value gradients", SIMPLEX_GRADIENT, "On triangles the least-squares gradient uses "
                               "only the 3 face neighbours and is noisy in the wake of a blunt body; node values use "
                               "every cell round each node (the 3D default). Measured 5 Dec 2026: the cylinder at Mach 2 "

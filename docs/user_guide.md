@@ -173,12 +173,15 @@ example with the suggestion's **Use Spalart-Allmaras**) also puts the smart rule
 first cell for y+ about 1 and enough layers for the boundary layer, so the wall is resolved. If anything changed
 after the card (in the workbench, say), **Run** shows a new card instead of running.
 
-**Triangle meshes and the update limit.** On a triangle mesh behind a sharp rear corner (a flat base, a wedge) the
-wake is almost empty, and one implicit step could drive a cell's pressure negative: before 5 Dec 2026 the nose cone
-at Mach 2 and 3 and the 10 deg wedge at Mach 2 diverged. The Setup step's **Update limit 0.2 on triangle meshes**
-(Numerics, ticked in the body, custom-geometry and imported-mesh templates) now limits each cell's change to 20 % per
-iteration on triangle meshes only; the plan card says so. Structured and quad-dominant meshes keep no limit, and a
-limit you type always wins. After any divergence of an implicit run, **Apply: Update limit** is the first fix offered.
+**Triangle meshes.** On triangles a blunt body's wake is the hard part: the least-squares gradient there uses only the
+3 face neighbours of a cell and is noisy, and behind a sharp rear corner (a flat base, a wedge) the wake is almost
+empty, so one implicit step could drive a cell's pressure negative. Before 5 Dec 2026 the nose cone and wedge diverged
+and the cylinder and the 15 deg cone at Mach 3 did not converge on the default mesh. The Setup step's **Triangle-mesh
+settings (node gradients, update limit 0.2)** (Numerics, ticked in the body, custom-geometry and imported-mesh
+templates) now use gradients from node values (as in 3D) and limit each cell's change to 20 % per iteration, on
+triangle meshes only; the plan card says so. Structured and quad-dominant meshes keep least squares and no limit; a
+gradient you choose or a limit you type always wins. After a divergence, the first fix offered (and the chat's
+self-repair) is the update limit, or node gradients when the limit is already on.
 
 **3D in the chat.** Say "3D": `sphere of diameter 1 m in 3D at Mach 2`, `a 3D nozzle with a plume`. A 3D run can take
 hours: the plan card shows the time (an upper bound) and the memory it needs, and when either is above your limit
