@@ -4,13 +4,17 @@
 
 """The chat page of the main window (Chat mode): type what you want, AeroFlowSim sets up, runs and answers.
 
-    +-----------+-----------------------------------------------+
-    | New chat  |  <project name>           Guided (no AI)  [Workbench]
-    | [search]  |  cards: your messages, questions, the run plan, progress with Stop / Cancel,
-    | o chat 1  |         results, pictures, "Can you trust it?", files, documentation
-    | * chat 2  |  [ Reading your message (local AI) ...  Cancel ]   (only while a model reads)
-    |   ...     |  [ type here ...                         Send ]
-    +-----------+-----------------------------------------------+
+    +-----------+-----------------------------------------------+---------------------------+
+    | New chat  |  <project name>   Guided (no AI) [Results] [Workbench]  | Results            [Hide] |
+    | [search]  |  cards: your messages, questions, the run plan,        | the workbench's own 2D    |
+    | o chat 1  |         progress with Stop / Cancel, results, pictures, | Results workspace: views  |
+    | * chat 2  |         "Can you trust it?", files, documentation      | (zoom, pan, probe), the   |
+    |   ...     |  [ type here ...                         Send ]        | Display / Surfaces / ...  |
+    +-----------+-----------------------------------------------+---------------------------+
+
+The Results panel on the right is a second ResultsPage (gui/steps/results.py): the SAME post-processing workspace as
+the workbench (scenes, views, panels, plots, export, report), so the chat never needs the workbench. A picture card
+or a chat command ("temperature with 20 levels", "zoom on the nose") sets its Scene (chat/post_commands.py).
 
 The conversation itself is aeroflowsim/chat/session.py (no Qt); what each card shows is gui/chat_logic.py (no Qt);
 this module only draws. GuiHost connects the session to the main window, so the chat and the workbench share ONE
@@ -200,6 +204,16 @@ class GuiHost(Host):
 
     def read_intent(self, brain, text, state):
         return self.page.read_in_background(brain, text, state)
+
+    def later(self, work):
+        """The next run of a series, once the runner has fully finished the last one (after its ended signal)."""
+        def go():
+            work()
+            self.page.after_change()
+        QTimer.singleShot(0, go)
+
+    def post(self, command, sol=None):
+        return self.page.show_post(command)
 
 
 class _Bridge(QObject):
@@ -439,12 +453,18 @@ class ChatPage(QWidget):
         self.title.setObjectName("chattitle")
         self.brain_label = QLabel()
         self.brain_label.setObjectName("brainlabel")
+        self.results_button = QPushButton("Results")
+        self.results_button.setCheckable(True)
+        self.results_button.setToolTip("Show or hide the Results panel: the full post-processing of the workbench "
+                                       "(contours, streamlines, probes, plots, reports, export) next to the chat")
+        self.results_button.toggled.connect(self.set_results_visible)
         self.workbench_button = QPushButton("Workbench")
         self.workbench_button.setToolTip("Show this project in the workbench (Geometry, Mesh, Setup, Run, Results)")
         self.workbench_button.clicked.connect(lambda: self.show_workbench())
         header = QHBoxLayout()
         header.addWidget(self.title, 1)
         header.addWidget(self.brain_label)
+        header.addWidget(self.results_button)
         header.addWidget(self.workbench_button)
         self.column = QWidget()
         self.column_layout = QVBoxLayout(self.column)
@@ -487,11 +507,33 @@ class ChatPage(QWidget):
         tv.addWidget(self.thinking_bar)
         tv.addLayout(row)
 
+        # the Results panel (made when first needed: it holds VTK views)
+        self.results_page = None
+        self.results_box = QWidget()
+        self.results_box.setObjectName("chatresults")
+        rv = QVBoxLayout(self.results_box)
+        rv.setContentsMargins(4, 6, 4, 4)
+        top = QHBoxLayout()
+        caption = QLabel("<b>Results</b>  - the workbench's post-processing: zoom and pan with the mouse, hover or "
+                         "click to probe, right-click for lines and seeds")
+        caption.setObjectName("note")
+        caption.setWordWrap(True)
+        hide = QPushButton("Hide")
+        hide.clicked.connect(lambda: self.results_button.setChecked(False))
+        top.addWidget(caption, 1)
+        top.addWidget(hide)
+        rv.addLayout(top)
+        self.results_layout = rv
+        self.results_box.hide()
+
         split = QSplitter(Qt.Horizontal)
         split.addWidget(side)
         split.addWidget(talk)
+        split.addWidget(self.results_box)
         split.setStretchFactor(1, 1)
-        split.setSizes([260, 1000])
+        split.setStretchFactor(2, 1)
+        split.setSizes([240, 760, 0])
+        self.split = split
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(split)
@@ -795,6 +837,8 @@ class ChatPage(QWidget):
             card.holder.deleteLater()
         self.cards = []
         self.setStyleSheet(chat_stylesheet(self.window.dark))
+        if self.results_page is not None:
+            self.results_page.set_dark(self.window.dark)
         self.sync_cards()
         self.title.setText(self._title())
 
@@ -851,6 +895,7 @@ class ChatPage(QWidget):
 
     def picture_label(self, request):
         """A label with the picture of a card (drawn once, then cached)."""
+        import json
         from aeroflowsim.chat import answers
         p = self.window.project
         label = QLabel()
@@ -860,11 +905,11 @@ class ChatPage(QWidget):
             return label
         run = (p.steps.get("run") or {}).get("fingerprint")
         key = (str(p.folder), request["kind"], request.get("field"), request.get("snapshot") or run,
-               repr(self.window.units))
+               repr(self.window.units), json.dumps(request.get("scene"), sort_keys=True), request.get("zoom"))
         if key not in self.pictures:
             try:
                 self.pictures[key] = answers.picture(p, request["kind"], request.get("field"), request.get("snapshot"),
-                                                     self.window.units)
+                                                     self.window.units, request.get("scene"), request.get("zoom"))
             except (ValueError, KeyError, OSError, IndexError, AttributeError, TypeError) as error:
                 self.pictures[key] = f"Could not draw this picture: {error}"
         found = self.pictures[key]
@@ -894,8 +939,85 @@ class ChatPage(QWidget):
     def on_job_ended(self, task):
         if self.session is None or self.window.project is None:
             return
+        if self.results_page is not None and self.results_box.isVisible():
+            self.results_page.refresh()
         if self.session.job_ended(task):
             self.after_change()
+
+    # ------------------------------------------------------------------------------ the Results panel
+
+    def set_results_visible(self, on):
+        if on and self.window.results is None:
+            self.results_button.blockSignals(True)
+            self.results_button.setChecked(False)
+            self.results_button.blockSignals(False)
+            self.window.log("Chat: no result yet - run first; then the Results panel shows it.")
+            return
+        if on:
+            self.results_panel().refresh()
+            self.results_box.show()
+            sizes = self.split.sizes()
+            if sizes[2] < 200:
+                total = sum(sizes)
+                self.split.setSizes([sizes[0], max(420, (total - sizes[0]) // 2), max(420, (total - sizes[0]) // 2)])
+        else:
+            self.results_box.hide()
+        self.results_button.blockSignals(True)
+        self.results_button.setChecked(on)
+        self.results_button.blockSignals(False)
+        self.refit_timer.start()
+
+    def results_panel(self):
+        """The chat's Results panel: a second instance of the workbench's Results workspace (made on first use)."""
+        if self.results_page is None:
+            from aeroflowsim.gui.steps.results import ResultsPage
+            self.results_page = ResultsPage(self.window)
+            self.results_layout.addWidget(self.results_page, 1)
+        return self.results_page
+
+    def show_post(self, command):
+        """Show a chat picture command in the Results panel: its Scene in view 1, framed as the card is (session.post).
+        Returns None, or a message why it cannot be shown."""
+        from aeroflowsim.chat.post_commands import zoom_box
+        w = self.window
+        if w.project is None or w.results is None:
+            return "There is no result yet: run first."
+        self.set_results_visible(True)
+        rp = self.results_panel()
+        rp.refresh()
+        if not rp.post_area.isVisible():
+            return None                          # a 1D result: the panel shows the workbench's 1D plots
+        if command.get("tab"):
+            for i in range(rp.post_tabs.count()):
+                if rp.post_tabs.tabText(i) == command["tab"]:
+                    rp.post_tabs.setCurrentIndex(i)
+                    return None
+            return f"The Results panel has no {command['tab']} tab for this result."
+        if command.get("scene") is not None:
+            from aeroflowsim.gui.post_panels import SOURCE_CURRENT
+            from aeroflowsim.gui.results_logic import Scene
+            from aeroflowsim.post.snapshots import list_snapshots
+            d = rp.display
+            k = d.view_index
+            d.scenes[k] = Scene.from_dict(command["scene"])
+            snap = command.get("snapshot")
+            runs = {r.get("snapshot"): r for r in (self.session.runs if self.session is not None else [])}
+            current = (w.project.steps.get("run") or {}).get("fingerprint")
+            latest = snap is None or (runs.get(snap) or {}).get("fingerprint") == current
+            names = {s["name"] for s in list_snapshots(w.project)}
+            d.sources[k] = SOURCE_CURRENT if latest or snap not in names else snap
+            d.fill_sources()
+            d._load(k)
+            rp.draw_view(k, keep_camera=False)
+            sol = rp.view_solution(k)
+            if sol is not None and sol.mesh.dim == 2:
+                box = zoom_box(sol.mesh, command.get("zoom") or "body", d.scenes[k].mirror)
+                view = rp.grid.views[k]
+                if box is not None:
+                    view._show_box(*box, margin=1.02)
+                else:
+                    view.fit()
+        return None
 
     # ------------------------------------------------------------------------------ modes
 

@@ -13,7 +13,16 @@ How it reads "Mach 2.4 nitrogen over a 10 degree wedge, 300 bar chamber pressure
    so a new input is understood without code. The unit must be a unit of the input's quantity (a pressure
    is never put into a temperature); a number with no label words at all is only placed for a pressure
    ("300 bar" -> total pressure) or a temperature ("300 K" -> total temperature), and the reason says so.
-A number that cannot be placed is reported in `notes`, never guessed. Every number comes from the user's text.
+   Label words that are said once for several numbers count for each of them at half weight ("a nose cone of
+   dia = 1 m and length = 1": "nose cone" belongs to the length too), but only next to a number that has at least
+   one label word of its own.
+4. A number written without a unit for an input that has one ("length = 1") takes the unit of another number of the
+   same quantity in the message ("dia = 1m" -> m), and the reason says so; with no such number it is not placed
+   and the note asks for the unit.
+5. Several numbers for one input ("at mach 1 and mach 3", "at Mach 1, 2 and 3", "at 10 and 20 bar") are a SERIES
+   (one run each): the first is the proposal, all of them are in `series` {input: [(number, unit, reason)]}.
+A number that cannot be placed is reported in `notes`, never guessed or dropped. Every number comes from the user's
+text.
 """
 
 import re
@@ -38,6 +47,8 @@ SYNONYMS = {"chamber": "total", "stagnation": "total", "reservoir": "total", "pl
 GENERIC = {"number", "pressure", "temperature", "diameter", "length", "angle", "ratio", "size", "flow", "rate", "mass",
            "value", "maximum", "min", "minimum", "max"}
 THRESHOLD = 0.8                 # a number is placed on an input only with at least this much label evidence
+SUBJECT_WEIGHT = 0.5            # label words said elsewhere in the message count at this fraction of their weight
+LIST_GAP = re.compile(r"^\s*(?:,|and|or|&|,\s*and|,\s*or)?\s*$", re.IGNORECASE)   # between items of a list
 MAX_WORDS = 4                   # label words looked at on each side of a number
 BARE_DEFAULTS = {"pressure": ("p0", "p_inf"), "temperature": ("T0", "T_inf")}
 # Words that name a different quantity from each other: a radius is never put into a diameter input.
@@ -107,17 +118,24 @@ def is_designation(text: str, match) -> bool:
     return bool(before) and before[-1] in DESIGNATION_WORDS
 
 
-def score(field_tokens, words) -> tuple[float, list[str]]:
+def score(field_tokens, words, subject=()) -> tuple[float, list[str]]:
     """Label evidence of `words` for an input: matched weight, minus a little for label words not mentioned.
 
-    No evidence at all if the words name a different quantity than the label (radius / diameter)."""
+    subject: the words of the whole message; a label word found there but not next to the number counts at
+    SUBJECT_WEIGHT (only if the number has a label word of its own). No evidence at all if the words name a different
+    quantity than the label (radius / diameter)."""
     for group in EXCLUSIVE:
         said, label = group & set(words), group & set(field_tokens)
         if said and label and not said & label:
             return 0.0, []
     matched = [t for t in field_tokens if t in words]
     missing = [t for t in field_tokens if t not in words]
-    return sum(map(word_weight, matched)) - 0.05 * sum(map(word_weight, missing)), matched
+    total = sum(map(word_weight, matched))
+    if matched:
+        shared = [t for t in missing if t in subject]
+        total += SUBJECT_WEIGHT * sum(map(word_weight, shared))
+        missing = [t for t in missing if t not in subject]
+    return total - 0.05 * sum(map(word_weight, missing)), matched
 
 
 class RulesProvider(AssistantProvider):
@@ -125,7 +143,7 @@ class RulesProvider(AssistantProvider):
     label = "Rules (no AI)"
 
     def propose(self, description: str, context: SchemaContext) -> list[Proposal]:
-        self.notes = []
+        self.notes, self.series = [], {}
         text = re.sub(r"\bM\s*=\s*(?=\d)", "mach ", " ".join(str(description).split()))
         proposals = []
         merged = dict(context.values)                       # current values + the choices proposed so far
@@ -181,58 +199,179 @@ class RulesProvider(AssistantProvider):
     def _numbers(self, text, context, merged):
         matches = [m for m in QUANTITY.finditer(text) if not is_designation(text, m)]
         fields = [p for p in context.editable() if p.is_number and is_shown(p, merged, context.parameters)]
+        by_name = {p.name: p for p in fields}
         field_tokens = {p.name: tokens_of(p.label, p.name.replace(".", " ").replace("_", " ")) for p in fields}
-        pairs = []                                          # (score, number index, input, interpretation, matched words)
-        for i, m in enumerate(matches):
+        subject = {canonical(w) for w in re.findall(r"[a-z0-9]+", text.lower()) if w not in FILL and w not in STOP}
+
+        def around(i, with_unit=True):
+            """Label words next to number i: (left words, right words)."""
+            m = matches[i]
             before = text[matches[i - 1].end() if i else 0:m.start()]
             after = text[m.end():matches[i + 1].start() if i + 1 < len(matches) else len(text)]
+            if not with_unit and m.group("unit"):
+                after = f"{m.group('unit')} {after}"
+            return side_words(before, "left"), side_words(after, "right")
+
+        def candidates(i, interpretations):
+            """[(score, i, input, how, matched)] for number i; interpretations: [(how, quantity, penalty)]."""
+            out = []
+            for how, quantity, penalty in interpretations:
+                left, right = around(i, how is True)
+                words = left + right
+                adjacent = set(left[:1] + right[:1])
+                for p in fields:
+                    if dimension_of(p.unit) != quantity:
+                        continue
+                    value, matched = score(field_tokens[p.name], words, subject)
+                    if matched and not adjacent & set(matched):
+                        value *= 0.5            # the label words are not next to the number: weak evidence
+                    if matched and value >= THRESHOLD:
+                        out.append((value - penalty, i, p, how, matched))
+            return out
+
+        def choose(pairs, chosen, taken_fields):
+            for value, i, p, how, matched in sorted(pairs, key=lambda t: -t[0]):
+                if i not in chosen and p.name not in taken_fields:
+                    taken_fields.add(p.name)
+                    chosen[i] = (p, how, f'"{matches[i].group(0).strip()}" next to "{" ".join(matched)}"')
+
+        # 1. numbers with their written unit (or none for dimensionless inputs)
+        pairs = []
+        for i, m in enumerate(matches):
             unit = unit_of(m)
             # A unit word that is also an ordinary word ("in") may be a plain number; "2 mm" is always a length.
             ambiguous = unit is not None and m.group("unit").lower() in AMBIGUOUS_UNIT_WORDS
-            for with_unit in ([True, False] if ambiguous and unit.quantity not in BARE_DEFAULTS
-                              else [True] if unit else [False]):
-                words_after = after if with_unit or not m.group("unit") else f"{m.group('unit')} {after}"
-                words = side_words(before, "left") + side_words(words_after, "right")
-                dimension = unit.quantity if with_unit else "dimensionless"
-                for p in fields:
-                    if dimension_of(p.unit) != dimension:
-                        continue
-                    value, matched = score(field_tokens[p.name], words)
-                    if matched and value >= THRESHOLD:
-                        pairs.append((value - (0.0 if with_unit else 0.01), i, p, with_unit, matched))
-        pairs.sort(key=lambda t: -t[0])
-        taken_numbers, taken_fields, chosen = set(), set(), {}
-        for value, i, p, with_unit, matched in pairs:
-            if i not in taken_numbers and p.name not in taken_fields:
-                taken_numbers.add(i)
-                taken_fields.add(p.name)
-                chosen[i] = (p, with_unit, f'"{matches[i].group(0).strip()}" next to "{" ".join(matched)}"')
-        for i, m in enumerate(matches):                     # a pressure or temperature with no label at all
-            unit = unit_of(m)
-            if i in chosen or unit is None or unit.quantity not in BARE_DEFAULTS:
+            ways = ([(True, unit.quantity, 0.0), (False, "dimensionless", 0.01)]
+                    if ambiguous and unit.quantity not in BARE_DEFAULTS
+                    else [(True, unit.quantity, 0.0)] if unit else [(False, "dimensionless", 0.01)])
+            pairs += candidates(i, ways)
+        chosen, taken_fields = {}, set()
+        choose(pairs, chosen, taken_fields)
+        # 2. a number written without a unit for an input that has one ("length = 1") takes the unit of a number of
+        #    the same quantity in the message ("dia = 1m"); placed numbers only, so "m" was really meant as metres
+        written = {}
+        for i in sorted(chosen):
+            if chosen[i][1] is True and unit_of(matches[i]) is not None:
+                written.setdefault(unit_of(matches[i]).quantity, (unit_of(matches[i]), matches[i].group(0).strip()))
+        bare = [i for i, m in enumerate(matches) if i not in chosen and not m.group("unit")]
+        choose([c for i in bare for c in candidates(i, [("sibling", q, 0.02) for q in written])], chosen, taken_fields)
+        # 3. lists: numbers joined only by commas / "and" / "or" ("Mach 1, 2 and 3", "at 10 and 20 bar")
+        groups, current = [], [0] if matches else []
+        for i in range(1, len(matches)):
+            if LIST_GAP.match(text[matches[i - 1].end():matches[i].start()]):
+                current.append(i)
+            else:
+                groups.append(current)
+                current = [i]
+        if current:
+            groups.append(current)
+        group_of = {i: g for g in groups for i in g}
+        series = {}                                     # input -> [(number index, how, reason)] after the first
+        best = {}
+        for value, i, p, how, matched in sorted(pairs, key=lambda t: -t[0]):
+            best.setdefault(i, (p, how, matched))
+        for i, m in enumerate(matches):
+            if i in chosen:
                 continue
-            before = text[matches[i - 1].end() if i else 0:m.start()]
-            after = text[m.end():matches[i + 1].start() if i + 1 < len(matches) else len(text)]
-            if any(t not in GENERIC for t in side_words(before, "left") + side_words(after, "right")
-                   if any(t in field_tokens[p.name] for p in fields)):
+            g = group_of[i]
+            placed = [j for j in g if j in chosen]
+            if placed:                                  # an item of a list whose other item was placed
+                p, how = chosen[placed[0]][0], chosen[placed[0]][1]
+                unit = unit_of(m)
+                if i in best and best[i][0].name != p.name:
+                    continue                                # its own label words name another input
+                if unit is not None:
+                    if unit.quantity != dimension_of(p.unit):
+                        continue                            # "10 bar, 300 K": not a list of one quantity
+                    how = True
+                else:
+                    with_unit = [unit_of(matches[j]) for j in g if unit_of(matches[j]) is not None
+                                 and unit_of(matches[j]).quantity == dimension_of(p.unit)]
+                    how = ("list", with_unit[-1]) if with_unit else how
+                series.setdefault(p.name, []).append((i, how, f'"{m.group(0).strip()}" in a list for {p.label}'))
+            elif i in best and best[i][0].name in taken_fields:   # the same input named again: "mach 1 and mach 3"
+                p, how, matched = best[i]
+                series.setdefault(p.name, []).append((i, how, f'"{m.group(0).strip()}" next to "{" ".join(matched)}"'))
+        listed = {j for items in series.values() for j, _h, _r in items}
+        for i, (p, how, reason) in list(chosen.items()):    # the first item of "at 10 and 20 bar" gets the unit too
+            if how is False and dimension_of(p.unit) != "dimensionless":
+                continue
+            if not matches[i].group("unit") and p.name in series and dimension_of(p.unit) != "dimensionless":
+                later = [h for _j, h, _r in series[p.name] if isinstance(h, tuple)]
+                if later:
+                    chosen[i] = (p, later[0], reason)
+        # 4. a pressure or temperature with no label at all
+        for i, m in enumerate(matches):
+            unit = unit_of(m)
+            if i in chosen or i in listed or unit is None or unit.quantity not in BARE_DEFAULTS:
+                continue
+            left, right = around(i)
+            if any(t not in GENERIC for t in left + right if any(t in field_tokens[p.name] for p in fields)):
                 continue                                    # label words that name another input: do not guess
             for name in BARE_DEFAULTS[unit.quantity]:
-                p = next((q for q in fields if q.name == name), None)
-                if p is not None and name not in taken_fields:
+                if name in by_name and name not in taken_fields:
                     taken_fields.add(name)
-                    chosen[i] = (p, True, f'"{m.group(0).strip()}" has no label: taken as the {p.label.lower()}')
+                    chosen[i] = (by_name[name], True, f'"{m.group(0).strip()}" has no label: taken as the '
+                                                      f'{by_name[name].label.lower()}')
                     break
-        proposals = []
-        for i, m in enumerate(matches):
-            if i not in chosen:
-                if m.group("unit"):
-                    self.notes.append(f'Could not place "{m.group(0).strip()}": say what it is, e.g. "throat diameter {m.group(0).strip()}".')
-                continue
-            p, with_unit, reason = chosen[i]
+        # a list whose first item had no label but a later one did ("at 10 and 20 bar chamber pressure")
+        for g in groups:
+            placed = [j for j in g if j in chosen]
+            for j in g:
+                if j in chosen or j in listed or not placed:
+                    continue
+                p = chosen[placed[0]][0]
+                unit = unit_of(matches[j])
+                if j in best and best[j][0].name != p.name:
+                    continue
+                if unit is None and dimension_of(p.unit) != "dimensionless":
+                    with_unit = [unit_of(matches[k]) for k in g if unit_of(matches[k]) is not None
+                                 and unit_of(matches[k]).quantity == dimension_of(p.unit)]
+                    if not with_unit:
+                        continue
+                    how = ("list", with_unit[-1])
+                elif unit is not None and unit.quantity != dimension_of(p.unit):
+                    continue
+                else:
+                    how = unit is not None
+                series.setdefault(p.name, []).append((j, how, f'"{matches[j].group(0).strip()}" in a list for {p.label}'))
+                listed.add(j)
+
+        def proposal(i, p, how, reason):
+            m = matches[i]
             number = float(m.group("num"))
             if p.is_integer and number == int(number):
                 number = int(number)
-            unit = unit_of(m) if with_unit else None
-            proposals.append(Proposal(p.name, number, unit.name if unit else "", reason))
+            if isinstance(how, tuple):                      # ("list", unit): the unit written at the end of the list
+                unit = how[1]
+                reason += f"; unit {unit.name} of the list"
+            elif how == "sibling":
+                unit, shown = written[dimension_of(p.unit)]
+                reason += f'; unit {unit.name} as in "{shown}"'
+            else:
+                unit = unit_of(m) if how else None
+            return Proposal(p.name, number, unit.name if unit else "", reason)
+
+        proposals = []
+        for i, m in enumerate(matches):
+            if i in listed:
+                continue
+            if i not in chosen:
+                shown = m.group(0).strip()
+                left, _right = around(i)
+                if m.group("unit"):
+                    self.notes.append(f'Could not place "{shown}": say what it is, e.g. "throat diameter {shown}".')
+                elif left and any(t in field_tokens[p.name] for p in fields for t in left[:1]):
+                    named = " ".join(reversed(left[:2]))
+                    self.notes.append(f'Could not place "{named} {shown}": give its unit, e.g. "{named} {shown} m".')
+                continue
+            p, how, reason = chosen[i]
+            if p.name not in series:
+                proposals.append(proposal(i, p, how, reason))
+                continue
+            items = [proposal(j, p, h, r) for j, h, r in sorted([(i, how, reason)] + series[p.name],
+                                                                   key=lambda t: t[0])]
+            proposals.append(items[0])                      # the first value in the text: the first run
+            self.series[p.name] = [(q.value, q.unit, q.reason) for q in items]
         order = {p.name: k for k, p in enumerate(context.parameters)}
         return sorted(proposals, key=lambda pr: order.get(pr.field, 0))

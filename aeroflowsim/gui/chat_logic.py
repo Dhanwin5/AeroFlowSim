@@ -89,6 +89,8 @@ def _question(data, _project, _prefs):
 
 def _plan(data, _project, _prefs):
     view = CardView("app", "plan", title=f"Run plan: {data.get('title', '')}")
+    if data.get("series_text"):
+        view.lines.append(data["series_text"])
     if data.get("note"):
         view.lines.append(data["note"])
     rows = [[r["label"], f"{r['value']} {r['unit']}".strip(), r["source_text"]] for r in data.get("rows", [])]
@@ -109,8 +111,9 @@ def _plan(data, _project, _prefs):
         view.rows.append({"level": "error", "title": label, "text": problem, "button": None})
         view.level = "error"
     for s in data.get("suggestions", []):
-        view.rows.append({"level": "info", "title": f"Suggestion: {s['title']}", "text": f"{s['text']} ({s['reason']})",
-                          "button": {"label": "Apply", "action": "suggestion",
+        text = f"{s['text']} ({s['reason']})" + (f" With it: {s['also']}" if s.get("also") else "")
+        view.rows.append({"level": "info", "title": f"Suggestion: {s['title']}", "text": text,
+                          "button": {"label": s.get("button") or "Apply", "action": "suggestion",
                                      "args": {"inputs": s["inputs"], "reason": s["reason"]}}})
     view.buttons = list(data.get("actions", []))
     view.main_button = bool(view.buttons) and view.buttons[0]["action"] == "run"
@@ -189,9 +192,16 @@ def _picture(data, _project, _prefs):
     name = FIELD_TITLES.get(data.get("field")) if data.get("kind") in ("contour", "axis") else None
     if name and data.get("kind") == "axis":
         name = f"{name} along the axis"
-    return CardView("app", "picture", title=(name or KIND_TITLES.get(data.get("kind"), "Picture")) + run,
-                    picture={"kind": data.get("kind"), "field": data.get("field"), "snapshot": data.get("snapshot")},
+    view = CardView("app", "picture", title=(name or KIND_TITLES.get(data.get("kind"), "Picture")) + run,
+                    picture={"kind": data.get("kind"), "field": data.get("field"), "snapshot": data.get("snapshot"),
+                             "scene": data.get("scene"), "zoom": data.get("zoom")},
                     buttons=list(data.get("actions", [])))
+    if data.get("text") and data.get("text") != name:
+        view.lines.append(str(data["text"]).capitalize() + ".")
+    if data.get("scene"):
+        view.lines.append("Change it in words (\"20 levels\", \"streamlines\", \"zoom on the nose\", \"temperature\", "
+                          "\"export png\") or with the mouse in the Results panel.")
+    return view
 
 
 def _compare(data, _project, _prefs):
@@ -212,6 +222,39 @@ def _compare(data, _project, _prefs):
     return view
 
 
+def _series(data, _project, _prefs):
+    """A series' answer: one column per run, one row per key number."""
+    columns = list(data.get("columns", []))
+    view = CardView("app", "series", title=f"{len(columns)} runs: " + ", ".join(columns))
+    rows, bold = [], []
+    for r in data.get("rows", []):
+        rows.append([r["label"] + (f" [{r['unit']}]" if r.get("unit") else "")] + list(r["values"]))
+        bold.append(bool(r.get("asked")))
+    view.table = {"headers": [""] + columns, "rows": rows, "bold": bold, "levels": ["info"] * len(rows)}
+    verdicts = data.get("verdicts") or []
+    if verdicts and any(v and "converged" not in str(v).lower() for v in verdicts):
+        view.lines.append("Careful: not every run converged (" + " / ".join(map(str, verdicts)) + ").")
+        view.level = "warning"
+    if not data.get("complete", True):
+        view.lines.append("Not every run of the series has run yet.")
+        view.level = "warning"
+    return view
+
+
+def _validation(data, _project, _prefs):
+    view = CardView("app", "validation", title=f"Validation cases: {data.get('template', '')}")
+    cases = data.get("cases", [])
+    view.table = {"headers": ["Case", "Result", ""],
+                  "rows": [[c["case"], c["status"], "explained shortfall" if c["shortfall"] else ""] for c in cases],
+                  "levels": ["ok" if c["status"] == "PASS" else "warning" for c in cases]}
+    view.lines.append("From validation/report.md: each case compares AeroFlowSim with published data or theory. An "
+                      "explained shortfall is a known difference whose cause is written in the report.")
+    from aeroflowsim.discovery import DATA_DIR
+    view.buttons = [{"label": "Open the validation report", "action": "open",
+                     "args": {"path": str(Path(DATA_DIR) / "validation" / "report.md")}}]
+    return view
+
+
 def _file(data, _project, _prefs):
     return CardView("app", "file", title=data.get("text", "File written"), lines=list(data.get("paths", [])),
                     paths=list(data.get("paths", [])), buttons=list(data.get("actions", [])))
@@ -229,7 +272,8 @@ def _docs(data, _project, _prefs):
 
 
 _MAKERS = {"text": _text, "question": _question, "plan": _plan, "progress": _progress, "result": _result,
-           "trust": _trust, "picture": _picture, "compare": _compare, "file": _file, "docs": _docs}
+           "trust": _trust, "picture": _picture, "compare": _compare, "file": _file, "docs": _docs,
+           "series": _series, "validation": _validation}
 
 
 # ---------------------------------------------------------------------------------- the sidebar

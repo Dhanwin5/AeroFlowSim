@@ -91,7 +91,15 @@ class RulesBrain(Brain):
         name = field_of(low) if kind in ("contour", "axis", None) else None
         if name is not None and state.result_fields and name not in state.result_fields:
             name = None
-        return RawIntent(intent, template, proposals, kind, name)
+        series = None
+        found = getattr(provider, "series", {}) or {}
+        if len(found) > 1:
+            self.notes.append("Several inputs have more than one value (" + ", ".join(found) + "): one series at a "
+                              "time - run one, then ask for the next.")
+        elif found:
+            (key, items), = found.items()
+            series = {"field": key, "values": list(items), "unit": ""}   # items: (number, unit, reason) as read
+        return RawIntent(intent, template, proposals, kind, name, series)
 
 
 SYSTEM = """You fill in ONE form for a CFD program (nozzle and propulsion aerodynamics). Read the user's message and
@@ -106,6 +114,8 @@ never a number from memory. "unit" is the unit the user wrote; "-" for dimension
 Leave out what the message does not say; an empty list is correct.
 "result_request": {"kind", "field"}: kind = one of the listed result kinds if the message asks for one, else null;
 field = one of the listed result fields if the message names one, else null.
+"series": several values of ONE field, one run each ("at Mach 1 and Mach 3" -> {"field": "mach", "values": [1, 3],
+"unit": "-"}); the first value also goes into "proposals". null if the message gives one value per field.
 """
 
 

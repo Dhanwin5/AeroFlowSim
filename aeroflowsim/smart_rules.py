@@ -316,6 +316,51 @@ def first_layer(built, context):
     return [Suggestion("First layer height", f"{length_text(h)}  ({key} = {value:g})", reason, "input", {key: value})]
 
 
+def wall_layers(case, params) -> tuple[dict, str]:
+    """({input: value}, reason) of the inflation layers a VISCOUS run needs (Laminar, SA, SST: low-Re wall treatment,
+    no wall functions), from the template's own inputs; ({}, "") if the run is inviscid, the template has no inflation
+    inputs, or they are not shown (e.g. a structured grid, which has its own first-cell height).
+
+        first layer  h = y+ mu / (rho u_tau) for y+ = 1 (first_layer_height above, flat-plate Cf),
+        thickness    delta = 0.37 L Re^-0.2 (turbulent flat plate, White 2006 eq. 6-70) - laminar: 5 L / sqrt(Re),
+        layers       n with h (g^n - 1) / (g - 1) >= delta at the template's growth rate g (within its limits).
+    Applied by the chat with the viscous model (shown on the plan card with this reason), never silently."""
+    from aeroflowsim.parameters import is_shown
+    if params.get("flow_model", "Euler") == "Euler" or "inflation" not in params or not hasattr(case, "size_inputs"):
+        return {}, ""
+    params_list = case.parameters()
+    by_name = {q.name: q for q in params_list}
+    if not is_shown(by_name["inflation"], params, params_list):
+        return {}, ""
+    try:
+        key = case.size_inputs(params).get("first_layer")
+        flow = flow_scales(case, params)
+    except Exception:           # noqa: BLE001 - a template without the inputs this needs: nothing to apply
+        return {}, ""
+    if key is None or not flow:
+        return {}, ""
+    key, scale = key
+    h = first_layer_height(flow)
+    laminar = params.get("flow_model") == "Laminar"
+    delta = (5.0 * flow["L"] / math.sqrt(flow["Re"])) if laminar else 0.37 * flow["L"] * flow["Re"] ** -0.2
+    out = {"inflation": True}
+    q = by_name.get(key)
+    value = float(f"{h / scale:.2g}")
+    if q is not None and q.min is not None:
+        value = min(max(value, float(q.min)), float(q.max))
+    out[key] = value
+    growth = float(params.get("growth_rate", 1.2)) or 1.2
+    if "n_layers" in by_name and growth > 1.0:
+        n = math.ceil(math.log(1.0 + delta * (growth - 1.0) / h) / math.log(growth))
+        nq = by_name["n_layers"]
+        out["n_layers"] = int(min(max(n, int(nq.min or 1)), int(nq.max or n)))
+    reason = (f"The {params.get('flow_model')} model resolves the wall (low-Re treatment, no wall functions), so the "
+              f"mesh gets inflation layers: first cell {length_text(h)} high for y+ about {TARGET_Y_PLUS:g} "
+              f"(Re = {flow['Re']:.3g}, flat-plate estimate), {out.get('n_layers', params.get('n_layers'))} layers "
+              f"growing x{growth:g} to cover the boundary layer (about {length_text(delta)} thick).")
+    return out, reason
+
+
 SIMPLEX_GRADIENT = "Green-Gauss (node values)"
 SIMPLEX_UPDATE_LIMIT = 0.2
 

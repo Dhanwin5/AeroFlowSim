@@ -211,7 +211,7 @@ def test_the_review_of_a_models_intent():
 def test_the_intent_layout_forces_the_form():
     from aeroflowsim.chat.intent import layout
     schema = layout(["quasi1d_nozzle"], ["p0", "T0"], ["M"])
-    assert schema["required"] == ["intent", "proposals", "result_request", "template"]
+    assert schema["required"] == ["intent", "proposals", "result_request", "series", "template"]
     assert schema["properties"]["template"]["enum"] == ["quasi1d_nozzle", None]
     assert schema["properties"]["proposals"]["items"]["properties"]["field"]["enum"] == ["T0", "p0"]
 
@@ -366,7 +366,7 @@ def test_a_diverged_wedge_gives_no_numbers_and_what_to_try(tmp_path):
     trust = last(session, "trust").data
     assert trust["level"] == "error" and trust["headline"].startswith("No")
     assert any(r["title"] == "What to try: Lower CFL" for r in trust["rows"])
-    press(session, "trust", "Apply")
+    press(session, "trust", "Apply: Lower CFL")
     plan = last(session, "plan").data
     assert {r["key"]: r["source"] for r in plan["rows"]}.get("cfl", "rule") == "rule"
     assert host.project.values["cfl"] == 0.4 and host.project.load_results()["result"].info["status"] == "diverged"
@@ -512,7 +512,7 @@ def test_the_local_brain_sends_the_intent_layout_and_only_names(monkeypatch):
     assert raw.proposals[0].value == 20 and sent["url"].startswith("http://localhost:11434/")
     request = sent["payload"]
     assert request["think"] is False and request["format"]["required"] == ["intent", "proposals", "result_request",
-                                                                          "template"]
+                                                                          "series", "template"]
     system = request["messages"][0]["content"]
     assert "Result kinds" in system and "293.15" not in system           # names, never the project's values
 
@@ -639,3 +639,254 @@ def test_hardware_detection_reads_this_computer_and_nvidia_smi():
     assert card_memory_gb(run=broken) is None
     for line in detect().lines():
         assert "nvidia" not in line.lower()                     # no company names on the page
+
+
+# ---------------------------------------------------------------------------------- tester's chat, 5 Dec 2026
+# "Draw a 2D nose cone of dia = 1m and length =1 and analyze them at mach 1 and mach 3" (project of that name): the
+# plan card and the run differed (Euler on the card, Spalart-Allmaras ran after the suggestion's Apply), Mach 3 was
+# dropped, the length was not traced, the mesh study found "no number to compare" (Cl = 0 was picked).
+
+TESTER = "Draw a 2D nose cone of dia = 1m and length =1 and analyze them at mach 1 and mach 3"
+
+
+def quick(host, iterations=150):
+    """Short runs on a coarse mesh (the chat logic is tested, not the flow)."""
+    host.project.set_value("max_iter", iterations)
+    host.project.set_value("surface_size", 0.03)
+    host.project.save()
+
+
+def test_a_length_without_unit_takes_the_unit_written_in_the_same_message():
+    from aeroflowsim.assistant.context import SchemaContext
+    from aeroflowsim.assistant.rules import RulesProvider
+    from aeroflowsim.parameters import defaults
+    case = cat.templates()["external_2d"].case
+    provider = RulesProvider()
+    found = {p.field: p for p in provider.propose(TESTER, SchemaContext(case.parameters(), defaults(case.parameters())))}
+    assert found["nose_cone.length"].value == 1 and found["nose_cone.length"].unit == "m"
+    assert 'unit m as in "1m"' in found["nose_cone.length"].reason
+    assert found["nose_cone.base_diameter"].unit == "m" and found["mach"].value == 1
+    # no other number of the same quantity: not placed, and the note asks for the unit (never silently dropped)
+    provider.propose("nose cone with length = 2", SchemaContext(case.parameters(), defaults(case.parameters())))
+    assert any("give its unit" in n for n in provider.notes)
+
+
+@pytest.mark.parametrize("text, field, values", [
+    (TESTER, "mach", [1.0, 3.0]),
+    ("nose cone at Mach 1, 2 and 3", "mach", [1.0, 2.0, 3.0]),
+])
+def test_several_values_of_one_input_are_a_series_never_dropped(text, field, values):
+    from aeroflowsim.assistant.context import SchemaContext
+    from aeroflowsim.assistant.rules import RulesProvider
+    from aeroflowsim.parameters import defaults
+    case = cat.templates()["external_2d"].case
+    provider = RulesProvider()
+    provider.propose(text, SchemaContext(case.parameters(), defaults(case.parameters())))
+    assert [v for v, _u, _r in provider.series[field]] == values
+
+
+def test_a_list_of_pressures_takes_the_unit_at_its_end():
+    from aeroflowsim.assistant.context import SchemaContext
+    from aeroflowsim.assistant.rules import RulesProvider
+    from aeroflowsim.parameters import defaults
+    case = cat.templates()["quasi1d_nozzle"].case
+    provider = RulesProvider()
+    out = provider.propose("nitrogen nozzle at 10 and 20 bar chamber pressure",
+                           SchemaContext(case.parameters(), defaults(case.parameters())))
+    assert [(v, u) for v, u, _r in provider.series["p0"]] == [(10.0, "bar"), (20.0, "bar")]
+    assert next(p for p in out if p.field == "p0").value == 10.0          # the first value is the first run
+    # "10 bar, 300 K" is not a list (two quantities)
+    provider.propose("10 bar, 300 K", SchemaContext(case.parameters(), defaults(case.parameters())))
+    assert provider.series == {}
+
+
+def test_a_model_series_is_reviewed_like_its_values(tmp_path):
+    session, _host = chat(tmp_path)
+    session.send("nose cone")
+    state = session._state()
+
+    def series(values):
+        return parse(json.dumps({"intent": "change_inputs", "template": None, "proposals": [],
+                                 "result_request": {"kind": None, "field": None},
+                                 "series": {"field": "mach", "values": values, "unit": "-"}}))
+    refused = review(series([1, 7]), "at mach 1 and mach 3", context=state.context, from_model=True)
+    assert refused.series is None and refused.notes                  # 7 is not in the text: the series is refused
+    checked = review(series([1, 3]), "at mach 1 and mach 3", context=state.context, from_model=True)
+    assert checked.series["values"] == [1.0, 3.0] and checked.intent == "change_inputs"
+    assert [r.new for r in checked.review.rows if r.name == "mach"] == [1.0]      # the first value: the first run
+    assert review(series(list(range(1, 15))), " ".join(map(str, range(1, 15))), context=state.context).series is None
+
+
+def test_what_runs_is_exactly_the_plan_card(tmp_path):
+    """Bug 1: the card must show the physics that will run (flow model always a row, every changed input as a row);
+    a viscous model brings its wall layers onto the card; Run with changed inputs shows a new card instead."""
+    session, host = chat(tmp_path, stop_after=20)
+    session.send("nose cone of diameter 1 m and length 1 m at Mach 2")
+    quick(host)
+    press(session, "question", "Use these values")
+    plan = last(session, "plan").data
+    rows = {r["key"]: r for r in plan["rows"]}
+    assert rows["flow_model"]["value"] == "Euler"                    # the physics is always on the card
+    assert {"max_iter", "surface_size"} <= set(rows)                 # changed settings are rows, not a hidden list
+    suggestion = next(s for s in plan["suggestions"] if "flow_model" in s["inputs"])
+    assert suggestion["button"] == "Use Spalart-Allmaras" and "inflation layers" in suggestion["also"]
+    session.act("suggestion", {"inputs": suggestion["inputs"], "reason": suggestion["reason"]}, suggestion["button"])
+    plan = last(session, "plan").data
+    rows = {r["key"]: r for r in plan["rows"]}
+    assert rows["flow_model"]["value"] == "Spalart-Allmaras" and rows["flow_model"]["source"] == "rule"
+    assert rows["inflation"]["value"] == "yes" and rows["inflation"]["source"] == "rule"
+    assert rows["first_layer_height"]["source"] == "rule" and float(rows["first_layer_height"]["value"]) < 1e-4
+    approved = plan["values"]
+    # a change after the card (the workbench): Run shows a new card, nothing runs
+    host.project.set_value("cfl", 0.5)
+    host.project.save()
+    n_results = len([m for m in session.messages if m.kind == "result"])
+    press(session, "plan", plan["actions"][0]["label"])
+    assert len([m for m in session.messages if m.kind == "result"]) == n_results
+    assert last(session, "plan").data["values"]["cfl"] == 0.5
+    approved = last(session, "plan").data["values"]
+    press(session, "plan", last(session, "plan").data["actions"][0]["label"])
+    record = last(session, "result").data["record"]
+    assert record["inputs"] == approved                                # exactly the card
+    assert record["inputs"]["flow_model"] == "Spalart-Allmaras" and record["inputs"]["inflation"] is True
+
+
+def test_the_testers_sentence_runs_both_mach_numbers(tmp_path):
+    """Bug 2 + 4 in the chat: 2 runs (Mach 1, Mach 3) on one card; a table of both and a picture of each."""
+    session, host = chat(tmp_path)
+    session.send(TESTER)
+    p = host.project
+    assert p.values["nose_cone.length"] == 1.0 and p.values["mach"] == 1.0
+    quick(host)
+    press(session, "question", "Use these values")
+    plan = last(session, "plan").data
+    rows = {r["key"]: r for r in plan["rows"]}
+    assert rows["nose_cone.length"]["source"] == "text"               # traced, even though it equals the default
+    assert plan["series_text"].startswith("2 runs: Mach number 1, Mach number 3")
+    assert plan["actions"][0]["label"] == "Run 2 runs"
+    # the smart rules look at every run: Mach 3 needs a strong-shock start (Mach 1 alone would not show it)
+    strong = next(s for s in plan["suggestions"] if s["title"] == "Strong-shock start")
+    assert strong["reason"].startswith("For Mach number 3: ") and strong["button"] == "Apply: Strong-shock start"
+    session.act("suggestion", {"inputs": strong["inputs"], "reason": strong["reason"]}, strong["button"])
+    assert last(session, "plan").data["series_text"].startswith("2 runs")      # still the same series
+    press(session, "plan", "Run 2 runs")
+    records = [m.data["record"] for m in session.messages if m.kind == "result" and m.data.get("new")]
+    assert [r["inputs"]["mach"] for r in records] == [1.0, 3.0]
+    assert [r["series"]["text"] for r in records] == ["1", "3"]
+    table = last(session, "series").data
+    assert table["columns"] == ["Mach number 1", "Mach number 3"] and table["complete"]
+    cd = next(r for r in table["rows"] if r["key"] == "Cd")
+    assert cd["values"] == [f"{x['key_numbers']['Cd'][0]:.4g}" for x in records]   # numbers from the runs only
+    pictures = [m.data for m in session.messages if m.kind == "picture"]
+    assert [d["snapshot"] for d in pictures[-2:]] == ["Chat run 1", "Chat run 2"]
+    assert len([m for m in session.messages if m.kind == "trust"]) == 1          # one panel, for the last run
+    assert session.series is None
+    # reopening the chat: the series is finished, nothing is resumed
+    again = ChatSession(host)
+    again.open(p)
+    assert again.series is None
+
+
+def test_a_series_stopped_in_the_middle_can_be_continued(tmp_path):
+    session, host = chat(tmp_path)
+    session.send("nose cone at Mach 2 and Mach 3")
+    quick(host, 60)
+    press(session, "question", "Use these values")
+    host.stop_after = 10
+    press(session, "plan", "Run 2 runs")
+    ended = last(session, "text").data
+    assert "ended after 1 of 2 runs (the last one was stopped" in ended["text"] and ended["actions"][0]["label"] == "Continue the series"
+    reopened = ChatSession(host)                                    # close and reopen: the series waits for a click
+    reopened.open(host.project)
+    host.session = reopened
+    assert reopened.series is not None and not reopened.series["active"]
+    host.stop_after = None
+    press(reopened, "text", "Continue the series")
+    records = [m.data["record"] for m in reopened.messages if m.kind == "result" and m.data.get("new")]
+    assert [r["inputs"]["mach"] for r in records if r.get("series")] == [2.0, 3.0]
+    assert last(reopened, "series").data["complete"]
+
+
+def test_mesh_independence_compares_a_number_that_is_not_zero():
+    """Bug 3: Cl = 0 for a symmetric body; the study must use Cd (+0.58 % in the tester's chat: green)."""
+    def record(cells, cd, surface):
+        return {"run": cells, "status": "converged", "cells": cells, "mesh_inputs": ["surface_size"], "dim": 2,
+                "inputs": {"mach": 1.0, "surface_size": surface},
+                "key_numbers": {"Cd": [cd, "-"], "Cl": [0.0, "-"], "Cm": [1e-18, "-"], "drag": [cd * 7e4, "N"]}}
+    study = mesh_study([record(6273, 0.91565193, 0.005), record(8155, 0.92097118, 0.0035)])
+    assert study["key"] == "Cd" and study["change_percent"] == pytest.approx(0.5776, rel=1e-3)
+
+
+def test_the_trust_headline_says_what_can_be_used(tmp_path):
+    """The headline names what is affected; every amber row has a fix button; y+ only for viscous runs."""
+    from types import SimpleNamespace
+    from aeroflowsim.checks import CheckResult
+    from aeroflowsim.project import Project
+    project = Project.create(str(cat.templates()["external_2d"].case.folder), tmp_path / "t.afsproj")
+    numbers = {"Cd": (0.9207, "-"), "Cl": (0.0, "-"), "drag": (51303.9, "N"), "drag_pressure": (51289.9, "N"),
+               "drag_friction": (14.0, "N"), "y_plus_max": (192.95, "-")}
+    result = SimpleNamespace(key_numbers=numbers, info={"status": "converged"}, converged=True, fields={})
+    checks = [CheckResult("Convergence", "info", "The residual dropped 9 orders."),
+              CheckResult("Wall y+", "warning", "y+ of the first cell reaches 193 (above 2).", 193.0, "-")]
+    params = {**project.params(), "flow_model": "Spalart-Allmaras"}
+    panel = trust_panel(project, {"result": result, "checks": checks, "params": params}, [])
+    assert panel["headline"].startswith("Cd can be used (pressure drag is 99.97 % of it); the friction drag is not "
+                                        "reliable because y+ is 193")
+    for row in panel["rows"]:
+        if row["level"] != "ok":
+            assert row.get("action"), row["title"]                    # every amber row can be fixed in the chat
+    assert next(r for r in panel["rows"] if r["title"] == "Wall y+")["action"]["action"] == "wall_layers"
+    validation = next(r for r in panel["rows"] if r["title"] == "Validation")
+    assert validation["text"].startswith("9 validation cases for this template, 9 pass") or \
+        "validation case" in validation["text"]
+    assert validation["action"]["label"] == "Details" and len(validation["text"]) < 90
+    euler = trust_panel(project, {"result": result, "checks": checks, "params": {**params, "flow_model": "Euler"}}, [])
+    assert not any(r["title"] == "Wall y+" for r in euler["rows"])  # never a y+ row for an inviscid run
+
+
+def test_pictures_frame_the_body_and_follow_chat_commands(tmp_path):
+    from aeroflowsim.chat.post_commands import parse as post_parse, zoom_box
+    assert post_parse("temperature with 20 levels", ["T", "M"]) == {"field": "T", "lines": True, "n_levels": 20}
+    assert post_parse("zoom on the nose")["zoom"] == "nose"
+    assert post_parse("show Cp along the wall", ["Cp"])["plot"] == "wall"
+    assert post_parse("no streamlines")["streamlines"] is False
+    assert post_parse("export tecplot")["export"] == "tecplot"
+    assert post_parse("pressure ratio of 3", ["p"]) is None
+    session, host = chat(tmp_path)
+    session.send("nose cone of diameter 1 m and length 1 m at Mach 2")
+    quick(host, 100)
+    press(session, "question", "Use these values")
+    press(session, "plan", "Run")
+    mesh = host.project.load_mesh()
+    box = zoom_box(mesh, "body")
+    span = mesh.nodes[:, 0].max() - mesh.nodes[:, 0].min()
+    assert box is not None and (box[1] - box[0]) < 0.15 * span      # about 3 body lengths, not 40 m of air
+    for text, check in [("show the Mach number", lambda d: d["scene"]["field"] == "M" and d["scene"]["mirror"]),
+                        ("temperature with 20 levels", lambda d: d["scene"]["field"] == "T"
+                         and d["scene"]["contour_lines"] and d["scene"]["n_levels"] == 20),
+                        ("streamlines", lambda d: d["scene"]["streamlines"] and d["scene"]["stream_points"]),
+                        ("zoom on the nose", lambda d: d["zoom"] == "nose" and d["scene"]["field"] == "T")]:
+        data = session.send(text)[-1].data
+        assert check(data), text
+        png, _title = answers.picture(host.project, "contour", None, data["snapshot"], host.units, data["scene"],
+                                      data["zoom"])
+        assert png[:4] == b"\x89PNG"
+    assert session.send("Cp along the wall")[-1].data["kind"] == "wall"
+    for kind in ("csv", "vtu", "tecplot", "png"):
+        path = Path(session.send(f"export {kind}")[-1].data["paths"][0])
+        assert path.is_file() and path.stat().st_size > 1000, kind
+    assert "rho" in Path(session.send("export csv")[-1].data["paths"][0]).read_text()   # the fields, not only x, y
+
+
+def test_the_wall_y_plus_fix_button_remeshes_after_a_plan_card(tmp_path):
+    session, host = chat(tmp_path)
+    session.send("nose cone of diameter 1 m and length 1 m at Mach 2")
+    press(session, "question", "Use these values")
+    host.apply_inputs({"flow_model": "Spalart-Allmaras", "inflation": True, "first_layer_height": 1e-3}, "too high")
+    n = len(session.messages)
+    session.act("wall_layers", {}, "Re-mesh for y+ about 1")
+    plan = last(session, "plan").data
+    assert len(session.messages) > n and plan["note"].startswith("Re-mesh with inflation layers for y+ about 1")
+    rows = {r["key"]: r for r in plan["rows"]}
+    assert rows["first_layer_height"]["source"] == "rule" and host.project.values["first_layer_height"] < 1e-4
+    assert "result" not in [m.kind for m in session.messages[n:]]          # a plan card first, nothing ran

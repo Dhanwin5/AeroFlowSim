@@ -8,6 +8,8 @@ For the chat's project it lists
   * the inputs that matter to the user (the key inputs, the geometry numbers, the mesh choices), each with its value
     in the display units and WHERE IT CAME FROM: "your text", "you chose", "default", "smart rule" or "earlier";
     defaults the user did not set are listed openly, never hidden;
+  * the flow model (physics: always a row), and EVERY other input that differs from the template's default as its own
+    row with its source (so the card shows everything that will run differently from the defaults);
   * how many other (technical) inputs stay at the template's defaults;
   * the input problems that block the run (the same check as the workbench);
   * smart-rule suggestions with their reasons (aeroflowsim/smart_rules.py), never applied by themselves;
@@ -51,7 +53,20 @@ def plan_inputs(case, values) -> list:
             out.append(p)
         elif p.step == "mesh" and p.type == "choice" and group == "mesh":
             out.append(p)                                    # mesh type, preset: the user should see them
+        elif p.name in PHYSICS_INPUTS:
+            out.append(p)                                    # the physics that runs: never only in "other settings"
     return out
+
+
+PHYSICS_INPUTS = ("flow_model",)
+
+
+def changed_inputs(case, values, listed) -> list:
+    """Shown inputs not on the card yet whose value differs from the template's default (schema order)."""
+    params = case.parameters()
+    base = defaults(params)
+    return [p for p in params if p.name not in listed and is_shown(p, values, params)
+            and p.type not in ("file", "boundaries", "tag_map", "text") and values.get(p.name) != base.get(p.name)]
 
 
 ROUGH_S_PER_CELL_ITERATION = {1: 1.5e-6, 2: 3e-6, 3: 8e-6}      # [s] the AI connector's numbers (api.py)
@@ -111,9 +126,32 @@ def blocking_problems(project) -> dict:
     return problems
 
 
+def plan_suggestions(project, changes=None, mesh_for_rules=None, prefix="") -> list:
+    """The smart rules' suggestions for the run (or, with `changes`, for a run with those inputs changed, e.g. the
+    next value of a series), as JSON-able dicts with the button text and what comes with them (wall layers)."""
+    from aeroflowsim.api import _plain
+    from aeroflowsim.smart_rules import numerics_suggestions, wall_layers
+    case, values = project.case, project.values
+    params = {**project.params(), **(changes or {})}
+    try:
+        found = [{"title": s.title, "text": s.text, "reason": prefix + s.reason, "inputs": dict(s.inputs)}
+                 for s in numerics_suggestions(case, params, mesh_for_rules)
+                 if s.kind == "input" and s.inputs and any(values.get(k) != v for k, v in s.inputs.items())]
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return []
+    for s in found:
+        s["inputs"] = _plain(s["inputs"])
+        if "flow_model" in s["inputs"]:
+            layers, why = wall_layers(case, {**params, **s["inputs"], "inflation": False})
+            if layers:
+                s["also"] = why
+        s["button"] = ("Use " + ", ".join(str(v) for v in s["inputs"].values()) if len(s["inputs"]) == 1
+                       else f"Apply: {s['title']}")
+    return found
+
+
 def build_plan(project, sources: dict, prefs=None, mesh_for_rules=None) -> dict:
     """The data of a plan card (JSON-able). sources: {input key: (source id, reason)} of this chat."""
-    from aeroflowsim.smart_rules import numerics_suggestions
     case, values = project.case, project.values
     base = defaults(case.parameters())
     rows = []
@@ -123,19 +161,18 @@ def build_plan(project, sources: dict, prefs=None, mesh_for_rules=None) -> dict:
         rows.append({"key": p.name, "label": p.label, "value": text, "unit": unit, "source": source,
                      "source_text": SOURCES.get(source, source), "reason": reason, "group": p.group or ""})
     listed = {r["key"] for r in rows}
+    for p in changed_inputs(case, values, listed):
+        source, reason = sources.get(p.name, ("earlier", ""))
+        text, unit = value_text(p, values.get(p.name), prefs)
+        rows.append({"key": p.name, "label": p.label, "value": text, "unit": unit, "source": source,
+                     "source_text": SOURCES.get(source, source), "reason": reason, "group": "Changed settings"})
+    listed = {r["key"] for r in rows}
     params = case.parameters()
     others = [p for p in params if p.name not in listed and is_shown(p, values, params) and p.type != "boundaries"]
-    changed = [p.label for p in others if values.get(p.name) != base.get(p.name)]
+    changed = []
     problems = blocking_problems(project)
-    try:
-        suggestions = [{"title": s.title, "text": s.text, "reason": s.reason, "inputs": dict(s.inputs)}
-                       for s in numerics_suggestions(case, project.params(), mesh_for_rules)
-                       if s.kind == "input" and s.inputs and any(values.get(k) != v for k, v in s.inputs.items())]
-    except (ValueError, KeyError, TypeError, AttributeError):
-        suggestions = []
+    suggestions = plan_suggestions(project, mesh_for_rules=mesh_for_rules)
     from aeroflowsim.api import _plain
-    for s in suggestions:
-        s["inputs"] = _plain(s["inputs"])
     return {"template": case.name, "title": case.title, "rows": rows,
             "others": {"count": len(others), "changed": changed},
             "problems": problems, "suggestions": suggestions[:4], "estimate": estimate(project),

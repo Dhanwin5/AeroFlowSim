@@ -7,7 +7,11 @@
     {"intent": "new_case" | "change_inputs" | "run" | "ask_result" | "explain" | "other",
      "template": <a template of the chat, or null>,
      "proposals": [{"field": ..., "value": ..., "unit": ..., "reason": ...}, ...],
-     "result_request": {"kind": <one of catalogue.KINDS, or null>, "field": <a field of the result, or null>}}
+     "result_request": {"kind": <one of catalogue.KINDS, or null>, "field": <a field of the result, or null>},
+     "series": null | {"field": ..., "values": [...], "unit": ...}}           (optional key)
+
+A SERIES is several values of one input, one run each ("at Mach 1 and Mach 3"). Every value goes through the same
+review as a proposal (traced to the text with its written unit); at most MAX_SERIES runs.
 
 A local model is FORCED to write exactly this layout (`layout()` is given to the server as its answer format), and
 `parse()` throws away anything else as a whole. Then `review()` checks every part the way the assistant checks its
@@ -24,7 +28,9 @@ from aeroflowsim.chat.catalogue import KINDS, asked_numbers, traceable_template
 
 INTENTS = ("new_case", "change_inputs", "run", "ask_result", "explain", "other")
 KEYS = {"intent", "template", "proposals", "result_request"}
+OPTIONAL = {"series"}
 MAX_TEXT = 100_000
+MAX_SERIES = 12                 # runs of one series without an extra confirmation (and at most)
 
 
 class IntentError(ValueError):
@@ -40,6 +46,7 @@ class RawIntent:
     proposals: list = dc_field(default_factory=list)       # assistant.proposal.Proposal
     kind: str | None = None
     field: str | None = None
+    series: dict | None = None      # {"field", "values": [numbers], "unit"} as written; None: no series
 
 
 @dataclass
@@ -53,6 +60,7 @@ class Intent:
     field: str | None = None
     numbers: list = dc_field(default_factory=list)          # key-number names asked about (from the text, by rules)
     notes: list = dc_field(default_factory=list)            # what was refused or not understood, for the user
+    series: dict | None = None      # reviewed: {"field", "label", "values": [SI values], "texts": [as written]}
 
 
 def layout(templates, fields, result_fields) -> dict:
@@ -67,8 +75,15 @@ def layout(templates, fields, result_fields) -> dict:
                            "result_request": {"type": "object",
                                               "properties": {"kind": nullable(KINDS),
                                                              "field": nullable(result_fields or [])},
-                                              "required": ["kind", "field"], "additionalProperties": False}},
-            "required": sorted(KEYS), "additionalProperties": False}
+                                              "required": ["kind", "field"], "additionalProperties": False},
+                           "series": {"anyOf": [{"type": "null"}, {
+                               "type": "object",
+                               "properties": {"field": {"enum": sorted(set(fields or ["none"]))},
+                                              "values": {"type": "array", "items": {"type": "number"},
+                                                         "maxItems": MAX_SERIES},
+                                              "unit": {"type": "string"}},
+                               "required": ["field", "values", "unit"], "additionalProperties": False}]}},
+            "required": sorted(KEYS | OPTIONAL), "additionalProperties": False}
 
 
 def parse(text) -> RawIntent:
@@ -80,7 +95,7 @@ def parse(text) -> RawIntent:
         data = json.loads(text)
     except ValueError:
         raise IntentError("The answer was not valid JSON; it was discarded.") from None
-    if not isinstance(data, dict) or set(data) != KEYS:
+    if not isinstance(data, dict) or not KEYS <= set(data) <= KEYS | OPTIONAL:
         raise IntentError("The answer did not have the intent layout; it was discarded.")
     intent, template, request = data["intent"], data["template"], data["result_request"]
     if intent not in INTENTS:
@@ -96,7 +111,49 @@ def parse(text) -> RawIntent:
         proposals = parse_provider_json(json.dumps({"proposals": data["proposals"]}))
     except AssistantError as error:
         raise IntentError(str(error)) from None
-    return RawIntent(intent, template, proposals, kind, name)
+    series = data.get("series")
+    if series is not None:
+        if (not isinstance(series, dict) or set(series) != {"field", "values", "unit"}
+                or not isinstance(series["field"], str) or not isinstance(series["values"], list)
+                or not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in series["values"])
+                or not isinstance(series["unit"], (str, type(None)))):
+            raise IntentError("The series did not have the form {field, values, unit}; the answer was discarded.")
+    return RawIntent(intent, template, proposals, kind, name, series)
+
+
+def review_series(raw_series, text, context, from_model=False):
+    """(series or None, notes): every value of a series reviewed like a proposal of its input.
+
+    The input must be a number input of the template; each value is traced to the text with its written unit; at
+    least 2 and at most MAX_SERIES distinct values. Returns {"field", "label", "values": [SI], "texts": [display]}."""
+    from aeroflowsim.assistant.proposal import Proposal
+    from aeroflowsim.assistant.review import review_proposals
+    if not raw_series or context is None:
+        return None, []
+    name = raw_series.get("field")
+    params = {p.name: p for p in context.editable()}
+    p = params.get(name)
+    if p is None or not p.is_number:
+        return None, [f"A series of '{name}' is not possible: it is not a number input of this template."]
+    items = raw_series.get("values") or []
+    if len(items) > MAX_SERIES:
+        return None, [f"A series of {len(items)} runs is more than {MAX_SERIES}: split it, or use the workbench."]
+    values, texts, notes = [], [], []
+    for item in items:
+        number, unit, reason = item if isinstance(item, tuple) else (item, raw_series.get("unit") or "", "")
+        checked = review_proposals(context, [Proposal(name, number, unit, reason or "series")],
+                                   from_model=from_model, text=text)
+        row = checked.rows[0] if checked.rows else None
+        new = row.new if row is not None else (context.values.get(name) if name in checked.unchanged else None)
+        if new is None:
+            notes += [r.message for r in checked.rejected] or [f"{p.label}: {number} {unit} was not accepted."]
+            return None, notes
+        if new not in values:
+            values.append(new)
+            texts.append(f"{number:g} {unit}".strip() if isinstance(number, (int, float)) else str(number))
+    if len(values) < 2:
+        return None, notes
+    return {"field": name, "label": p.label, "values": values, "texts": texts}, notes
 
 
 def review(raw: RawIntent, text: str, *, context=None, catalogue=None, result_fields=(), from_model=False) -> Intent:
@@ -121,4 +178,15 @@ def review(raw: RawIntent, text: str, *, context=None, catalogue=None, result_fi
         intent = "other" if not kind else "ask_result"
     if intent == "ask_result" and kind is None:
         kind = "numbers"
-    return Intent(intent, template, checked, kind, name, asked_numbers(text), notes)
+    series, series_notes = review_series(raw.series, text, context, from_model)
+    notes += series_notes
+    if series is not None and checked is not None and not any(r.name == series["field"] for r in checked.rows):
+        # the series' first value is the first run: make sure it is applied like a proposal
+        from aeroflowsim.assistant.review import ReviewRow
+        p = next(q for q in context.editable() if q.name == series["field"])
+        if context.values.get(p.name) != series["values"][0]:
+            checked.rows.append(ReviewRow(p.name, p.label, p.unit, context.values.get(p.name), series["values"][0],
+                                          "the first value of the series", series["texts"][0]))
+    if series is not None and intent in ("other", "ask_result", "explain"):
+        intent = "change_inputs"
+    return Intent(intent, template, checked, kind, name, asked_numbers(text), notes, series)

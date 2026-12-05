@@ -18,6 +18,12 @@ A follow-up ("now at 30 bar") changes the same project's inputs (one chat = one 
 chat is kept as a snapshot "Chat run N" (post/snapshots.py), so earlier runs stay comparable, their pictures can be
 drawn again, and old results are never shown as current.
 
+What runs is exactly what the last plan card showed: Run compares the project's inputs with that card's values and
+shows a new card instead of running when anything changed (e.g. in the workbench). A viscous flow model brings its
+wall layers with it (smart_rules.wall_layers), as rows of the card. A SERIES ("at Mach 1 and Mach 3") is one plan card
+with one run per value, run one after another on the same project (Stop ends the series after nothing more is
+started; each run is kept as a snapshot), then a comparison table and a picture per run.
+
 Every card is a Message (store.py) and is appended to <project>/chat.jsonl, except the live progress card.
 """
 
@@ -91,6 +97,18 @@ class Host:
         brains.BrainCancelled); here it simply waits."""
         return brain.read(text, state)
 
+    def later(self, work):
+        """Do `work` (the next run of a series) once the current job has fully ended. The GUI waits for its event
+        loop; here it is done at once."""
+        work()
+
+    def post(self, command, sol=None):
+        """Show a post-processing command (chat/post_commands.py) in the host's interactive results view; returns
+        None or a message why not. Headless: nothing to show (the chat's picture card is drawn off-screen)."""
+        if command.get("tab"):
+            return f"The {command['tab']} tab is in the Results panel of the desktop app."
+        return None
+
 
 @dataclass
 class EndedTask:
@@ -122,6 +140,9 @@ class ChatSession:
         self.progress = None            # the live progress Message
         self.problems = []              # lines of chat.jsonl that could not be read
         self.reported = set()           # fingerprints of workbench results already mentioned
+        self.series = None              # {"field", "label", "values", "texts", "index", "runs", "active"}
+        self.view = None                # the last 2D contour picture card's data (scene, zoom, snapshot)
+        self.plan_values = None         # the values of the last plan card: what Run runs
 
     # ------------------------------------------------------------------------------ state
 
@@ -145,11 +166,21 @@ class ChatSession:
         self.log = ChatLog(project.folder)
         self.messages = self.log.load()
         self.problems = list(self.log.problems)
+        self.series, self.plan_values = None, None
         for m in self.messages:
             if m.kind == "plan":
                 self.sources = {k: tuple(v) for k, v in m.data.get("sources", {}).items()}
+                self.series = dict(m.data["series"]) if m.data.get("series") else None
+                self.plan_values = m.data.get("values")
+            if m.kind == "result" and self.series is not None and m.data.get("new") \
+                    and (m.data.get("record") or {}).get("series"):
+                self.series["runs"] = sorted(set(self.series.get("runs", [])) | {m.data["record"]["run"]})
+            if m.kind == "series":
+                self.series = None                      # that series is finished
             if m.kind in ("plan", "result") and m.data.get("values"):
                 self.last_values = m.data["values"]
+        if self.series is not None:
+            self.series["active"] = False               # a series is never resumed by itself: "Continue the series"
         if not self.messages:
             self.last_values = dict(project.values)
         return self.sync()
@@ -269,19 +300,40 @@ class ChatSession:
         if first and (intent.numbers or intent.kind in answers.PICTURE_KINDS):
             self.asked = {"numbers": intent.numbers, "kind": intent.kind, "field": intent.field}
         rows = intent.review.rows if intent.review is not None else []
+        if intent.review is not None:                   # a value from the text equal to the current one: still traced
+            reasons = {pr.field: pr.reason for pr in raw.proposals} if not brain.from_model else {}
+            for name in intent.review.unchanged:
+                self.sources[name] = ("text", reasons.get(name) or "from your text")
+        if intent.series is not None:
+            self.series = {**intent.series, "index": 0, "runs": [], "active": False}
+            self.sources[intent.series["field"]] = ("text", "series: " + ", ".join(intent.series["texts"]))
         if rows:
             values = {r.name: r.new for r in rows}
             for r in rows:
                 self.sources[r.name] = ("text", r.reason if (not brain.from_model or r.name in rescued)
                                         else "from your text")
+            if intent.series is not None:
+                self.sources[intent.series["field"]] = ("text", "series: " + ", ".join(intent.series["texts"]))
             self.host.apply_inputs(values, "Chat: " + text[:60])
+            self._wall_layers()
+        elif intent.series is not None and not first:
+            self._plan(note=self._kept_note())
+            return
         if notes:
             self.say("Not used: " + " ".join(dict.fromkeys(notes)), level="warning",
                      actions=[action("Set up local AI", "setup_ai")] if setup else [])
         if first:
             self._ask_missing({r.name for r in rows})
             return
+        if not rows and intent.series is None and state.has_result:
+            from aeroflowsim.chat.post_commands import parse as post_command
+            cmd = post_command(text, state.result_fields)
+            if cmd is not None and intent.intent not in ("run", "new_case") and intent.kind not in ("trust", "compare"):
+                self._post({"command": cmd})
+                return
         if rows:
+            if intent.series is None and self.series is not None and self.series["field"] in values:
+                self.series = None                      # a new single value replaces the series
             self._plan(note=self._kept_note())
         elif intent.intent == "run":
             self._run()
@@ -391,9 +443,20 @@ class ChatSession:
             for k in values:
                 self.sources[k] = ("rule", args.get("reason", ""))
             self.host.apply_inputs(values, "Chat: smart-rule suggestion")
+            self._wall_layers()
             self._plan()
         elif name == "run":
             self._run(bool(args.get("fresh")))
+        elif name == "series_continue":
+            self._series_next(start=True)
+        elif name == "wall_layers":
+            self._wall_layers(force=True)
+            self._plan(note="Re-mesh with inflation layers for y+ about 1 (the smart rule's first-layer height). "
+                            + self._kept_note(same_mesh=False))
+        elif name == "post":
+            self._post(args)
+        elif name == "explain":
+            self._explain(str(args.get("text", "")))
         elif name == "stop":
             self.host.stop()
         elif name == "cancel":
@@ -435,6 +498,7 @@ class ChatSession:
         changed = {k: v for k, v in new.items() if k in params and p.values.get(k) != v}
         if changed:
             self.host.apply_inputs(changed, "Chat: your choice")
+            self._wall_layers()
         self._plan()
 
     def _edit(self):
@@ -460,16 +524,60 @@ class ChatSession:
 
     # ------------------------------------------------------------------------------ plan and run
 
+    def _wall_layers(self, force=False):
+        """A viscous flow model needs a mesh that resolves the wall: apply the smart rule's inflation layers (first
+        cell for y+ about 1) with the model, as rows of the plan card. force: also when layers are already on (the
+        trust panel's "Re-mesh for y+ about 1" button). Returns the applied inputs."""
+        from aeroflowsim.smart_rules import wall_layers
+        p = self.project
+        if p is None:
+            return {}
+        params = p.params()
+        if params.get("inflation") and not force:
+            return {}
+        inputs, reason = wall_layers(p.case, params)
+        changed = {k: v for k, v in inputs.items() if p.values.get(k) != v}
+        if changed:
+            for k in inputs:
+                self.sources[k] = ("rule", reason)
+            self.host.apply_inputs(changed, "Chat: wall layers for the viscous model")
+        return changed
+
     def _plan(self, note=""):
         p = self.project
         data = build_plan(p, self.sources, self.host.units)
         data["sources"] = {k: list(v) for k, v in self.sources.items()}
         data["note"] = note
         est = data["estimate"]
-        run_label = "Run" if not est.get("long") else f"Run (may take up to {est['minutes_at_most']:.0f} min)"
+        series = self.series if self.series is not None and not self.series.get("runs") else None
+        if series is not None and p.values.get(series["field"]) != series["values"][0]:
+            series = None                               # the input was changed since: no longer this series
+            self.series = None
+        if series is not None:
+            count = len(series["values"])
+            total = est.get("minutes_at_most")
+            data["series"] = {k: series[k] for k in ("field", "label", "values", "texts")}
+            data["series"].update(index=0, runs=[])
+            together = ("" if not total else f"; together under {max(count * total, 1):.0f} min" if count * total < 1
+                        else f"; together up to about {count * total:.0f} min at most")
+            data["series_text"] = (f"{count} runs: " + ", ".join(f"{series['label']} {t}" for t in series["texts"])
+                                   + together
+                                   + ". One run after another on the same project; each is kept for comparison.")
+            run_label = f"Run {count} runs"
+            # the smart rules for EVERY run of the series (a strong-shock start for Mach 3 is not needed at Mach 1)
+            from aeroflowsim.chat.plan import plan_suggestions
+            titles = {x["title"] for x in data["suggestions"]}
+            for value, text in zip(series["values"][1:], series["texts"][1:]):
+                for extra in plan_suggestions(p, {series["field"]: value}, prefix=f"For {series['label']} {text}: "):
+                    if extra["title"] not in titles:
+                        titles.add(extra["title"])
+                        data["suggestions"].append(extra)
+        else:
+            run_label = "Run" if not est.get("long") else f"Run (may take up to {est['minutes_at_most']:.0f} min)"
         data["actions"] = ([action(run_label, "run")] if p.case.has_solver and not data["problems"] else []) + [
             action("Edit", "edit"), action("Open in workbench", "workbench", step="setup")]
         self.last_values = data["values"]
+        self.plan_values = data["values"]
         self._add(Message("app", "plan", data))
 
     def _run(self, fresh=False):
@@ -481,13 +589,25 @@ class ChatSession:
             self.say("A job is already running (meshing or solving); wait for it or stop it.",
                      actions=[action("Stop", "stop")])
             return
+        from aeroflowsim.api import _plain
         from aeroflowsim.chat.plan import blocking_problems
+        if self.plan_values is not None and _plain(dict(p.values)) != self.plan_values and not self.running \
+                and not (self.series or {}).get("active"):
+            # What runs is exactly what the user saw on the last plan card: anything changed since (workbench, an
+            # earlier card's button) gets a new card first.
+            self.say("The inputs changed since the last plan. Here is the plan with the current inputs:", level="warning")
+            self._plan()
+            return
         problems = blocking_problems(p)
         if problems:
             self.say("Fix these first: " + "; ".join(f"{k}: {m}" for k, m in problems.items()),
                      level="error", actions=[action("Edit", "edit"), action("Open in workbench", "workbench",
                                                                             step="geometry")])
             return
+        if self.series is not None and not self.series.get("active") and not self.series.get("runs") \
+                and p.values.get(self.series["field"]) == self.series["values"][0]:
+            self.series.update(active=True, index=0, runs=[])
+            fresh = True
         self._start_progress()                        # before: a synchronous host ends the run inside start_run
         error = self.host.start_run(fresh)
         if error:
@@ -542,8 +662,17 @@ class ChatSession:
                          actions=[action("Open in workbench", "workbench", step="mesh")])
             return self._since(n0)
         self._end_progress()
+        series = self.series if self.series is not None and self.series.get("active") else None
+        if status != "finished" and series is not None:
+            series["active"] = False                    # Stop / Cancel / a failure ends the series here
         if status == "finished":
             self._finished()
+            if series is not None:
+                if self.runs and self.runs[-1].get("status") == "stopped":     # Stop on a 2D run keeps its flow
+                    series["active"] = False
+                    self._series_ended(series)
+                else:
+                    self._series_next()
         elif status == "stopped":
             self.say("Stopped. A 1D run keeps no partial result; the previous result (if any) is unchanged.",
                      actions=[action("Run again", "run")])
@@ -553,7 +682,78 @@ class ChatSession:
         else:
             self.say(f"The run failed: {task.error}", level="error",
                      actions=[action("Open in workbench", "workbench", step="run"), action("Run again", "run")])
+        if status != "finished" and series is not None:
+            self._series_ended(series)
         return self._since(n0)
+
+    def _series_ended(self, series):
+        """Stop / Cancel / a failure ended a series: say what did not run, offer to carry on."""
+        done = [r for r in self.runs if r["run"] in series.get("runs", []) and r.get("status") == "converged"]
+        left = series["texts"][len(series.get("runs", [])):]
+        stopped = "" if len(done) == len(series.get("runs", [])) else " (the last one was stopped before converging)"
+        self.say(f"The series ended after {len(series.get('runs', []))} of {len(series['values'])} runs{stopped}. "
+                 f"Not run: {series['label']} " + ", ".join(left) + ".", level="warning",
+                 actions=[action("Continue the series", "series_continue")]
+                 + ([action("Compare the runs so far", "result", kind="series")] if series.get("runs") else []))
+
+    # ------------------------------------------------------------------------------ series
+
+    def _series_next(self, start=False):
+        """After a run of a series: the next value (applied, then run once the job has fully ended), or the series
+        answer when all ran. start: "Continue the series" after a stop (the next value not run yet)."""
+        series = self.series
+        if series is None:
+            return
+        done = len(series.get("runs", []))
+        if done >= len(series["values"]):
+            self._series_answer()
+            return
+        if self.host.busy():
+            self.say("A job is already running (meshing or solving); wait for it or stop it.",
+                     actions=[action("Stop", "stop")])
+            return
+        value = series["values"][done]
+        self.sources[series["field"]] = ("text", f"series run {done + 1} of {len(series['values'])}")
+        if self.project.values.get(series["field"]) != value:
+            self.host.apply_inputs({series["field"]: value}, f"Chat: series {series['label']} {series['texts'][done]}")
+        from aeroflowsim.api import _plain
+        self.plan_values = self.last_values = _plain(dict(self.project.values))
+        series["active"] = True
+        if start or done:
+            self.say(f"Series run {done + 1} of {len(series['values'])}: {series['label']} {series['texts'][done]}.")
+
+        def go():
+            self._start_progress()
+            error = self.host.start_run(True)          # every run of a series starts from the free stream
+            if error:
+                self._end_progress()
+                series["active"] = False
+                self.say(error, level="error", actions=[action("Continue the series", "series_continue")])
+        self.host.later(go)
+
+    def _series_answer(self, series=None):
+        """The series' answer: a table of the key numbers of every run, then a picture per run (framed on the body)."""
+        series = series or self.series
+        if series is None:
+            return
+        by_run = {r["run"]: r for r in self.runs}
+        records = [by_run[n] for n in series.get("runs", []) if n in by_run]
+        if not records:
+            return
+        data = answers.series_table(records, series, self.host.units, (self.asked or {}).get("numbers") or [])
+        self._add(Message("app", "series", data))
+        kind = (self.asked or {}).get("kind")
+        field = (self.asked or {}).get("field")
+        if kind not in answers.PICTURE_KINDS:
+            kind, field = "contour", None
+        for r in records:
+            if kind in answers.available_pictures(self.project, r.get("snapshot")):
+                self._picture(kind, field or ("M" if kind == "contour" else None), r)
+        if len(records) == len(series["values"]):
+            self.series = None
+            self.asked = None
+        else:
+            series["active"] = False
 
     def _end_progress(self):
         self.running = False
@@ -576,11 +776,20 @@ class ChatSession:
             snapshot = None
         record = answers.run_record(p, payload, number, snapshot)
         record["mesh_inputs"] = [q.name for q in p.case.parameters() if q.step == "mesh"]
+        series = self.series if self.series is not None and self.series.get("active") else None
+        if series is not None:
+            k = len(series.get("runs", []))
+            record["series"] = {"field": series["field"], "label": series["label"],
+                                "text": series["texts"][k] if k < len(series["texts"]) else ""}
+            series.setdefault("runs", []).append(number)
         mesh = p.load_mesh()
         record["dim"] = int(getattr(mesh, "dim", 1))
         asked = (self.asked or {}).get("numbers") or []
         self._result(record, asked, new=True)
-        self._trust(payload, asked)
+        if series is None or len(series["runs"]) >= len(series["values"]):
+            self._trust(payload, asked)                 # a series: once, for its last run (each run has its row)
+        if series is not None:
+            return                                      # pictures and the comparison come with the series answer
         kind = (self.asked or {}).get("kind")
         if kind in answers.PICTURE_KINDS:
             self._picture(kind, (self.asked or {}).get("field"), record)
@@ -618,11 +827,99 @@ class ChatSession:
         data["run"] = self.runs[-1]["run"] if self.runs else None
         self._add(Message("app", "trust", data))
 
-    def _picture(self, kind, name, record=None):
+    def _picture(self, kind, name, record=None, scene=None, zoom=None, text=""):
+        """A picture card. 2D contours carry the Scene (the Results workspace's own settings) and the zoom, so the
+        card, a later "zoom on the nose" or "20 levels", the interactive Results panel and Export all show the same."""
         record = record or (self.runs[-1] if self.runs else {})
-        self._add(Message("app", "picture", {"kind": kind, "field": name, "snapshot": record.get("snapshot"),
-                                             "run": record.get("run"),
-                                             "actions": [action("Open in workbench", "workbench", step="results")]}))
+        data = {"kind": kind, "field": name, "snapshot": record.get("snapshot"), "run": record.get("run"),
+                "actions": [action("Open in workbench", "workbench", step="results")]}
+        if kind == "contour" and record.get("dim", 2) > 1:
+            from aeroflowsim.gui.results_logic import Scene
+            mesh = self.project.load_mesh() if self.project is not None else None
+            if scene is None:
+                last = self._last_picture()             # a new field keeps the display settings, as the workbench does
+                if last is not None:
+                    from aeroflowsim.chat.post_commands import apply
+                    scene, zoom = apply(last["scene"], {"field": name or "M"}), zoom or last.get("zoom")
+            data["scene"] = scene or Scene(field=name or "M", mirror=bool(getattr(mesh, "axisymmetric", False))).to_dict()
+            data["zoom"] = zoom or "body"
+            data["text"] = text
+            data["actions"] = ([action("Show in the Results panel", "post", show=True)] + data["actions"])
+            self.view = data
+        message = self._add(Message("app", "picture", data))
+        if kind == "contour" and "scene" in data:
+            self.host.post({"scene": data["scene"], "zoom": data["zoom"], "snapshot": data["snapshot"]})
+        return message
+
+    def _last_picture(self):
+        """The last 2D contour card of this chat (the picture a command like "20 levels" changes)."""
+        return next((m.data for m in reversed(self.messages) if m.kind == "picture" and m.data.get("scene")), None)
+
+    def _post(self, args):
+        """A post-processing command (chat/post_commands.py) or a button of a picture card."""
+        from aeroflowsim.chat import post_commands as post
+        p = self.project
+        if p is None or p.load_results() is None:
+            self.say("There is no result yet. Run it first; then pictures, plots and exports work here.",
+                     actions=[action("Show the plan", "plan"), action("Run", "run")])
+            return
+        last = self._last_picture()
+        if args.get("show"):
+            if last is None:
+                self._picture("contour", "M")
+            else:
+                self.host.post({"scene": last["scene"], "zoom": last.get("zoom", "body"), "snapshot": last["snapshot"],
+                                "show": True})
+            return
+        cmd = args.get("command") or {}
+        if cmd.get("export"):
+            kind = cmd["export"]
+            try:
+                if kind == "report":
+                    paths = answers.report(p, self.host.units)
+                elif kind == "png":
+                    paths = [answers.export_picture(p, last or {"kind": "contour", "field": "M"}, self.host.units)]
+                else:
+                    paths = [answers.export(p, kind)]
+            except (ValueError, OSError) as error:
+                self.say(str(error), level="error")
+                return
+            texts = {"csv": "Exported (CSV, cell values)", "vtu": "Exported for ParaView (VTU)",
+                     "tecplot": "Exported for Tecplot (ASCII .dat)", "png": "Picture saved (PNG)",
+                     "report": "Report written (HTML)"}
+            self._add(Message("app", "file", {"text": texts[kind], "paths": [str(x) for x in paths],
+                                              "actions": [action("Open", "open", path=str(paths[0])),
+                                                          action("Show folder", "open", path=str(paths[0].parent))]}))
+            return
+        if cmd.get("plot"):
+            self._answer(cmd["plot"], cmd.get("field"))
+            return
+        if cmd.get("tab"):
+            error = self.host.post({"tab": cmd["tab"]})
+            self.say(error or f"The {cmd['tab']} tab of the Results panel is open (the same tools as the workbench's "
+                              "Results step).", level="warning" if error else "info")
+            return
+        changes = {k: v for k, v in cmd.items() if k not in ("probe",)}
+        if not changes:
+            if cmd.get("probe"):
+                self.say("Move the mouse over the picture in the Results panel to read the values there; a click "
+                         "probes the point (every field), a right-click offers a line probe.",
+                         actions=[action("Show in the Results panel", "post", show=True)])
+            return
+        if last is None:                                # the first picture: an axisymmetric result is mirrored
+            from aeroflowsim.gui.results_logic import Scene
+            base = Scene(mirror=bool(getattr(p.load_mesh(), "axisymmetric", False))).to_dict()
+        else:
+            base = last["scene"]
+        scene = post.apply(base, changes)
+        zoom = changes.get("zoom") or (last or {}).get("zoom") or "body"
+        if scene.get("streamlines") and not scene.get("stream_points") and not scene.get("stream_seeds"):
+            mesh = p.load_mesh()
+            scene["stream_points"] = post.default_seeds(mesh, post.zoom_box(mesh, zoom, scene.get("mirror")),
+                                                        max(int(scene.get("stream_n", 30)), 10))
+        record = next((r for r in self.runs if r.get("snapshot") == (last or {}).get("snapshot")), None)
+        self._picture("contour", scene.get("field"), record, scene, zoom,
+                      text=post.describe(changes, answers.FIELD_TITLES))
 
     # ------------------------------------------------------------------------------ answers
 
@@ -631,6 +928,11 @@ class ChatSession:
         payload = p.load_results() if p is not None else None
         if kind in ("finer_mesh",):
             self._finer_mesh()
+            return
+        if kind == "validation":
+            from aeroflowsim.chat.trust import validation_details
+            rows = validation_details(p.case.name) if p is not None else []
+            self._add(Message("app", "validation", {"template": p.case.title if p is not None else "", "cases": rows}))
             return
         if payload is None:
             self.asked = {"numbers": list(numbers), "kind": kind, "field": name}
@@ -658,6 +960,14 @@ class ChatSession:
             self._picture(kind, name, record)
         elif kind == "trust":
             self._trust(payload, numbers)
+        elif kind == "series":
+            last = next((m.data for m in reversed(self.messages) if m.kind == "plan" and m.data.get("series")), None)
+            series = self.series or (dict(last["series"], runs=[r["run"] for r in runs if r.get("series")])
+                                     if last else None)
+            if series is None or not series.get("runs"):
+                self.say("There is no series in this chat yet. Ask e.g. \"at Mach 1 and Mach 3\".")
+                return
+            self._series_answer(series)
         elif kind == "compare":
             if len(runs) < 2:
                 self.say("There is only one run in this chat so far. Change an input (for example \"now at 30 bar\") "

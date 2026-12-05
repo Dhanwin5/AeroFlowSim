@@ -22,8 +22,13 @@ def _triangles(mesh):
 
 
 def field_picture(sol, name, cmap="turbo", mirror=False, levels=None, title=None, size=(7.0, 3.6), vmin=None,
-                  vmax=None, unit_convert=None):
-    """A matplotlib Figure of a field (light paper style). unit_convert(values, unit) -> (values, unit)."""
+                  vmax=None, unit_convert=None, box=None, n_fill=41, edges=False, streamlines=None, log=False):
+    """A matplotlib Figure of a field (light paper style). unit_convert(values, unit) -> (values, unit).
+
+    box: (xmin, xmax, ymin, ymax) [m] to show (None: the whole domain; the chat frames the body, see
+    chat/post_commands.zoom_box); n_fill: colour levels (41 = smooth, fewer = bands); edges: the mesh lines;
+    streamlines: (seeds (k, 2) [m], density) - traced through the node velocity inside the box; log: log colours."""
+    from matplotlib.colors import LogNorm
     from matplotlib.figure import Figure
     from matplotlib.tri import Triangulation
     info = field_info(sol, name)
@@ -33,34 +38,82 @@ def field_picture(sol, name, cmap="turbo", mirror=False, levels=None, title=None
         v, unit = unit_convert(v, unit)
     xy = sol.mesh.nodes[:, :2]
     tri = _triangles(sol.mesh)
+    if box is not None:                # colour range and drawing from the region shown (a body's flow, not 40 m of air)
+        x0, x1, y0, y1 = box
+        inside = ((xy[:, 0] >= x0) & (xy[:, 0] <= x1) & (np.abs(xy[:, 1]) >= (0.0 if y0 < 0 else y0))
+                  & (np.abs(xy[:, 1]) <= max(abs(y0), abs(y1))))
+        keep = inside[tri].any(axis=1)
+        if keep.any():
+            tri = tri[keep]
+        shown = v[np.unique(tri)]
+    else:
+        shown = v
+    if box is not None:                # the figure follows the frame's shape (a mirrored body is about as tall as wide)
+        height = (max(abs(box[2]), abs(box[3])) * 2.0 if mirror else box[3] - box[2]) / max(box[1] - box[0], 1e-12)
+        size = (size[0], float(np.clip(size[0] * 0.82 * height + 1.4, 2.6, 7.5)))
     fig = Figure(figsize=size, dpi=110, layout="constrained")
     fig.set_facecolor("white")
     ax = fig.add_subplot()
-    lo = float(np.nanmin(v)) if vmin is None else vmin
-    hi = float(np.nanmax(v)) if vmax is None else vmax
+    lo = float(np.nanmin(shown)) if vmin is None else vmin
+    hi = float(np.nanmax(shown)) if vmax is None else vmax
     band = max(1e-12, 1e-9 * max(abs(lo), abs(hi)))
-    if hi - lo < band:                 # a (nearly) uniform field: 41 levels in a band rounding cannot merge
+    if hi - lo < band:                 # a (nearly) uniform field: levels in a band rounding cannot merge
         hi = lo + band
-    lv = np.linspace(lo, hi, 41)
+    norm = None
+    if log and lo > 0:
+        lv = np.geomspace(lo, hi, max(int(n_fill), 2))
+        norm = LogNorm(lo, hi)
+    else:
+        lv = np.linspace(lo, hi, max(int(n_fill), 2))
     copies = [1.0, -1.0] if mirror else [1.0]
     for sign in copies:
         t = Triangulation(xy[:, 0], sign * xy[:, 1], tri)
-        cs = ax.tricontourf(t, v, levels=lv, cmap=cmap, extend="both")
-        if levels:
-            ax.tricontour(t, v, levels=levels, colors="k", linewidths=0.5)
+        cs = ax.tricontourf(t, v, levels=lv, cmap=cmap, extend="both", norm=norm)
+        if levels is not None and len(levels):
+            ax.tricontour(t, v, levels=sorted(levels), colors="k", linewidths=0.5)
+        if edges:
+            ax.triplot(t, color="k", lw=0.15, alpha=0.5)
+    from matplotlib.collections import LineCollection
     for p in sol.mesh.patches:
         f = sol.mesh.face_nodes[np.arange(p.start, p.start + p.count), :2]
         for sign in copies:
             seg = np.stack([xy[f[:, 0]], xy[f[:, 1]]], axis=1) * np.array([1.0, sign])
-            from matplotlib.collections import LineCollection
             ax.add_collection(LineCollection(seg, colors="k", linewidths=0.8))
+    if streamlines is not None:
+        _streamlines(ax, sol, tri, streamlines, box, copies)
     ax.set_aspect("equal")
+    if box is not None:
+        ax.set_xlim(box[0], box[1])
+        ax.set_ylim(-max(abs(box[2]), abs(box[3])) if mirror else box[2], box[3])
     ax.set_xlabel("x [m]")
     ax.set_ylabel("r [m]" if sol.axisymmetric else "y [m]")
     bar = fig.colorbar(cs, ax=ax, orientation="horizontal", shrink=0.7, pad=0.02)
     bar.set_label(f"{info.label} [{unit}]" if unit not in ("", "-") else info.label)
     ax.set_title(title or info.label)
     return fig
+
+
+def _streamlines(ax, sol, tri, streamlines, box, _copies):
+    """Streamlines on a regular grid (linear interpolation of the node velocity on the cells' triangles)."""
+    from matplotlib.tri import LinearTriInterpolator, Triangulation
+    seeds, density = streamlines
+    xy = sol.mesh.nodes[:, :2]
+    x0, x1, y0, y1 = box if box is not None else (xy[:, 0].min(), xy[:, 0].max(), xy[:, 1].min(), xy[:, 1].max())
+    y0 = max(y0, xy[:, 1].min())
+    t = Triangulation(xy[:, 0], xy[:, 1], tri)
+    gx, gy = np.linspace(x0, x1, 240), np.linspace(y0, y1, 160)
+    X, Y = np.meshgrid(gx, gy)
+    u = LinearTriInterpolator(t, node_values(sol, "u"))(X, Y)
+    v = LinearTriInterpolator(t, node_values(sol, "v"))(X, Y)
+    u, v = np.ma.filled(u, np.nan), np.ma.filled(v, np.nan)
+    seeds = np.asarray(seeds, dtype=float)[:, :2] if seeds is not None and len(seeds) else None
+    if seeds is not None:
+        seeds = seeds[(seeds[:, 0] > x0) & (seeds[:, 0] < x1) & (seeds[:, 1] > y0) & (seeds[:, 1] < y1)]
+    try:                                    # the upper half only (a mirrored picture: the same lines, not repeated)
+        ax.streamplot(gx, gy, u, v, density=density, color="white", linewidth=0.7, arrowsize=0.7,
+                      broken_streamlines=False, start_points=seeds if seeds is not None and len(seeds) else None)
+    except (ValueError, IndexError):
+        return
 
 
 def mesh_picture(mesh, size=(7.0, 3.2)):

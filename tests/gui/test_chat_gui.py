@@ -352,3 +352,46 @@ def test_set_up_local_ai_with_clicks_only(qtbot, window, monkeypatch):
     window.settings.setValue("assistant/provider", "rules")
     page.choose_brain()
     assert page.brain_label.text() == "Guided (no AI)"
+
+
+# ---------------------------------------------------------------------------------- tester's chat, 5 Dec 2026
+
+TESTER = "Draw a 2D nose cone of dia = 1m and length =1 and analyze them at mach 1 and mach 3"
+
+
+def test_the_testers_chat_series_framed_pictures_and_the_results_panel(qtbot, window):
+    """The whole chat without the workbench: 2 runs on one card, the table and a picture per run, the trust panel,
+    and the Results panel (the workbench's own post-processing) driven by words."""
+    page = chat(window)
+    type_message(qtbot, page, TESTER)
+    page.host.apply_inputs({"max_iter": 150, "surface_size": 0.03}, "test: short runs")
+    click(page, "question", "Use these values")
+    plan = page.card_of("plan")
+    assert any("2 runs: Mach number 1, Mach number 3" in line for line in plan.view.lines)
+    assert "Flow model" in json.dumps(plan.view.table)                    # the physics is on the card
+    click(page, "plan", "Apply: Strong-shock start")
+    click(page, "plan", "Run 2 runs")
+    qtbot.waitUntil(lambda: page.card_of("series") is not None, timeout=2 * RUN_TIMEOUT_MS)
+    wait_run(qtbot, page)
+    series = page.card_of("series")
+    assert series.view.table["headers"] == ["", "Mach number 1", "Mach number 3"]
+    assert [m.data["snapshot"] for m, _c in page.cards if m.kind == "picture"][-2:] == ["Chat run 1", "Chat run 2"]
+    assert window.project.values["mach"] == 3.0 and not window.runner.busy
+    # the Results panel: the same workspace as the workbench, framed on the body (not the 40 m far field)
+    rp = page.results_page
+    assert rp is not None and page.results_box.isVisible() and rp.post_area.isVisible()
+    view = rp.grid.views[0]
+    domain = window.mesh.nodes[:, 1].max() - window.mesh.nodes[:, 1].min()
+    assert view.plotter.camera.parallel_scale < 0.2 * domain
+    type_message(qtbot, page, "temperature with 20 levels")
+    scene = rp.display.scenes[0]
+    assert scene.field == "T" and scene.contour_lines and scene.n_levels == 20
+    framed = view.plotter.camera.parallel_scale
+    type_message(qtbot, page, "zoom on the nose")
+    assert view.plotter.camera.parallel_scale < framed
+    type_message(qtbot, page, "integrals")
+    assert rp.post_tabs.tabText(rp.post_tabs.currentIndex()) == "Reports"
+    # the workbench's own Results page is untouched by the chat's panel
+    assert window.pages["results"] is not rp
+    page.results_button.setChecked(False)
+    assert not page.results_box.isVisible()

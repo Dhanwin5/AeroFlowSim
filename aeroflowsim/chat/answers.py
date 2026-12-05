@@ -186,8 +186,12 @@ def _convert(prefs):
     return convert
 
 
-def picture(project, kind, field=None, snapshot=None, prefs=None) -> tuple[bytes, str]:
-    """(PNG bytes, title) of a picture of the project's result (or of a snapshot = an earlier run)."""
+def picture(project, kind, field=None, snapshot=None, prefs=None, scene=None, zoom=None) -> tuple[bytes, str]:
+    """(PNG bytes, title) of a picture of the project's result (or of a snapshot = an earlier run).
+
+    2D contours draw the chat's Scene (gui/results_logic.Scene as a dict: the same settings the Results workspace
+    draws: field, colouring, contour lines, colour map and range, mesh edges, streamlines, mirror) framed by
+    `zoom` (chat/post_commands.zoom_box: "body" = the body with about three body lengths around it, the default)."""
     from matplotlib.figure import Figure
     payload = _payload(project, snapshot)
     if payload is None:
@@ -298,9 +302,35 @@ def picture(project, kind, field=None, snapshot=None, prefs=None) -> tuple[bytes
         title = f"{info.label} along {where}"
         ax.set_title(title)
         return _png(fig), title
+    from aeroflowsim.chat.post_commands import default_seeds, zoom_box
+    from aeroflowsim.gui.results_logic import BANDED, RANGE_TYPED, Scene, contour_levels
+    from aeroflowsim.post.fields import field_info, node_values
     from aeroflowsim.post.pictures import field_picture
-    mirror = bool(sol.axisymmetric)
-    fig = field_picture(sol, name, mirror=mirror, unit_convert=convert)
+    sc = Scene.from_dict(scene or {"field": name, "mirror": bool(sol.axisymmetric)})
+    if field:
+        sc.field = field
+    name = sc.field
+    mirror = bool(sc.mirror) if scene is not None else bool(sol.axisymmetric)
+    box = zoom_box(mesh, zoom or "body", mirror)
+    info = field_info(sol, name)
+    values, _u = (convert(node_values(sol, name), info.unit) if convert else (node_values(sol, name), info.unit))
+    vmin = vmax = None
+    if sc.range_mode == RANGE_TYPED and sc.vmin is not None and sc.vmax is not None and sc.vmax > sc.vmin:
+        vmin, vmax = sc.vmin, sc.vmax
+    lines = None
+    if sc.contour_lines:
+        xy = mesh.nodes[:, :2]
+        inside = np.ones(len(xy), bool) if box is None else (
+            (xy[:, 0] >= box[0]) & (xy[:, 0] <= box[1]) & (xy[:, 1] <= box[3]) & (xy[:, 1] >= min(box[2], 0.0)))
+        shown = np.asarray(values)[inside] if inside.any() else np.asarray(values)
+        lines = contour_levels(sc, float(np.nanmin(shown)) if vmin is None else vmin,
+                               float(np.nanmax(shown)) if vmax is None else vmax)
+    seeds = None
+    if sc.streamlines:
+        seeds = (sc.stream_points or default_seeds(mesh, box, max(sc.stream_n, 10)), 1.0)
+    fig = field_picture(sol, name, cmap=sc.cmap, mirror=mirror, unit_convert=convert, box=box, vmin=vmin, vmax=vmax,
+                        levels=lines, n_fill=(max(sc.n_bands, 2) + 1) if sc.colouring == BANDED else 41,
+                        edges=sc.edges, streamlines=seeds, log=sc.log_scale)
     return _png(fig), fig.axes[0].get_title()
 
 
@@ -333,13 +363,66 @@ def compare_rows(a, b, prefs=None, case=None) -> dict:
             "verdicts": [a.get("verdict"), b.get("verdict")]}
 
 
+# Key numbers that only matter for viscous runs (left out of a series table of inviscid runs, where they are zero)
+VISCOUS_NUMBERS = ("drag_friction", "Cd_friction", "y_plus_max", "y_plus_mean", "wall_heat")
+
+
+def series_table(records, series, prefs=None, asked=()) -> dict:
+    """The answer to a series: one column per run ("Mach 1", "Mach 3"), one row per key number, every number from
+    the runs' own records, in ONE display unit per row (the unit of the row's largest value).
+
+    Returns {"label", "columns", "runs", "verdicts", "rows": [{"label", "unit", "values", "asked"}]}."""
+    columns = [f"{series['label']} {(r.get('series') or {}).get('text') or t}"
+               for r, t in zip(records, list(series.get("texts", [])) + [""] * len(records))]
+    names = []
+    for r in records:
+        for name in (r.get("key_numbers") or {}):
+            if name not in names and name not in SETUP_NUMBERS:
+                names.append(name)
+    viscous = any((r.get("inputs") or {}).get("flow_model", "Euler") != "Euler" for r in records)
+    rows = []
+    for name in names:
+        if name in VISCOUS_NUMBERS and not viscous:
+            continue
+        values = [((r.get("key_numbers") or {}).get(name) or [None, ""])[0] for r in records]
+        unit = next(((r.get("key_numbers") or {}).get(name) or [None, ""])[1] for r in records
+                    if (r.get("key_numbers") or {}).get(name))
+        if all(v is None for v in values):
+            continue
+        big = max((abs(v) for v in values if v is not None), default=0.0)
+        _t, shown = readable(big if big else 0.0, unit, 4, prefs=prefs)
+        scale = None
+        if big:
+            text_big, _s = readable(big, unit, 12, prefs=prefs)
+            try:
+                scale = float(text_big) / big
+            except ValueError:
+                scale = None
+        texts = []
+        for v in values:
+            if v is None:
+                texts.append("-")
+            elif scale is None:
+                texts.append(readable(v, unit, 4, prefs=prefs)[0])
+            else:
+                texts.append(f"{v * scale:.4g}")
+        rows.append({"key": name, "label": label_of(name), "unit": "" if shown in ("-", "") else shown,
+                     "values": texts, "asked": matches(name, asked)})
+    rows.sort(key=lambda r: not r["asked"])
+    return {"label": series["label"], "columns": columns, "runs": [r["run"] for r in records],
+            "verdicts": [r.get("verdict") or r.get("status") for r in records],
+            "snapshots": [r.get("snapshot") for r in records], "rows": rows,
+            "complete": len(records) == len(series.get("values", records))}
+
+
 def _unique(path: Path) -> Path:
     from aeroflowsim.api import _unique as unique
     return unique(path)
 
 
 def export(project, fmt) -> Path:
-    """Export the current result: csv (cell values; 1D: fields.csv) or vtu (ParaView). A new file every time."""
+    """Export the current result: csv (cell values; 1D: fields.csv), vtu (ParaView) or tecplot (ASCII .dat). A new
+    file every time."""
     from aeroflowsim.post import export as ex
     if project.load_results() is None:
         raise ValueError("There is no result yet: run it first.")
@@ -355,8 +438,21 @@ def export(project, fmt) -> Path:
         return path
     sol = _solution(project)
     if fmt == "vtu":
-        return Path(ex.fields_vtu(sol, _unique(folder / "fields.vtu"), ()))
-    return Path(ex.fields_csv(sol, _unique(folder / "fields_cell.csv"), (), "cell"))
+        return Path(ex.fields_vtu(sol, _unique(folder / "fields.vtu")))
+    if fmt == "tecplot":
+        return Path(ex.fields_tecplot(sol, _unique(folder / "fields.dat")))
+    return Path(ex.fields_csv(sol, _unique(folder / "fields_cell.csv"), location="cell"))
+
+
+def export_picture(project, picture_data, prefs=None) -> Path:
+    """The chat's current picture (a picture card's data: kind, field, snapshot, scene, zoom) as a PNG file."""
+    png, _title = picture(project, picture_data.get("kind", "contour"), picture_data.get("field"),
+                          picture_data.get("snapshot"), prefs, picture_data.get("scene"), picture_data.get("zoom"))
+    folder = project.results_dir / "exports"
+    folder.mkdir(parents=True, exist_ok=True)
+    path = _unique(folder / f"{picture_data.get('field') or picture_data.get('kind', 'picture')}.png")
+    path.write_bytes(png)
+    return path
 
 
 def report(project, prefs=None) -> list:
