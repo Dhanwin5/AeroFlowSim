@@ -346,3 +346,17 @@ register changes, and what to check by hand before sending it to testers.
   Screenshots (light and dark): docs/screenshots/chat/chat_series_*, chat_framed_contour_*, chat_results_panel_*,
   chat_trust_panel_* (a converging series, Mach 1.2 and 1.5, because of the divergence above).
 * Next: AI chat, Part 2 (docs/roadmap/ai_chat_part2.md).
+
+### Ledger entry 7 (5 Dec 2026): the trust card redesigned, intuitive next steps
+* Asked by the user (via the starting session): one answer first, a colour rule, ticks next to the key numbers,
+  checks folded, one fix button per row, plain words, chips after every answer, a one-line plan summary, errors that
+  say what to click.
+* Done: `chat/trust.py` rewritten (targets_of, rows with level ok / tip / amber / red and `affects`, `marks`, the four
+  headlines); the result card's Trust column; the trust card's title is the answer, its fixes are visible buttons,
+  the rows fold under "Show the N checks" (each one line, details as tooltip); plan card "Will run: ..."; chips after
+  results, series answers and pictures; clearer run / mesh failure texts.
+* Tests: one per colour case (green settled Cd; blue friction 0.02 % + one mesh; amber friction 10 %, amber mesh change
+  3.1 %; not converged; validation one line, y+ only viscous, every non-green row has a button) and the GUI fold.
+* Screenshots: docs/screenshots/chat/chat_trust_{green,blue,amber,red}_{light,dark}.png (made-up numbers through the
+  real trust_panel; the series, contour and Results panel shots are real runs).
+

@@ -574,6 +574,17 @@ class ChatSession:
                         data["suggestions"].append(extra)
         else:
             run_label = "Run" if not est.get("long") else f"Run (may take up to {est['minutes_at_most']:.0f} min)"
+        count = len(series["values"]) if series is not None else 1
+        model = p.values.get("flow_model") or ("quasi-1D" if est.get("cells") and not getattr(p.case.schema, "euler_solver",
+                                                                                            False) else "")
+        minutes = est.get("minutes_at_most")
+        if minutes is None:
+            when = "time known after meshing"
+        elif count * minutes < 1:
+            when = "under a minute"
+        else:
+            when = f"up to about {count * minutes:.0f} min"
+        data["summary"] = ", ".join(x for x in (f"{count} run{'s' if count > 1 else ''}", model, when) if x)
         data["actions"] = ([action(run_label, "run")] if p.case.has_solver and not data["problems"] else []) + [
             action("Edit", "edit"), action("Open in workbench", "workbench", step="setup")]
         self.last_values = data["values"]
@@ -658,8 +669,9 @@ class ChatSession:
             elif status == "cancelled":
                 self.say("Meshing cancelled. Nothing was changed.", actions=[action("Run", "run")])
             else:
-                self.say(f"Meshing failed: {task.error}", level="error",
-                         actions=[action("Open in workbench", "workbench", step="mesh")])
+                self.say(f"Meshing failed: {task.error}. Nothing was run and your inputs are kept. Try Edit (for "
+                         "example a coarser mesh), or look at the geometry in the workbench.", level="error",
+                         actions=[action("Edit", "edit"), action("Open in workbench", "workbench", step="mesh")])
             return self._since(n0)
         self._end_progress()
         series = self.series if self.series is not None and self.series.get("active") else None
@@ -680,8 +692,10 @@ class ChatSession:
             self.say("Cancelled. Nothing new was saved; the previous result (if any) is unchanged.",
                      actions=[action("Run again", "run")])
         else:
-            self.say(f"The run failed: {task.error}", level="error",
-                     actions=[action("Open in workbench", "workbench", step="run"), action("Run again", "run")])
+            self.say(f"The run failed: {task.error}. Your inputs and earlier results are kept. Press Run again, or "
+                     "Edit to change an input.", level="error",
+                     actions=[action("Run again", "run"), action("Edit", "edit"),
+                              action("Open in workbench", "workbench", step="run")])
         if status != "finished" and series is not None:
             self._series_ended(series)
         return self._since(n0)
@@ -741,6 +755,21 @@ class ChatSession:
         if not records:
             return
         data = answers.series_table(records, series, self.host.units, (self.asked or {}).get("numbers") or [])
+        values = list(series["values"])
+        chips = []
+        if len(values) >= 2 and all(isinstance(v, (int, float)) for v in values) and len(records) == len(values):
+            nxt = values[-1] + (values[-1] - values[-2])     # one more step of the same size: "Mach 3 too"
+            q = next((x for x in self.project.case.parameters() if x.name == series["field"]), None)
+            if q is not None and (q.max is None or nxt <= q.max) and (q.min is None or nxt >= q.min):
+                text, unit = value_text(q, nxt, self.host.units)
+                chips.append(action(f"{series['label']} {text} {unit}".strip() + " too", "fill",
+                                    values={series["field"]: float(nxt) if not q.is_integer else int(nxt)}))
+        if "wall" in answers.available_pictures(self.project, records[-1].get("snapshot")):
+            chips.append(action("Show Cp on the wall", "result", kind="wall", snapshot=records[-1].get("snapshot")))
+        if records[-1].get("dim", 1) > 1:
+            chips.append(action("Streamlines", "send", text="streamlines"))
+        chips += [action("Finer mesh", "result", kind="finer_mesh"), action("Can you trust it?", "result", kind="trust")]
+        data["actions"] = chips
         self._add(Message("app", "series", data))
         kind = (self.asked or {}).get("kind")
         field = (self.asked or {}).get("field")
@@ -785,9 +814,10 @@ class ChatSession:
         mesh = p.load_mesh()
         record["dim"] = int(getattr(mesh, "dim", 1))
         asked = (self.asked or {}).get("numbers") or []
-        self._result(record, asked, new=True)
+        trust = self._trust_data(payload, asked, self.runs + [record], run=number)
+        self._result(record, asked, new=True, marks=trust["marks"])
         if series is None or len(series["runs"]) >= len(series["values"]):
-            self._trust(payload, asked)                 # a series: once, for its last run (each run has its row)
+            self._add(Message("app", "trust", trust))   # a series: once, for its last run (each run has its ticks)
         if series is not None:
             return                                      # pictures and the comparison come with the series answer
         kind = (self.asked or {}).get("kind")
@@ -795,8 +825,11 @@ class ChatSession:
             self._picture(kind, (self.asked or {}).get("field"), record)
         self.asked = None
 
-    def _result(self, record, asked=(), new=False):
+    def _result(self, record, asked=(), new=False, marks=None):
         p = self.project
+        if marks is None:                               # the ticks of this run's trust card, if it had one
+            marks = next((m.data.get("marks") for m in reversed(self.messages) if m.kind == "trust"
+                          and m.data.get("run") == record.get("run") and m.data.get("marks")), None)
         status = record["status"]
         actions = []
         if status in ("stopped", "max_iterations"):
@@ -810,22 +843,30 @@ class ChatSession:
                     actions.append(action(label, "result", kind="contour", field=name, snapshot=snap))
             else:
                 actions.append(action(cat.KIND_TITLES[kind], "result", kind=kind, snapshot=snap))
+        if status != "diverged":                       # what people usually want next
+            if record.get("dim", 1) > 1 and "contour" in answers.available_pictures(p, snap):
+                actions.append(action("Streamlines", "send", text="streamlines"))
+            actions.append(action("Finer mesh", "result", kind="finer_mesh"))
         actions += [action("Can you trust it?", "result", kind="trust"), action("Compare runs", "result", kind="compare"),
                     action("Report", "result", kind="report"), action("Open in workbench", "workbench", step="results")]
         self.last_values = record["inputs"]
         self._add(Message("app", "result", {"record": record, "asked": list(asked), "new": new,
-                                            "values": record["inputs"], "actions": actions}))
+                                            "values": record["inputs"], "actions": actions, "marks": marks or {}}))
 
-    def _trust(self, payload, asked=()):
+    def _trust_data(self, payload, asked=(), records=None, run=None) -> dict:
+        from aeroflowsim.api import _plain
         from aeroflowsim.chat.trust import trust_panel
-        data = trust_panel(self.project, payload, self.runs, asked, self.host.units)
+        records = self.runs if records is None else records
+        data = trust_panel(self.project, payload, records, asked, self.host.units)
         for row in data["rows"]:
             act = row.get("action")
             if act and "args" in act:
-                from aeroflowsim.api import _plain
                 act["args"] = _plain(act["args"])
-        data["run"] = self.runs[-1]["run"] if self.runs else None
-        self._add(Message("app", "trust", data))
+        data["run"] = run if run is not None else (records[-1]["run"] if records else None)
+        return data
+
+    def _trust(self, payload, asked=()):
+        self._add(Message("app", "trust", self._trust_data(payload, asked)))
 
     def _picture(self, kind, name, record=None, scene=None, zoom=None, text=""):
         """A picture card. 2D contours carry the Scene (the Results workspace's own settings) and the zoom, so the
@@ -844,7 +885,13 @@ class ChatSession:
             data["scene"] = scene or Scene(field=name or "M", mirror=bool(getattr(mesh, "axisymmetric", False))).to_dict()
             data["zoom"] = zoom or "body"
             data["text"] = text
-            data["actions"] = ([action("Show in the Results panel", "post", show=True)] + data["actions"])
+            sc = data["scene"]
+            ideas = [("Streamlines", "streamlines") if not sc.get("streamlines") else ("No streamlines", "no streamlines"),
+                     ("Zoom on the nose", "zoom on the nose") if data["zoom"] != "nose" else ("Whole body", "zoom on the body"),
+                     ("Temperature", "show the temperature") if sc.get("field") != "T" else ("Mach number", "show the mach number"),
+                     ("20 levels", "20 levels") if not sc.get("contour_lines") else ("Export PNG", "export png")]
+            data["actions"] = ([action("Show in the Results panel", "post", show=True)]
+                               + [action(label, "send", text=text) for label, text in ideas] + data["actions"])
             self.view = data
         message = self._add(Message("app", "picture", data))
         if kind == "contour" and "scene" in data:

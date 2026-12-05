@@ -254,12 +254,14 @@ def test_a_nozzle_from_first_sentence_to_answer_with_only_buttons(nozzle_chat):
     payload = p.load_results()
     assert record["key_numbers"]["F_vacuum"][0] == pytest.approx(payload["result"].key_numbers["F_vacuum"][0], 1e-6)
     trust = last(session, "trust").data
-    assert trust["rows"][0]["title"] == "Verdict" and trust["rows"][0]["level"] == "ok"
+    assert trust["rows"][0]["title"] == "Converged" and trust["rows"][0]["level"] == "ok"
     titles = [r["title"] for r in trust["rows"]]
-    assert "Theory" in titles and "Mesh independence" in titles and "Validation" in titles
-    mesh_row = next(r for r in trust["rows"] if r["title"] == "Mesh independence")
-    assert mesh_row["level"] == "warning" and "Not checked" in mesh_row["text"]
-    assert trust["level"] == "warning"                                  # never more confident than the checks
+    assert "Theory" in titles and "Mesh check" in titles and "Validation" in titles
+    mesh_row = next(r for r in trust["rows"] if r["title"] == "Mesh check")
+    assert mesh_row["level"] == "info" and "Only one mesh" in mesh_row["short"]       # a tip, with its button
+    assert mesh_row["action"]["label"] == "Run a finer mesh"
+    assert trust["level"] in ("info", "warning") and trust["headline"] != ""           # never green on one mesh
+    assert result.data["marks"]                                         # the ticks next to the key numbers
     assert (p.folder / "chat.jsonl").is_file()
 
 
@@ -335,8 +337,8 @@ def test_mesh_independence_with_a_finer_mesh_and_gci(tmp_path):
         press(session, "plan", "Run")
         study = mesh_study(session.runs)
         assert study["meshes"] == meshes and study["cells"] == [100, 200, 400][:meshes]
-    row = next(r for r in last(session, "trust").data["rows"] if r["title"] == "Mesh independence")
-    assert "Grid Convergence Index" in row["text"]
+    row = next(r for r in last(session, "trust").data["rows"] if r["title"] == "Mesh check")
+    assert "Grid Convergence Index" in row["text"] and "Grid Convergence" not in last(session, "trust").data["headline"]
 
 
 def test_finer_mesh_rules_are_generic():
@@ -364,8 +366,8 @@ def test_a_diverged_wedge_gives_no_numbers_and_what_to_try(tmp_path):
     record = last(session, "result").data["record"]
     assert record["status"] == "diverged" and record["key_numbers"] == {}
     trust = last(session, "trust").data
-    assert trust["level"] == "error" and trust["headline"].startswith("No")
-    assert any(r["title"] == "What to try: Lower CFL" for r in trust["rows"])
+    assert trust["level"] == "error" and trust["headline"].startswith("Not usable yet: the run diverged")
+    assert any((r.get("action") or {}).get("label") == "Apply: Lower CFL" for r in trust["rows"])
     press(session, "trust", "Apply: Lower CFL")
     plan = last(session, "plan").data
     assert {r["key"]: r["source"] for r in plan["rows"]}.get("cfl", "rule") == "rule"
@@ -383,6 +385,7 @@ def test_an_airfoil_chat_stop_and_continue(tmp_path):
     assert "Continue the run" in [a["label"] for a in result.data["actions"]]
     trust = last(session, "trust").data
     assert trust["rows"][0]["level"] == "warning" and "stopped" in trust["rows"][0]["text"]
+    assert trust["headline"].startswith("Use with care: ") and "has not converged" in trust["headline"]
     host.stop_after = None
     press(session, "result", "Continue the run")
     record = last(session, "result").data["record"]
@@ -530,7 +533,7 @@ def test_a_diverged_run_gives_no_numbers_and_a_red_panel(nozzle_chat):
     assert record["key_numbers"] == {} and record["verdict"] == "DIVERGED"
     assert answers.number_rows(record) == []
     panel = trust_panel(host.project, payload, [record])
-    assert panel["level"] == "error" and panel["headline"].startswith("No")
+    assert panel["level"] == "error" and panel["headline"].startswith("Not usable yet")
 
 
 def test_long_runs_say_so_on_the_run_button(tmp_path):
@@ -575,7 +578,7 @@ def test_every_card_of_a_chat_has_a_view(nozzle_chat):
     for m in session.messages:
         view = card_view(m, host.project, host.units)
         seen.add(view.kind)
-        assert view.role == m.role and view.level in ("info", "ok", "warning", "error")
+        assert view.role == m.role and view.level in ("info", "tip", "ok", "warning", "error")
         for b in view.buttons + [r["button"] for r in view.rows if r.get("button")]:
             assert set(b) >= {"label", "action", "args"} and json.dumps(b["args"])
     assert {"text", "question", "plan", "result", "trust"} <= seen        # (the other kinds: see the next lines)
@@ -589,7 +592,7 @@ def test_every_card_of_a_chat_has_a_view(nozzle_chat):
         assert view.kind == kind and (view.title or view.lines)
     assert card_view(Message("app", "picture", {"kind": "contour", "field": "M", "run": 1})).title ==         "Mach number (run 1)"
     result = card_view(next(m for m in session.messages if m.kind == "result"), host.project, host.units)
-    assert result.table["headers"] == ["Result", "Value", "Unit"] and result.table["bold"][0]
+    assert result.table["headers"] == ["Result", "Value", "Unit", "Trust"] and result.table["bold"][0]
     assert "e+0" not in json.dumps(result.table["rows"])                 # 21650, never 2.165e+04
     plan = card_view(next(m for m in session.messages if m.kind == "plan"))
     assert "Gas" in [r[0] for r in plan.table["rows"]] and plan.main_button
@@ -817,31 +820,92 @@ def test_mesh_independence_compares_a_number_that_is_not_zero():
     assert study["key"] == "Cd" and study["change_percent"] == pytest.approx(0.5776, rel=1e-3)
 
 
-def test_the_trust_headline_says_what_can_be_used(tmp_path):
-    """The headline names what is affected; every amber row has a fix button; y+ only for viscous runs."""
+def _trust_case(tmp_path, friction=14.0, flow_model="Spalart-Allmaras", y_plus=192.95, cds=(), status="converged",
+                report=None):
+    """A trust card of an external_2d project with a made-up result (the colour rule is tested, not the solver)."""
     from types import SimpleNamespace
     from aeroflowsim.checks import CheckResult
     from aeroflowsim.project import Project
-    project = Project.create(str(cat.templates()["external_2d"].case.folder), tmp_path / "t.afsproj")
-    numbers = {"Cd": (0.9207, "-"), "Cl": (0.0, "-"), "drag": (51303.9, "N"), "drag_pressure": (51289.9, "N"),
-               "drag_friction": (14.0, "N"), "y_plus_max": (192.95, "-")}
-    result = SimpleNamespace(key_numbers=numbers, info={"status": "converged"}, converged=True, fields={})
-    checks = [CheckResult("Convergence", "info", "The residual dropped 9 orders."),
-              CheckResult("Wall y+", "warning", "y+ of the first cell reaches 193 (above 2).", 193.0, "-")]
-    params = {**project.params(), "flow_model": "Spalart-Allmaras"}
-    panel = trust_panel(project, {"result": result, "checks": checks, "params": params}, [])
-    assert panel["headline"].startswith("Cd can be used (pressure drag is 99.97 % of it); the friction drag is not "
-                                        "reliable because y+ is 193")
+    import uuid
+    project = Project.create(str(cat.templates()["external_2d"].case.folder), tmp_path / f"t{uuid.uuid4().hex[:8]}.afsproj")
+    drag = 51303.9
+    cd = cds[-1] if cds else 0.9207
+    numbers = {"Cd": (cd, "-"), "Cl": (0.0, "-"), "Cm": (0.0, "-"), "drag": (drag, "N"),
+               "drag_pressure": (drag - friction, "N"), "drag_friction": (friction, "N"),
+               "Cd_friction": (cd * friction / drag, "-"), "y_plus_max": (y_plus, "-")}
+    result = SimpleNamespace(key_numbers=numbers, info={"status": status}, converged=status == "converged",
+                             fields={})
+    checks = [CheckResult("Convergence", "info", "The residual dropped 9 orders.")]
+    if y_plus > 2:
+        checks.append(CheckResult("Wall y+", "warning", f"y+ of the first cell reaches {y_plus:.3g}.", y_plus, "-"))
+    params = {**project.params(), "flow_model": flow_model}
+    records = [{"run": k + 1, "status": "converged", "cells": 1000 * (k + 1), "mesh_inputs": ["surface_size"],
+                "dim": 2, "inputs": {"mach": 1.0, "surface_size": 0.01 / (k + 1)},
+                "key_numbers": {"Cd": [c, "-"], "Cl": [0.0, "-"]}} for k, c in enumerate(cds)]
+    return trust_panel(project, {"result": result, "checks": checks, "params": params}, records,
+                       report_path=report)
+
+
+@pytest.fixture
+def all_pass_report(tmp_path):
+    path = tmp_path / "report.md"
+    path.write_text("# Validation\n\n## 15 deg cone at Mach 2 (external_2d): PASS\n\nok\n", encoding="utf-8")
+    return path
+
+
+def test_trust_green_when_the_asked_number_is_settled(tmp_path, all_pass_report):
+    panel = _trust_case(tmp_path, friction=0.0, flow_model="Euler", y_plus=0.0, cds=(0.91565193, 0.92097118),
+                        report=all_pass_report)
+    assert panel["level"] == "ok"
+    assert panel["headline"] == "Ready to use: the drag coefficient Cd is reliable on this mesh."
+    assert panel["marks"]["Cd"] == "ok"
+
+
+def test_trust_blue_tips_do_not_touch_the_asked_number(tmp_path, all_pass_report):
+    """Friction 0.02 % of Cd with y+ 193, and only one mesh: tips, not amber (the tester's case)."""
+    panel = _trust_case(tmp_path, friction=10.12, report=all_pass_report)
+    assert panel["level"] == "info" and panel["headline"] == "Ready to use: 2 optional improvements."
+    wall = next(r for r in panel["rows"] if r["title"] == "Wall resolution")
+    assert wall["level"] == "info" and wall["action"]["label"] == "Re-mesh for y+ ≈ 1" and "0.02 %" in wall["short"]
+    mesh = next(r for r in panel["rows"] if r["title"] == "Mesh check")
+    assert mesh["level"] == "info" and mesh["action"]["label"] == "Run a finer mesh"
+    assert panel["marks"]["Cd"] == "ok" and panel["marks"]["drag_friction"] == "warning"
+    one = _trust_case(tmp_path, friction=0.0, flow_model="Euler", y_plus=0.0, report=all_pass_report)
+    assert one["headline"] == "Ready to use: one optional improvement."
+
+
+def test_trust_amber_names_the_affected_number_and_why(tmp_path, all_pass_report):
+    panel = _trust_case(tmp_path, friction=5130.0, report=all_pass_report)          # friction 10 % of the drag
+    assert panel["level"] == "warning"
+    assert panel["headline"] == ("Use with care: the drag coefficient Cd is affected because y+ is 193 at the wall "
+                                 "(friction is 10 % of it).")
+    assert panel["marks"]["Cd"] == "warning"
+    moving = _trust_case(tmp_path, friction=0.0, flow_model="Euler", y_plus=0.0, cds=(0.90422, 0.87702),
+                         report=all_pass_report)
+    assert moving["headline"] == ("Use with care: the drag coefficient Cd is affected because it still changes 3.1 % "
+                                  "with the mesh.")
+    assert next(r for r in moving["rows"] if r["title"] == "Mesh check")["action"]["label"] == "Run a finer mesh"
+
+
+def test_trust_red_says_what_happened_and_what_to_press(tmp_path):
+    panel = _trust_case(tmp_path, status="max_iterations")
+    assert panel["headline"].startswith("Use with care: the drag coefficient Cd is affected because the run has not "
+                                        "converged yet")
+    stopped = next(r for r in panel["rows"] if r["title"] == "Not converged")
+    assert stopped["action"]["label"] == "Continue the run"
+
+
+def test_trust_validation_is_one_line_and_y_plus_only_for_viscous_runs(tmp_path):
+    panel = _trust_case(tmp_path)
+    validation = next(r for r in panel["rows"] if r["title"] == "Validation")
+    assert "validation case" in validation["short"] and len(validation["short"]) < 90
+    assert validation["action"]["label"] == "Details"
     for row in panel["rows"]:
         if row["level"] != "ok":
-            assert row.get("action"), row["title"]                    # every amber row can be fixed in the chat
-    assert next(r for r in panel["rows"] if r["title"] == "Wall y+")["action"]["action"] == "wall_layers"
-    validation = next(r for r in panel["rows"] if r["title"] == "Validation")
-    assert validation["text"].startswith("9 validation cases for this template, 9 pass") or \
-        "validation case" in validation["text"]
-    assert validation["action"]["label"] == "Details" and len(validation["text"]) < 90
-    euler = trust_panel(project, {"result": result, "checks": checks, "params": {**params, "flow_model": "Euler"}}, [])
-    assert not any(r["title"] == "Wall y+" for r in euler["rows"])  # never a y+ row for an inviscid run
+            assert row.get("action"), row["title"]                    # every amber / blue row has its fix button
+    euler = _trust_case(tmp_path, flow_model="Euler")
+    assert not any(r["title"] == "Wall resolution" for r in euler["rows"])  # never a y+ row for an inviscid run
+    assert "see the amber" not in panel["headline"].lower()
 
 
 def test_pictures_frame_the_body_and_follow_chat_commands(tmp_path):
@@ -890,3 +954,17 @@ def test_the_wall_y_plus_fix_button_remeshes_after_a_plan_card(tmp_path):
     rows = {r["key"]: r for r in plan["rows"]}
     assert rows["first_layer_height"]["source"] == "rule" and host.project.values["first_layer_height"] < 1e-4
     assert "result" not in [m.kind for m in session.messages[n:]]          # a plan card first, nothing ran
+
+
+def test_trust_uses_the_drag_split_when_the_coefficient_split_is_missing(tmp_path, all_pass_report):
+    from types import SimpleNamespace
+    from aeroflowsim.checks import CheckResult
+    from aeroflowsim.project import Project
+    project = Project.create(str(cat.templates()["external_2d"].case.folder), tmp_path / "split.afsproj")
+    numbers = {"Cd": (0.92, "-"), "drag": (51303.9, "N"), "drag_friction": (10.1, "N"), "y_plus_max": (193.0, "-")}
+    result = SimpleNamespace(key_numbers=numbers, info={"status": "converged"}, converged=True, fields={})
+    checks = [CheckResult("Wall y+", "warning", "y+ of the first cell reaches 193.", 193.0, "-")]
+    panel = trust_panel(project, {"result": result, "checks": checks,
+                                  "params": {**project.params(), "flow_model": "Spalart-Allmaras"}}, [],
+                        report_path=all_pass_report)
+    assert panel["level"] == "info" and panel["marks"]["Cd"] == "ok"

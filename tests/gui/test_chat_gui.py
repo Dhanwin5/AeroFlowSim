@@ -115,7 +115,11 @@ def test_a_nozzle_chat_from_first_message_to_compare(qtbot, window, projects):
     assert page.card_of("progress") is None
     result = page.card_of("result")
     assert result.view.level == "ok" and result.view.table["bold"][0]              # the asked thrust first, bold
-    assert page.card_of("trust").view.title == "Can you trust it?"
+    trust = page.card_of("trust")
+    assert trust.view.title.startswith("Ready to use") and trust.fold_button.text() == f"▸ Show the {len(trust.view.rows)} checks"
+    assert not trust.folded_rows.isVisible()
+    trust.fold_button.click()
+    assert trust.folded_rows.isVisible() and "✓ reliable" in json.dumps(result.view.table, ensure_ascii=False)
     assert window.project.status("run") == "ok"
     # pictures on demand (three kinds)
     for text in ("show me the Mach number", "plot the wall pressure", "residual history"):
@@ -127,7 +131,7 @@ def test_a_nozzle_chat_from_first_message_to_compare(qtbot, window, projects):
         assert label is not None and label.pixmap() is not None and not label.pixmap().isNull(), text
     # a follow-up change keeps the first run, then compare
     type_message(qtbot, page, "now at 30 bar")
-    assert window.project.values["p0"] == 3e6 and "Chat run 1" in page.card_of("plan").view.lines[0]
+    assert window.project.values["p0"] == 3e6 and "Chat run 1" in " ".join(page.card_of("plan").view.lines)
     page.rebuild()                                                                    # old card now out of date
     first = next(c for m, c in page.cards if m.kind == "result")
     assert first.view.lines[0].startswith("OUT OF DATE")

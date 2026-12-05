@@ -2667,14 +2667,20 @@ colour range comes from the region shown. Words ("temperature with 20 levels", "
 `post_commands.apply`): the picture card (matplotlib, `post/pictures.field_picture`) and the chat's Results panel
 (a second instance of the workbench's Results page) draw the same Scene, so the chat has no picture code of its own.
 
-**8. The trust panel says what can be used.** The headline lists the affected numbers in plain words, worst first:
-with a Wall y+ warning and a pressure / friction split, "Cd can be used (pressure drag is $100\,D_p/D$ % of it); the
-friction drag is not reliable because y+ is ..."; otherwise "numbers that depend on wall friction or heat transfer are
-not reliable"; "mesh independence is not shown yet", "Cd still changes x % with the mesh", "not converged". Every
-amber or red row carries a button that does the fix after a new plan card (re-mesh for y+ about 1 with point 6's
-layers, a finer mesh, continue the run, a smart rule's input, or the documentation). Wall y+ rows only for viscous
-runs. The Validation row is one line ("9 validation cases for this template, 9 pass", explained shortfalls counted)
-with the list behind *Details*.
+**8. The trust card: one answer, then the checks** (`chat/trust.py`). The numbers the answer is about are the asked
+ones, else the template's key results that are not zero (`targets_of`). Each check is a row with a level: ok, *tip*
+(blue: improves the run but changes no target number), amber, red, and the numbers it touches (`affects`). The colour
+rule: amber and red only for a problem that touches a target number:
+* the verdict (diverged: red; stopped or at maximum iterations: amber), the Convergence and Mass balance checks,
+  any other check that warns (affects every number);
+* wall resolution (viscous runs only): with friction share $s = 100\,|D_f|/|D|$ (or $C_{d,f}/C_d$) of a target number,
+  $s < 1$ % is a tip (only the friction part, which gets ⚠, is unreliable), else amber for the target;
+* the mesh check: one mesh is a tip ("Run a finer mesh"); two meshes or more: change or GCI of the study number above
+  1 %: amber if it is a target, else a tip;
+* validation: all PASS ok, an explained shortfall or no case: a tip.
+Headline: red "Not usable yet: <why>, press <fix>"; amber "Use with care: <number> is affected because <why>"; tips
+only "Ready to use: one optional improvement" (or n); else "Ready to use: <number> is reliable on this mesh". Each key
+number gets the worst level of the rows that touch it (`marks`): ✓ reliable, ⚠ with care, ✖ not usable.
 
 **Known (5 Dec 2026, not changed here):** the nose cone with a flat base diverges at Mach 2 and 3 on the default
 external_2d mesh about 100 iterations after the switch to second order, also with the smart rules' starts (Supersonic

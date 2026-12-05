@@ -230,7 +230,7 @@ def _esc(text) -> str:
 
 def _level_colour(level) -> str:
     return {"ok": colour("ok"), "warning": colour("warning"), "error": colour("error"),
-            "muted": colour("muted"), "busy": STATUS_COLOURS["busy"]}.get(level, colour("text"))
+            "muted": colour("muted"), "busy": STATUS_COLOURS["busy"], "tip": colour("info_fg")}.get(level, colour("text"))
 
 
 def table_html(table) -> str:
@@ -264,8 +264,9 @@ class Card(QFrame):
         self.progress_bar = self.progress_text = None
         if view.title:
             title = QLabel(f"<b>{_esc(view.title)}</b>")
-            title.setStyleSheet(f"color: {_level_colour(view.level)};" if view.level in ("ok", "warning", "error")
+            title.setStyleSheet(f"color: {_level_colour(view.level)};" if view.level in ("ok", "warning", "error", "tip")
                                 else "")
+            title.setWordWrap(True)
             layout.addWidget(title)
         for line in view.lines:
             label = QLabel(line)
@@ -279,8 +280,28 @@ class Card(QFrame):
             table.setTextInteractionFlags(Qt.TextSelectableByMouse)
             table.setObjectName("chattable")
             layout.addWidget(table)
-        for row in view.rows:
-            layout.addWidget(self._row(row))
+        self.fold_button = self.folded_rows = None
+        if view.rows and view.folded:              # the checks, folded under one button (the trust card)
+            self.folded_rows = QWidget()
+            fv = QVBoxLayout(self.folded_rows)
+            fv.setContentsMargins(0, 0, 0, 0)
+            for row in view.rows:
+                fv.addWidget(self._row(row))
+            n = len(view.rows)
+            self.fold_button = QPushButton(f"▸ Show the {n} checks")
+            self.fold_button.setObjectName("foldbutton")
+            self.fold_button.setFlat(True)
+
+            def toggle(_=False, n=n):
+                shown = not self.folded_rows.isVisible()
+                self.folded_rows.setVisible(shown)
+                self.fold_button.setText(("▾ Hide the " if shown else "▸ Show the ") + f"{n} checks")
+                self.fit(self.page.available_width())
+            self.fold_button.clicked.connect(toggle)
+            self.folded_rows.setVisible(False)
+        else:
+            for row in view.rows:
+                layout.addWidget(self._row(row))
         for choice in view.choices:
             layout.addWidget(self._choice(choice))
         if view.form:
@@ -307,6 +328,9 @@ class Card(QFrame):
             self.update_progress(view.progress)
         if view.picture is not None:
             layout.addWidget(self.page.picture_label(view.picture))
+        if self.fold_button is not None:
+            layout.addWidget(self.fold_button, 0, Qt.AlignLeft)
+            layout.addWidget(self.folded_rows)
         if view.buttons or view.feedback:
             flow = FlowLayout()
             for i, button in enumerate(view.buttons):
@@ -339,6 +363,8 @@ class Card(QFrame):
         dot.setAlignment(Qt.AlignTop)
         text = QLabel(f"<b>{_esc(row['title'])}</b> {_esc(row['text'])}")
         text.setWordWrap(True)
+        if row.get("detail") and row["detail"] != row["text"]:
+            text.setToolTip(row["detail"])
         text.setTextInteractionFlags(Qt.TextSelectableByMouse)
         h.addWidget(dot, 0, Qt.AlignTop)
         right = QVBoxLayout()
@@ -1076,6 +1102,8 @@ QFrame#chatcard[role="user"] {{ background: {c('info_bg')}; border-color: {c('in
 QFrame#chatcard[level="warning"] {{ border-color: {c('warn_border')}; }}
 QFrame#chatcard[level="error"] {{ border-color: {c('err_border')}; }}
 QFrame#chatcard[level="ok"] {{ border-left: 3px solid {c('ok')}; }}
+QFrame#chatcard[level="tip"] {{ border-color: {c('info_border')}; border-left: 3px solid {c('info_border')}; }}
+QPushButton#foldbutton {{ border: none; text-align: left; color: {c('muted')}; padding: 2px 0; }}
 QPushButton#chatbutton[main="true"] {{ font-weight: 600; }}
 QPushButton#chatoption:checked {{ font-weight: 600; background: {c('info_bg')}; color: {c('info_fg')}; }}
 QLabel#chattitle {{ font-size: 13pt; font-weight: 600; }}

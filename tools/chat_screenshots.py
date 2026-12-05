@@ -12,8 +12,13 @@ the comparison of two runs. The sidebar shows the chats. Shows no AI company or 
 
 A second conversation is the testers' kind of request (a nose cone "at mach 1.2 and mach 1.5"): the series answer
 (one table, a picture per run), the contour framed on the body, the Results panel in the chat (the workbench's own
-post-processing) after "temperature with 20 levels", and the trust panel after "Check with a finer mesh" - each in
+post-processing) after "temperature with 20 levels", and the trust panel after "Run a finer mesh" - each in
 the light and the dark theme (chat_series_*, chat_framed_contour_*, chat_results_panel_*, chat_trust_panel_*).
+
+The four states of the trust card (chat_trust_green_*, _blue_*, _amber_*, _red_*) are drawn by the real trust_panel()
+of a nose-cone project from made-up key numbers and checks (as in tests/test_chat.py), so each state is shown exactly:
+green (Cd settled on two meshes), blue (friction 0.02 % of Cd with y+ 193, one mesh), amber (friction 10 % of the
+drag), red (diverged). They show the card design, not a computed result.
 """
 
 import sys
@@ -109,7 +114,7 @@ def main():
         settle(300)
     first_picture = next(m for m in page.session.messages if m.kind == "picture")
     page.send("temperature with 20 levels")
-    press("trust", "Check with a finer mesh")
+    press("trust", "Run a finer mesh")
     press("plan", "Run")
     wait_run()
 
@@ -140,8 +145,57 @@ def main():
         window.grab().save(str(out / f"chat_results_panel_{theme}.png"))
         show(page.card_of("trust"), False)
         window.grab().save(str(out / f"chat_trust_panel_{theme}.png"))
+    trust_states(window, page, out, settle)
     window.runner.shutdown()
     print("Screenshots in", out)
+
+
+def trust_states(window, page, out, settle):
+    """The trust card in its four states (made-up numbers through the real trust_panel; see the module text)."""
+    from types import SimpleNamespace
+
+    from aeroflowsim.checks import CheckResult
+    from aeroflowsim.chat.store import Message
+    from aeroflowsim.chat.trust import trust_panel
+    page.new_chat()
+    page.send("nose cone of diameter 1 m and length 1 m at Mach 1.5")
+    project = window.project
+    report = Path(tempfile.mkdtemp()) / "report.md"
+    report.write_text("## 15 deg cone at Mach 2 (external_2d): PASS\n", encoding="utf-8")
+
+    def state(friction, model, y_plus, cds, status="converged"):
+        drag, cd = 51303.9, cds[-1] if cds else 0.9207
+        numbers = {"Cd": (cd, "-"), "Cl": (0.0, "-"), "drag": (drag, "N"), "drag_pressure": (drag - friction, "N"),
+                   "drag_friction": (friction, "N"), "y_plus_max": (y_plus, "-")}
+        result = SimpleNamespace(key_numbers=numbers if status != "diverged" else {}, info={"status": status},
+                                 converged=status == "converged", fields={}, residuals=[1.0])
+        checks = [CheckResult("Convergence", "info", "The residual dropped 9 orders.")]
+        if y_plus > 2:
+            checks.append(CheckResult("Wall y+", "warning", f"y+ of the first cell reaches {y_plus:.3g}.", y_plus, "-"))
+        records = [{"run": k + 1, "status": "converged", "cells": 6000 + 2000 * k, "mesh_inputs": ["surface_size"],
+                    "dim": 2, "inputs": {"m": 1}, "key_numbers": {"Cd": [c, "-"]}} for k, c in enumerate(cds)]
+        data = trust_panel(project, {"result": result, "checks": checks,
+                                     "params": {**project.params(), "flow_model": model}}, records, report_path=report)
+        data["run"] = 1
+        return data
+
+    states = {"green": state(0.0, "Euler", 0.0, (0.9157, 0.9210)),
+              "blue": state(10.1, "Spalart-Allmaras", 193.0, ()),
+              "amber": state(5130.0, "Spalart-Allmaras", 193.0, (0.9157, 0.9210)),
+              "red": state(0.0, "Euler", 0.0, (), status="diverged")}
+    for dark in (False, True):
+        theme = "dark" if dark else "light"
+        window.set_dark(dark, save=False)
+        for name, data in states.items():
+            page.session.messages = [m for m in page.session.messages if m.kind != "trust"]
+            page.session.messages.append(Message("app", "trust", data))
+            page.rebuild()
+            card = page.card_of("trust")
+            card.fold_button.click()                    # the checks unfolded, so every row shows
+            settle(400)
+            page.scroll.ensureWidgetVisible(card.holder, 0, 20)
+            settle(300)
+            card.grab().save(str(out / f"chat_trust_{name}_{theme}.png"))
 
 
 if __name__ == "__main__":

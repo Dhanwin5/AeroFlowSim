@@ -14,11 +14,18 @@
 - **Reading:** a number without a unit takes the unit of the same kind of number in the message ("dia = 1m and
   length =1"), and it is traced on the card even when it equals the default; a number that cannot be placed is
   always named in *Not used*.
-- **Can you trust it?** The first line says what can be used ("Cd can be used (pressure drag is 99.97 % of it); the
+- **Can you trust it?** (redesigned: see the next item) The first line said what can be used ("Cd can be used (pressure drag is 99.97 % of it); the
   friction drag is not reliable because y+ is 193"). Every amber row has a button that does the fix (Re-mesh for
   y+ about 1, Check with a finer mesh, Continue the run, Apply: ...). Wall y+ rows appear only for viscous runs. The
   Validation row is one line with *Details*. Mesh independence now compares a key number that is not zero (Cd of a
   symmetric body, not Cl = 0).
+- **The trust card, redesigned:** one answer first, about the numbers you asked for: green "Ready to use: the drag
+  coefficient Cd is reliable on this mesh", blue "Ready to use: one optional improvement", amber "Use with care: ... is
+  affected because ...", red "Not usable yet: ..., press ...". Amber and red only when a problem touches an asked or
+  key number; everything else is a blue tip with its button (friction that is 0.02 % of Cd, only one mesh,
+  validation shortfalls). The fixes are buttons under the answer; the checks are folded under "Show the N checks";
+  every key number in the result card has ✓ reliable / ⚠ with care / ✖ not usable. Chips after every answer, a
+  one-line summary on the plan card ("Will run: 2 runs, Euler, up to about 3 min"), errors that say what to press.
 - **Pictures and post-processing in the chat:** pictures frame the body (about three body lengths, mirrored for
   axisymmetric results) instead of the whole far field. Words change the picture ("temperature with 20 levels",
   "banded pressure, viridis", "streamlines", "zoom on the nose", "Cp along the wall"). Exports: CSV, VTU, Tecplot,

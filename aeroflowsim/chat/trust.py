@@ -2,20 +2,28 @@
 # Copyright (C) 2026 Dhanwin Mehta
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""The "Can you trust it?" panel under every result: plain words, green / amber / red, never more confident than the
-software's own checks. Rows:
+"""The "Can you trust it?" card under every result: ONE answer first, about the numbers the user asked for (else the
+template's key results that are not zero), then the checks, folded.
 
-1. Verdict - the software's own (checks.run_verdict): converged / not converged / stopped / DIVERGED.
-2. Residual drop and mass balance - the Convergence and Mass balance checks.
-3. Every other validity check with a warning or an error, with "what to try" (smart_rules.diagnose).
-4. Theory - where the software has it: the largest difference to the exact / isentropic solution (1D), and the
-   computed number next to its theory value (e.g. mdot vs mdot_theory, Isp vs the ideal quasi-1D Isp).
-5. Mesh independence - one mesh: "not checked" (amber) with the button "Check with a finer mesh"; two meshes: the
-   change of the asked number between them; three or more: the Grid Convergence Index (gci.py, Roache / Celik).
-6. Validation - the cases of validation/report.md that test this template, with PASS / SHORTFALL.
+    green  "Ready to use: the drag coefficient Cd is reliable on this mesh."
+    blue   "Ready to use: one optional improvement."          (tips only)
+    amber  "Use with care: <number> is affected because <reason>."
+    red    "Not usable yet: <reason>, press "<fix>"."
 
-The overall colour is the worst row: red for a diverged run or an error-level check, amber for anything not proven
-(not converged, a warning, mesh independence not checked), green only when every row is green.
+Colour rule: amber and red ONLY for a problem that touches an asked or key number (the verdict, the convergence and
+mass balance, a failed check, wall resolution when friction is a real part of the number, a mesh change of that
+number above 1 %). Anything that does not change it is a blue tip with a button: friction that is 0.02 % of Cd, only
+one mesh so far, validation shortfalls, smart-rule ideas. The checks:
+
+1. The run - the software's own verdict (checks.run_verdict); the Convergence and Mass balance checks when they warn.
+2. Every other validity check that warns; Wall y+ (viscous runs only) split by the friction share of the number.
+3. What to try (smart_rules.diagnose) for a run that did not converge.
+4. Theory - where the software has it (1D exact / isentropic solution; mdot and Isp vs theory).
+5. Mesh check - one mesh: a tip "Run a finer mesh"; two meshes: the change of a non-zero key number; three or more:
+   the Grid Convergence Index (gci.py, Roache / Celik), named only in the detail text.
+6. Validation - one line ("9 validation cases for this template, 9 pass") with Details.
+
+`marks` gives each key number its tick (ok) or warning for the result card.
 """
 
 import math
@@ -23,8 +31,8 @@ import re
 
 from aeroflowsim.chat.catalogue import matches
 
-GREEN, AMBER, RED = "ok", "warning", "error"
-ORDER = {GREEN: 0, AMBER: 1, RED: 2}
+GREEN, TIP, AMBER, RED = "ok", "info", "warning", "error"
+ORDER = {GREEN: 0, TIP: 1, AMBER: 2, RED: 3}
 THEORY_PAIRS = (("mdot", "mdot_theory", "Mass flow vs isentropic theory"),
                 ("Isp_vacuum", "Isp_quasi1D", "Isp vs the ideal quasi-1D nozzle"))
 MESH_CHANGE_GOOD = 1.0          # [%] change between two meshes below which the number is called settled (amber above)
@@ -117,10 +125,14 @@ def mesh_study(records, asked=()) -> dict:
     return out
 
 
-FIX_WALL = {"label": "Re-mesh for y+ about 1", "action": "wall_layers", "args": {}}
-FIX_FINER = {"label": "Check with a finer mesh", "action": "result", "args": {"kind": "finer_mesh"}}
+FIX_WALL = {"label": "Re-mesh for y+ ≈ 1", "action": "wall_layers", "args": {}}
+FIX_FINER = {"label": "Run a finer mesh", "action": "result", "args": {"kind": "finer_mesh"}}
 FIX_CONTINUE = {"label": "Continue the run", "action": "run", "args": {}}
 DETAILS = {"label": "Details", "action": "result", "args": {"kind": "validation"}}
+FRICTION_TIP = 1.0              # [%] friction share of an asked drag number below which a y+ problem is only a tip
+SPLITS = {"Cd": (("Cd", "Cd_friction"), ("drag", "drag_friction")), "drag": (("drag", "drag_friction"),),
+          "Fx": (("Fx", "drag_friction"),)}     # number -> (total, friction part) pairs that give its friction share
+FRICTION_KEYS = ("drag_friction", "Cd_friction", "wall_heat")
 
 
 def _explain(name):
@@ -130,15 +142,49 @@ def _explain(name):
 def _share(numbers, total, part):
     """Percentage of numbers[total] that numbers[part] is (None if not both)."""
     a, b = (numbers.get(total) or [None])[0], (numbers.get(part) or [None])[0]
-    return 100.0 * b / a if a and b is not None else None
+    return 100.0 * abs(b) / abs(a) if a and b is not None else None
+
+
+def _plain_name(key) -> str:
+    """'Cd' -> 'the drag coefficient Cd' (words for the headline)."""
+    from aeroflowsim.chat.answers import label_of
+    label = label_of(key)
+    return "the " + label[0].lower() + label[1:]
+
+
+def targets_of(numbers, asked=()) -> list:
+    """The numbers the answer is about: those the user asked for, else the template's key results that are not zero
+    (Cd of a symmetric body, not Cl = 0), else every number."""
+    from aeroflowsim.gui.logic import KEY_RESULTS
+    named = [k for k in numbers if matches(k, asked) and numbers[k][0] is not None]
+    if named:
+        return named
+    keys = [k for k, _t in KEY_RESULTS if k in numbers and numbers[k][0] not in (None, 0, 0.0)]
+    return keys or [k for k in numbers if numbers[k][0] is not None][:1]
+
+
+def _row(level, title, short, text="", action=None, affects=None, why=""):
+    """One check. level: ok / info (a tip: improves, but changes no asked number) / warning / error. short: one line;
+    text: the detail (tooltip). affects: {number key or "all": mark level} for the ticks next to the key numbers;
+    why: the reason in the headline's words."""
+    out = {"level": level, "title": title, "short": short, "text": text or short}
+    if action:
+        out["action"] = action
+    if affects:
+        out["affects"] = affects
+    if why:
+        out["why"] = why
+    return out
 
 
 def trust_panel(project, payload, records, asked=(), prefs=None, report_path=None) -> dict:
-    """{"level", "headline", "rows"} for the panel of the project's current result (see the module text).
+    """{"level", "headline", "rows", "marks", "targets"} of the trust card (see the module text).
 
-    The headline says WHAT can be used and what not, in plain words ("Cd can be used (pressure drag is 99.98 % of
-    it); the friction drag is not reliable because y+ is 193."), never a blanket warning. Every amber or red row has
-    a button that does the fix in the chat (after a plan card) or explains it."""
+    One answer first, about the numbers the user asked for (else the key results): green "Ready to use: ... is
+    reliable on this mesh", blue "Ready to use: one optional improvement", amber "Use with care: ... is affected
+    because ...", red "Not usable yet: ..., ...". Amber and red only for problems that touch those numbers; anything
+    that does not change them is a blue tip. Every amber, red or blue row has ONE fix button. marks: {key number:
+    ok / warning / error} for the ticks in the result card."""
     from aeroflowsim.checks import run_verdict
     from aeroflowsim.chat.answers import FIELD_TITLES, readable
     from aeroflowsim.runner import max_errors
@@ -149,107 +195,124 @@ def trust_panel(project, payload, records, asked=(), prefs=None, report_path=Non
     if not viscous:                                 # y+ rows only for viscous runs
         checks = [c for c in checks if c.name != "Wall y+"]
     status, verdict = run_verdict(result, checks)
-    numbers = result.key_numbers or {}
-    rows, said = [], []                             # said: the headline's sentences, worst first
-    level = {"converged": GREEN, "diverged": RED}.get(status, AMBER)
-    plain = {"converged": "The run converged (the software's own verdict).",
-             "diverged": "The run DIVERGED: its numbers are not results.",
-             "stopped": "You stopped the run before it converged: the numbers are the state of that moment.",
-             "max_iterations": "The run reached its maximum iterations without converging: the numbers are not final."}
-    rows.append(_row(level, "Verdict", plain.get(status, verdict),
-                     FIX_CONTINUE if status in ("stopped", "max_iterations") else None))
-    if status == "diverged":
-        said.append("No: the run diverged, so it has no results")
-    elif status != "converged":
-        said.append("Not yet: the run has not converged, so its numbers are not final")
-    for c in checks:
-        if c.name in ("Convergence", "Mass balance"):
-            lv = {"info": GREEN, "warning": AMBER, "error": RED}[c.level]
-            rows.append(_row(lv, c.name, c.text(prefs), (FIX_CONTINUE if c.name == "Convergence" else _explain(c.name))
-                             if lv != GREEN else None))
-            if lv != GREEN and status == "converged":
-                said.append(f"the {c.name.lower()} check is {'not met' if lv == RED else 'marginal'}")
-    failed = [c for c in checks if c.level in ("warning", "error") and c.name not in ("Convergence", "Mass balance")]
-    for c in failed:
-        lv = RED if c.level == "error" else AMBER
-        if c.name == "Wall y+":
-            rows.append(_row(lv, c.name, c.text(prefs), FIX_WALL))
-            share = _share(numbers, "drag", "drag_pressure")
-            yp = (numbers.get("y_plus_max") or [None])[0]
-            y_text = f"y+ is {yp:.3g}" if yp is not None else "the first cell is too high"
-            if share is not None:
-                coefficient = "Cd" if "Cd" in numbers else "the drag"
-                said.append(f"{coefficient} can be used (pressure drag is {share:.4g} % of it); the friction drag "
-                            f"is not reliable because {y_text}")
-            else:
-                said.append(f"numbers that depend on wall friction or heat transfer are not reliable because {y_text}")
-        else:
-            rows.append(_row(lv, c.name, c.text(prefs), _explain(c.name)))
-            said.append(f"the \"{c.name}\" check {'failed' if c.level == 'error' else 'warns'}")
-    if not failed:
-        rows.append(_row(GREEN, "Validity checks", f"All {len(checks)} checks pass (physics, gas model, mesh quality)."))
+    numbers = {k: v for k, v in (result.key_numbers or {}).items()}
+    targets = targets_of(numbers, asked)
+    name = _plain_name(targets[0]) if targets else "the results"
+    rows = []
+    fixes = []
     try:
         from aeroflowsim.smart_rules import diagnose
         for s in diagnose(project.case, params, result):
-            rows.append(_row(AMBER if status != "diverged" else RED, f"What to try: {s.title}",
-                             f"{s.text} - {s.reason}",
-                             {"label": f"Apply: {s.title}", "action": "suggestion",
-                              "args": {"inputs": dict(s.inputs), "reason": s.reason}}
-                             if s.kind == "input" and s.inputs else _explain(s.title)))
+            if s.kind == "input" and s.inputs:
+                fixes.append((s, {"label": f"Apply: {s.title}", "action": "suggestion",
+                                  "args": {"inputs": dict(s.inputs), "reason": s.reason}}))
     except (ValueError, KeyError, TypeError, AttributeError):
         pass
-    # theory
+    # 1. the run itself
+    if status == "converged":
+        rows.append(_row(GREEN, "Converged", "The run converged (the software's own verdict)."))
+    elif status == "diverged":
+        fix = fixes[0][1] if fixes else _explain("diverged")
+        rows.append(_row(RED, "Diverged", "The run diverged: it has no results.", action=fix, affects={"all": RED},
+                         why="the run diverged"))
+    else:
+        text = {"stopped": "You stopped the run before it converged: the numbers are those of that moment.",
+                "max_iterations": "The run reached its maximum iterations without converging."}.get(status, verdict)
+        rows.append(_row(AMBER, "Not converged", text, action=FIX_CONTINUE, affects={"all": AMBER},
+                         why="the run has not converged yet"))
+    for c in checks:
+        if c.name in ("Convergence", "Mass balance") and c.level != "info":
+            lv = RED if c.level == "error" else AMBER
+            rows.append(_row(lv, c.name, c.text(prefs), action=FIX_CONTINUE if c.name == "Convergence"
+                             else _explain(c.name), affects={"all": lv},
+                             why="the residual has not dropped far enough" if c.name == "Convergence"
+                             else "mass is not conserved well enough"))
+    # 2. the other checks
+    for c in [c for c in checks if c.level in ("warning", "error") and c.name not in ("Convergence", "Mass balance")]:
+        lv = RED if c.level == "error" else AMBER
+        if c.name == "Wall y+":
+            yp = (numbers.get("y_plus_max") or [None])[0]
+            y_text = f"y+ is {yp:.3g}" if yp is not None else "the first cell is too high"
+            friction = {k: AMBER for k in FRICTION_KEYS if k in numbers}
+            shares = [(t, next((x for x in (_share(numbers, a, b) for a, b in SPLITS[t]) if x is not None), None))
+                      for t in targets if t in SPLITS]
+            shares = [(t, x) for t, x in shares if x is not None]
+            if shares and max(x for _t, x in shares) < FRICTION_TIP:
+                t, x = max(shares, key=lambda p: p[1])
+                rows.append(_row(TIP, "Wall resolution", f"Friction is only {x:.2g} % of {_plain_name(t)[4:]}, but "
+                                 f"{y_text}: the friction part itself is not reliable.", c.text(prefs), FIX_WALL,
+                                 affects=friction))
+            else:
+                share = (f" (friction is {max(x for _t, x in shares):.2g} % of it)" if shares else "")
+                rows.append(_row(lv, "Wall resolution", f"{y_text[0].upper() + y_text[1:] if y_text[0] != 'y' else y_text}: the wall shear and heat "
+                                 "flux are not resolved.", c.text(prefs), FIX_WALL,
+                                 affects={**friction, **{t: lv for t in targets}},
+                                 why=f"{y_text} at the wall{share}"))
+        else:
+            rows.append(_row(lv, c.name, c.text(prefs), action=_explain(c.name), affects={"all": lv},
+                             why=f"the check \"{c.name}\" {'failed' if lv == RED else 'warns'}"))
+    if status == "converged" and not any(r["level"] in (AMBER, RED) for r in rows):
+        rows.append(_row(GREEN, "Checks", f"All {len(checks)} validity checks pass (physics, gas, mesh quality)."))
+    # 3. what to try (a diverged or unfinished run): tips with their own button
+    for s, act in fixes[(1 if status == "diverged" else 0):]:
+        if status != "converged":
+            rows.append(_row(TIP, f"Try: {s.title}", s.text, f"{s.text} - {s.reason}", act))
+    # 4. theory
     if status != "diverged":
         errors = max_errors(result, payload.get("reference"))
         if errors:
             parts = []
-            for name, (err, unit) in errors.items():
-                ref = payload["reference"][name].values
+            for key, (err, unit) in errors.items():
+                ref = payload["reference"][key].values
                 scale = max(abs(float(v)) for v in ref) if len(ref) else 0.0
                 share = f" ({100 * err / scale:.2g} % of its largest value)" if scale else ""
                 text, shown = readable(err, unit, 3, prefs=prefs)
                 shown = "" if shown in ("-", "") else f" {shown}"
-                parts.append(f"{FIELD_TITLES.get(name, name)} {text}{shown}{share}")
-            rows.append(_row(GREEN, "Theory", "Largest difference to the exact / isentropic solution: "
-                             + "; ".join(parts) + ". (Theory is ideal: shocks, 2D effects and viscosity are not in it.)"))
+                parts.append(f"{FIELD_TITLES.get(key, key)} {text}{shown}{share}")
+            rows.append(_row(GREEN, "Theory", "Close to the exact / isentropic solution.",
+                             "Largest difference to the exact / isentropic solution: " + "; ".join(parts)
+                             + ". (Theory is ideal: shocks, 2D effects and viscosity are not in it.)"))
         for a, b, title in THEORY_PAIRS:
             if a in numbers and b in numbers and numbers[b][0]:
                 va, vb = numbers[a][0], numbers[b][0]
                 ta, ua = readable(va, numbers[a][1], 4, prefs=prefs)
                 tb, ub = readable(vb, numbers[b][1], 4, prefs=prefs)
                 diff = 100.0 * (va - vb) / abs(vb)
-                rows.append(_row(GREEN, "Theory", f"{title}: {ta} {ua} computed, {tb} {ub} in theory ({diff:+.2g} %)."))
-    # mesh independence
-    study = mesh_study(records, asked)
-    if study.get("meshes", 0) <= 1:
-        rows.append(_row(AMBER, "Mesh independence", "Not checked: this is the only mesh. A second, finer mesh "
-                         "shows how much the numbers still change.", FIX_FINER))
-        said.append("mesh independence is not shown yet (one mesh)")
-    elif "change_percent" in study and study["change_percent"] is not None:
-        values = ", ".join(" ".join(x for x in readable(v, study["unit"], 5, prefs=prefs) if x not in ("", "-"))
-                           for v in study["values"])
-        cells = ", ".join(f"{c:,}" for c in study["cells"])
-        change = study["change_percent"]
-        gci = study.get("gci")
-        if gci is not None and math.isfinite(gci.gci_fine):
-            lv = GREEN if gci.gci_fine * 100 <= MESH_CHANGE_GOOD and not gci.oscillatory else AMBER
-            text = (f"{study['number']} on {study['meshes']} meshes ({cells} cells): {values}. Grid Convergence "
-                    f"Index of the finest mesh {100 * gci.gci_fine:.2g} %, observed order {gci.p:.2g}"
-                    + (" (oscillating: the GCI is not reliable)" if gci.oscillatory else "") + ".")
-            if lv != GREEN:
-                said.append(f"{study['number']} has a mesh uncertainty of about {100 * gci.gci_fine:.2g} %")
+                rows.append(_row(GREEN, "Theory", f"{title}: {diff:+.2g} %.",
+                                 f"{title}: {ta} {ua} computed, {tb} {ub} in theory ({diff:+.2g} %)."))
+    # 5. mesh check
+    if status != "diverged":
+        study = mesh_study(records, asked)
+        if study.get("meshes", 0) <= 1:
+            rows.append(_row(TIP, "Mesh check", f"Only one mesh so far: a finer mesh shows how much "
+                             f"{name[4:] if name.startswith('the ') else name} still changes.", action=FIX_FINER))
+        elif study.get("change_percent") is not None:
+            values = ", ".join(" ".join(x for x in readable(v, study["unit"], 5, prefs=prefs) if x not in ("", "-"))
+                               for v in study["values"])
+            cells = ", ".join(f"{c:,}" for c in study["cells"])
+            change = study["change_percent"]
+            gci = study.get("gci")
+            asked_number = study["key"] in targets
+            if gci is not None and math.isfinite(gci.gci_fine):
+                good = gci.gci_fine * 100 <= MESH_CHANGE_GOOD and not gci.oscillatory
+                amount = 100 * gci.gci_fine
+                detail = (f"{study['number']} on {study['meshes']} meshes ({cells} cells): {values}. Grid Convergence "
+                          f"Index (GCI) of the finest mesh {amount:.2g} %, observed order {gci.p:.2g}"
+                          + (" (oscillating: the GCI is not reliable)" if gci.oscillatory else "") + ".")
+                short = f"{study['number']}: mesh uncertainty about {amount:.2g} % ({study['meshes']} meshes)."
+            else:
+                good = change <= MESH_CHANGE_GOOD
+                amount = change
+                detail = f"{study['number']} changed {change:.2g} % between the last two meshes ({cells} cells: {values})."
+                short = f"{study['number']} changes {change:.2g} % from the coarser mesh."
+            lv = GREEN if good else (AMBER if asked_number else TIP)
+            rows.append(_row(lv, "Mesh check", short, detail, None if good else FIX_FINER,
+                             affects={study["key"]: AMBER} if lv == AMBER else None,
+                             why=f"it still changes {amount:.2g} % with the mesh"))
         else:
-            lv = GREEN if change <= MESH_CHANGE_GOOD else AMBER
-            text = (f"{study['number']} changed {change:.2g} % between the last two meshes ({cells} cells: {values})."
-                    + ("" if lv == GREEN else " Another finer mesh shows whether it settles."))
-            if lv != GREEN:
-                said.append(f"{study['number']} still changes {change:.2g} % with the mesh")
-        rows.append(_row(lv, "Mesh independence", text, None if lv == GREEN else FIX_FINER))
-    else:
-        rows.append(_row(AMBER, "Mesh independence", f"{study['meshes']} meshes, but their runs have no common "
-                         "non-zero number to compare.", FIX_FINER))
-        said.append("mesh independence could not be measured")
-    # validation: short, with the list behind "Details"
+            rows.append(_row(TIP, "Mesh check", "Two meshes, but no common non-zero number to compare.",
+                             action=FIX_FINER))
+    # 6. validation
     cases = validation_rows(project.case.name, report_path)
     if cases:
         short = [h for h, _s, sf in cases if sf]
@@ -257,19 +320,39 @@ def trust_panel(project, payload, records, asked=(), prefs=None, report_path=Non
         text = f"{len(cases)} validation case{'s' if len(cases) != 1 else ''} for this template, {passed} pass"
         if short:
             text += f" ({len(short)} with an explained shortfall)"
-        rows.append(_row(GREEN if passed == len(cases) else AMBER, "Validation", text + ".", DETAILS))
+        rows.append(_row(GREEN if passed == len(cases) and not short else TIP, "Validation", text + ".",
+                         action=DETAILS))
     else:
-        rows.append(_row(AMBER, "Validation", "No validation case tests this template yet.", None))
-        said.append("no validation case tests this template yet")
+        rows.append(_row(TIP, "Validation", "No validation case tests this template yet."))
+    # the answer
     worst = max((r["level"] for r in rows), key=ORDER.get)
-    if worst == GREEN:
-        headline = "Yes, as far as the software can tell: every check is green."
-    elif status == "diverged":
-        headline = "No: the run diverged, so it has no results. See the red rows for what to try."
+    if worst == RED:
+        first = next(r for r in rows if r["level"] == RED)
+        fix = (first.get("action") or {}).get("label", "")
+        headline = (f"Not usable yet: {first.get('why', first['short'].rstrip('.'))}"
+                    + (f", press \"{fix}\"." if fix and fix != "What does it mean?" else ", see the checks."))
+    elif worst == AMBER:
+        first = next(r for r in rows if r["level"] == AMBER)
+        affected = [k for k in targets if (first.get("affects") or {}).get(k) or "all" in (first.get("affects") or {})]
+        who = _plain_name(affected[0]) if affected else name
+        headline = f"Use with care: {who} is affected because {first.get('why', first['short'].rstrip('.'))}."
+    elif worst == TIP:
+        tips = sum(1 for r in rows if r["level"] == TIP)
+        headline = ("Ready to use: one optional improvement." if tips == 1
+                    else f"Ready to use: {tips} optional improvements.")
     else:
-        first = said[0][0].upper() + said[0][1:] if said else "Mostly"
-        headline = "; ".join([first] + said[1:]) + "."
-    return {"level": worst, "headline": headline, "rows": rows, "verdict": verdict}
+        headline = f"Ready to use: {name} is reliable on this mesh."
+    marks = {}
+    for key in numbers:
+        level = GREEN
+        for r in rows:
+            aff = r.get("affects") or {}
+            for lv in (aff.get(key), aff.get("all")):
+                if lv and ORDER[lv] > ORDER[level]:
+                    level = lv
+        marks[key] = level
+    return {"level": worst, "headline": headline, "rows": rows, "verdict": verdict, "marks": marks,
+            "targets": targets}
 
 
 def validation_details(template, report_path=None) -> list:

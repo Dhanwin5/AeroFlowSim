@@ -142,17 +142,28 @@ changes its first view. **Hide** closes it.
 | Numbers, contours, wall and axis plots, residuals, mesh, CSV / VTU export, HTML report | Write its own numbers: every number comes from AeroFlowSim's results |
 | "Can you trust it?", a finer mesh for mesh independence (the Grid Convergence Index after three meshes) | Several simulations in one chat: one chat is one project (start a **New chat**) |
 
-**Can you trust it?** Under every result, in plain words, green / amber / red, never more confident than the
-software's own checks. The first line says what you can use and what not, for example *"Cd can be used (pressure
-drag is 99.97 % of it); the friction drag is not reliable because y+ is 193; mesh independence is not shown yet (one
-mesh)."* The rows: the verdict (converged, stopped, diverged), the residual drop, the mass balance, every validity
-check that warns, *what to try* (smart rules), the difference to theory where there is one (the isentropic quasi-1D
-solution), mesh independence ("not checked" with one mesh; with two meshes the change of a key number that is not
-zero, e.g. Cd, green below 1 %; the Grid Convergence Index after three meshes), and one short Validation line ("9
-validation cases for this template, 9 pass") with **Details** for the list. Every amber or red row has a button that
-does the fix here, after a new plan card: **Re-mesh for y+ about 1**, **Check with a finer mesh**, **Continue the
-run**, **Apply: Lower CFL**, ... or **What does it mean?**. Wall y+ rows appear only for viscous runs. A diverged run
-shows no numbers.
+**Can you trust it?** Under every result, ONE answer first, about the numbers you asked for (else the template's
+key numbers), in plain words and one colour:
+
+| Colour | Says | Means |
+|---|---|---|
+| green | *Ready to use: the drag coefficient Cd is reliable on this mesh.* | every check passes, also on a finer mesh |
+| blue | *Ready to use: one optional improvement.* | your number is fine; a tip would make the run better (a finer mesh, a wall resolution that only changes the 0.02 % friction part, ...) |
+| amber | *Use with care: the drag coefficient Cd is affected because y+ is 193 at the wall (friction is 10 % of it).* | something touches your number |
+| red | *Not usable yet: the run diverged, press "Apply: Lower CFL".* | no result to use; the button tries the fix |
+
+Amber and red only appear when a problem touches a number you asked for or a key number; anything else is a blue
+tip. The fixes are buttons right under the answer (**Re-mesh for y+ ≈ 1**, **Run a finer mesh**, **Continue the
+run**, **Apply: ...**), each giving a plan card first. **Show the N checks** unfolds one short line per check (hover
+for the details, e.g. the Grid Convergence Index of the mesh check); the Validation line has **Details**. In the
+result card every key number has its mark: **✓ reliable**, **⚠ with care** or **✖ not usable**. Wall y+ appears
+only for viscous runs. A diverged run shows no numbers.
+
+![The trust card in its four states](screenshots/chat/chat_trust_blue_light.png)
+
+After every answer, chips offer the usual next step (*Mach number 1.8 too*, *Show Cp on the wall*, *Streamlines*,
+*Finer mesh*); the plan card starts with one line saying what will run (*Will run: 2 runs, Euler, up to about 3
+min.*); an error says what happened, that your inputs are kept, and which button to press.
 
 **What runs is exactly the plan card.** The card always shows the flow model (Euler, Laminar, Spalart-Allmaras, ...)
 and every setting that differs from the template's defaults, each with its source. Choosing a viscous model (for

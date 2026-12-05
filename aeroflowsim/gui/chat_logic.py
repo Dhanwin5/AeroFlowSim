@@ -49,6 +49,7 @@ class CardView:
     picture: dict | None = None                 # {"kind", "field", "snapshot"}: drawn by answers.picture()
     progress: dict | None = None                # {"fraction", "text"} of the live progress card
     paths: list = field(default_factory=list)   # files written (exports, report)
+    folded: bool = False                        # the rows are folded under a "Show the N checks" button
     feedback: bool = False                      # show the small "useful? / not useful" buttons
     about: str = ""                             # what the feedback is about
 
@@ -89,6 +90,8 @@ def _question(data, _project, _prefs):
 
 def _plan(data, _project, _prefs):
     view = CardView("app", "plan", title=f"Run plan: {data.get('title', '')}")
+    if data.get("summary"):
+        view.lines.append("Will run: " + data["summary"] + ".")
     if data.get("series_text"):
         view.lines.append(data["series_text"])
     if data.get("note"):
@@ -135,6 +138,7 @@ def _progress(data, _project, _prefs):
 
 
 VERDICT_LEVEL = {"converged": "ok", "diverged": "error"}
+MARKS = {"ok": "✓ reliable", "info": "✓ reliable", "warning": "⚠ with care", "error": "✖ not usable"}
 
 
 def _result(data, project, prefs):
@@ -162,9 +166,12 @@ def _result(data, project, prefs):
     if facts:
         view.lines.append(", ".join(facts) + ".")
     rows = number_rows(record, data.get("asked", []), prefs)
+    marks = data.get("marks") or {}
     if rows:
-        view.table = {"headers": ["Result", "Value", "Unit"],
-                      "rows": [[r["label"], r["value"], r["unit"]] for r in rows],
+        view.table = {"headers": ["Result", "Value", "Unit"] + (["Trust"] if marks else []),
+                      "rows": [[r["label"], r["value"], r["unit"]] + ([MARKS.get(marks.get(r["key"]), "")
+                                                                       if not r["setup"] else ""] if marks else [])
+                               for r in rows],
                       "bold": [r["asked"] for r in rows], "levels": ["muted" if r["setup"] else "info" for r in rows]}
     elif status == "diverged":
         view.lines.append("No numbers: a diverged run has no results. See \"Can you trust it?\" for what to try.")
@@ -174,13 +181,20 @@ def _result(data, project, prefs):
 
 
 def _trust(data, _project, _prefs):
-    view = CardView("app", "trust", title="Can you trust it?", level=data.get("level", "warning"),
-                    lines=[data.get("headline", "")])
+    """The trust card: ONE answer (the headline, coloured), the fixes as buttons, the checks folded underneath."""
+    level = data.get("level", "warning")
+    view = CardView("app", "trust", title=data.get("headline", ""), level="tip" if level == "info" else level)
+    seen = set()
     for row in data.get("rows", []):
         button = row.get("action")
         if button is not None:
             button = {"label": button["label"], "action": button["action"], "args": button.get("args", {})}
-        view.rows.append({"level": row["level"], "title": row["title"], "text": row["text"], "button": button})
+            if row["level"] in ("error", "warning", "info") and button["label"] not in seen and len(seen) < 3:
+                seen.add(button["label"])
+                view.buttons.append(button)          # the fixes, visible without unfolding
+        view.rows.append({"level": "tip" if row["level"] == "info" else row["level"], "title": row["title"],
+                          "text": row.get("short", row["text"]), "detail": row.get("text", ""), "button": button})
+    view.folded = True
     view.feedback, view.about = True, f"trust panel of run {data.get('run')}"
     return view
 
@@ -231,6 +245,7 @@ def _series(data, _project, _prefs):
         rows.append([r["label"] + (f" [{r['unit']}]" if r.get("unit") else "")] + list(r["values"]))
         bold.append(bool(r.get("asked")))
     view.table = {"headers": [""] + columns, "rows": rows, "bold": bold, "levels": ["info"] * len(rows)}
+    view.buttons = list(data.get("actions", []))
     verdicts = data.get("verdicts") or []
     if verdicts and any(v and "converged" not in str(v).lower() for v in verdicts):
         view.lines.append("Careful: not every run converged (" + " / ".join(map(str, verdicts)) + ").")
