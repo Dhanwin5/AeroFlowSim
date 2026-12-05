@@ -159,7 +159,7 @@ def test_update_limit_bounds_every_relative_change_and_is_counted(backend):
 
 def test_new_input_at_its_old_value_keeps_old_project_fingerprints(tmp_path):
     from aeroflowsim.project import Project
-    project = Project.create("cases/external_2d", tmp_path / "old.afsproj")
+    project = Project.create("cases/nozzle_axi", tmp_path / "old.afsproj")      # default 0 (external_2d: 0.2)
     before = project.fingerprint("run")
     assert project.values["update_limit"] == 0.0
     del project.values["update_limit"]                  # an old project's file has no such value ...
@@ -194,8 +194,11 @@ def test_run_log_note_names_the_active_numerics():
     p3 = defaults(load_case("cases/external_3d").parameters())
     note = numerics_note(p3)
     assert "Green-Gauss (node values)" in note and "update limit 0.2" in note
-    p2 = defaults(load_case("cases/external_2d").parameters())
+    p2 = defaults(load_case("cases/nozzle_axi").parameters())
     assert "least squares" in numerics_note(p2) and "no update limit" in numerics_note(p2)
+    pe = defaults(load_case("cases/external_2d").parameters())     # 5 Dec 2026: the base-wake divergence
+    assert "least squares" in numerics_note(pe) and "update limit 0.2 (automatic on a triangle mesh)" in numerics_note(pe)
+    assert "no update limit" in numerics_note(pe, rectangle_mesh(6, 4))          # a quad mesh: 0
 
 
 def test_switching_the_options_on_in_an_old_2d_project_and_running_from_the_command_line(tmp_path, capsys):
@@ -249,3 +252,52 @@ def test_frozen_limiter_keeps_the_sphere_wake_physical():
     assert sum(counts) == 0                                             # no face ever fell back to first order
     T = r.fields["p"].values / (r.fields["rho"].values * 287.05)
     assert T.min() > 100.0                                              # the wake stays physical [K]
+
+
+# ---- the base-wake divergence (5 Dec 2026, docs/roadmap/ai_chat_part2.md Part 0) ------------------------------------
+
+@pytest.mark.parametrize("template", ["external_2d", "geometry_2d", "imported_mesh"])
+def test_unstructured_2d_templates_switch_the_triangle_update_limit_on(template):
+    from aeroflowsim.discovery import load_case
+    from aeroflowsim.parameters import defaults
+    p = defaults(load_case(f"cases/{template}").parameters())
+    assert p["auto_update_limit"] is True and p["update_limit"] == 0.0
+    assert defaults(load_case("cases/nozzle_axi").parameters())["auto_update_limit"] is False
+
+
+def test_the_update_limit_rule_triangles_on_structured_off_typed_wins():
+    from aeroflowsim.discovery import load_case
+    from aeroflowsim.euler.setup import effective_update_limit, numerics
+    from aeroflowsim.parameters import defaults
+    p = defaults(load_case("cases/external_2d").parameters())
+    triangles, quads = rectangle_mesh(6, 4, triangles=True), rectangle_mesh(6, 4)
+    assert effective_update_limit(p, triangles) == (0.2, "automatic on a triangle mesh")
+    assert effective_update_limit(p, quads)[0] == 0.0                              # quad-dominant / structured: 0
+    assert effective_update_limit({**p, "mesh_type": "Structured C/O-grid"})[0] == 0.0          # before meshing
+    assert effective_update_limit({**p, "cell_type": "Quad-dominant (recombined)"})[0] == 0.0
+    assert effective_update_limit({**p, "update_limit": 0.1}, quads) == (0.1, "typed")        # the user's value
+    assert effective_update_limit({**p, "update_limit": 0.1}, triangles) == (0.1, "typed")
+    assert effective_update_limit({**p, "auto_update_limit": False}, triangles)[0] == 0.0     # unticked: off
+    assert numerics(p, mesh=triangles).update_limit == 0.2 and numerics(p, mesh=quads).update_limit == 0.0
+
+
+def test_triangle_rule_is_offered_before_the_mesh_exists_and_the_update_limit_after_a_divergence():
+    from types import SimpleNamespace
+    from aeroflowsim.discovery import load_case
+    from aeroflowsim.parameters import defaults
+    from aeroflowsim.smart_rules import diagnose, numerics_suggestions
+    case = load_case("cases/external_2d")
+    p = defaults(case.parameters())
+    assert any(t.title == "Triangle / tetrahedron mesh" for t in numerics_suggestions(case, p))       # no mesh yet
+    quads = {**p, "cell_type": "Quad-dominant (recombined)"}
+    assert not any(t.title == "Triangle / tetrahedron mesh" for t in numerics_suggestions(case, quads))
+    diverged = SimpleNamespace(info={"status": "diverged", "cfl_final": 1.6, "diverged_at": [1.1, 0.06]})
+    off = {**p, "update_limit": 0.0, "auto_update_limit": False}
+    first = diagnose(case, off, diverged)[0]
+    assert first.title == "Update limit" and first.inputs == {"update_limit": 0.2}
+    quads = {**p, "cell_type": "Quad-dominant (recombined)"}                        # any mesh: offered first
+    assert diagnose(case, quads, diverged)[0].title == "Update limit"
+    assert not any(s.title == "Update limit" for s in diagnose(case, p, diverged))     # automatic 0.2: not offered
+    assert not any(s.title == "Update limit" for s in diagnose(case, {**off, "update_limit": 0.2}, diverged))
+    explicit = {**off, "time_scheme": "SSP-RK3"}
+    assert diagnose(case, explicit, diverged)[0].title == "Lower CFL"                 # it acts on implicit updates only

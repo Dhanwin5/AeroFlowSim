@@ -10,6 +10,7 @@ steady = true
 requires = ["gmsh"]
 shape_library = true
 euler_solver = true          # adds the Numerics inputs and the boundary-condition table (aeroflowsim/euler/setup.py)
+solver_defaults = { auto_update_limit = true }   # update limit 0.2 when the mesh is triangles: the base wake behind a sharp rear corner diverged without it (5 Dec 2026, docs/roadmap/ai_chat_part2.md Part 0); structured and quad-dominant meshes keep 0
 
 # ---- far-field domain ---------------------------------------------------------------------------
 

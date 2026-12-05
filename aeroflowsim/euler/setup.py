@@ -143,7 +143,13 @@ def solver_parameters(overrides=None) -> list:
                 "density, energy and pressure of a cell in one iteration, as a fraction of its value (0.2 = 20 %); a cell "
                 "whose step would be larger has its whole step scaled down (a positivity guard in strong expansions, "
                 "e.g. the near-vacuum wake of a blunt body). 0 = off (as before). The converged solution does not depend "
-                "on it. Default 0.2 for 3D; suggested for triangle meshes."),
+                "on it. Default 0.2 for 3D; on triangle meshes see the switch below."),
+        Parameter("auto_update_limit", "Update limit 0.2 on triangle meshes", "", False, help="When the mesh is "
+                  "mostly triangles (or tetrahedra) and the update limit above is 0, use 0.2. On triangles the "
+                  "near-vacuum wake behind a sharp rear corner (a flat base, a wedge) can drive a cell negative in "
+                  "one implicit step; lowering the CFL does not prevent it, the limit does (5 Dec 2026). Structured "
+                  "and quad-dominant meshes keep 0 (there the limit can slow convergence). A typed update limit "
+                  "always wins.", type="bool", group="Numerics", step="setup"),
         Parameter("carbuncle_fix", "Carbuncle fix (HLLE near strong shocks)", "", True, help="Blend the flux "
                   "towards the more dissipative HLLE only near strong shocks, which prevents the 'carbuncle' "
                   "shock instability.", type="bool", group="Numerics", step="setup"),
@@ -156,10 +162,41 @@ def solver_parameters(overrides=None) -> list:
     return inputs
 
 
-def numerics(params, steady=True) -> Numerics:
+AUTO_UPDATE_LIMIT = 0.2            # the automatic update limit on triangle / tetrahedron meshes [-]
+
+
+def simplex_share(mesh) -> float:
+    """Fraction of the cells that are triangles or tetrahedra (0 for a 1D or unknown mesh)."""
+    import numpy as np
+    from aeroflowsim.mesh import TETRA, TRIANGLE
+    types = getattr(mesh, "cell_types", None)
+    return float(np.isin(types, (TRIANGLE, TETRA)).mean()) if types is not None and len(types) else 0.0
+
+
+def predicted_triangles(params) -> bool:
+    """Before meshing: the inputs say the mesh will be triangles (an unstructured Gmsh mesh, cell type Triangles)."""
+    return (str(params.get("cell_type", "")).startswith("Triangles")
+            and not str(params.get("mesh_type", "")).startswith("Structured"))
+
+
+def effective_update_limit(params, mesh=None):
+    """(limit, why): the typed update limit; else AUTO_UPDATE_LIMIT when "Update limit 0.2 on triangle meshes" is on
+    and the mesh is mostly triangles / tetrahedra (without a mesh: when the inputs say it will be); else 0."""
+    typed = float(params.get("update_limit", 0.0) or 0.0)
+    if typed > 0.0:
+        return typed, "typed"
+    if params.get("auto_update_limit"):
+        triangles = simplex_share(mesh) > 0.5 if mesh is not None else predicted_triangles(params)
+        if triangles:
+            return AUTO_UPDATE_LIMIT, "automatic on a triangle mesh"
+    return 0.0, ""
+
+
+def numerics(params, steady=True, mesh=None) -> Numerics:
     """The Numerics of the template inputs (+ the developer knob AEROFLOWSIM_NUMERICS: a JSON object of Numerics fields
-    set on top, for solver experiments; never set in normal use)."""
+    set on top, for solver experiments; never set in normal use). mesh: for the automatic update limit."""
     num = _numerics(params, steady)
+    num.update_limit = effective_update_limit(params, mesh)[0]
     extra = os.environ.get("AEROFLOWSIM_NUMERICS")
     if extra:
         import json
@@ -192,18 +229,19 @@ def viscous_settings(params):
     return ViscousSettings(model=model, turbulence=turbulence)
 
 
-def numerics_note(params) -> str:
+def numerics_note(params, mesh=None) -> str:
     """One line for the run log: the numerics that are active (time scheme, gradient, limiter, update limit), or ""
     for templates without the Euler solver inputs."""
     if "time_scheme" not in params or "gradient" not in params:
         return ""
-    limit = float(params.get("update_limit", 0.0) or 0.0)
+    limit, why = effective_update_limit(params, mesh)
     model = params.get("flow_model", EULER)
     parts = [f"flow model {model}" + (" (fully turbulent, low-Re wall treatment, no wall functions, no transition)"
                                       if model in TURBULENT_MODELS else ""),
              params["time_scheme"], f"gradients {params['gradient']}", f"limiter {params['limiter']}"
              + (f" (K = {params['venkat_k']:g})" if params["limiter"] == "Venkatakrishnan" else ""),
-             f"update limit {limit:g}" if limit > 0 else "no update limit"]
+             (f"update limit {limit:g}" + (f" ({why})" if why and why != "typed" else "")) if limit > 0
+             else "no update limit"]
     return "Numerics: " + ", ".join(parts) + "."
 
 
@@ -769,7 +807,7 @@ def solve(problem, params, mesh, progress=None) -> Result:
         raise ValueError(f"The run already has {previous.iterations:,} iterations and Maximum iterations is "
                          f"{params['max_iter']:,} (counted over the whole run): raise Maximum iterations to continue "
                          "it, or start from scratch.")
-    solver = EulerSolver(mesh, problem.gas, problem.conditions, numerics(params), L_ref=problem.L_ref,
+    solver = EulerSolver(mesh, problem.gas, problem.conditions, numerics(params, mesh=mesh), L_ref=problem.L_ref,
                          scales=problem.scales, viscous=viscous_settings(params))
     if solver.viscous is not None and solver.viscous.turbulent:
         from aeroflowsim.euler.turbulence import attach_turbulence

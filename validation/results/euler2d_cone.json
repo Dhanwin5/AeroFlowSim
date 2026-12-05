@@ -2,7 +2,7 @@
  "name": "euler2d_cone",
  "title": "15 deg cone at Mach 2 (2D axisymmetric Euler, external_2d) vs Taylor-Maccoll",
  "case": "cases/external_2d",
- "date": "2026-11-30",
+ "date": "2026-12-05",
  "comparisons": [
   {
    "reference": {
@@ -16,7 +16,7 @@
     "pending": "",
     "shortfall": ""
    },
-   "measured": 34.205555170839745
+   "measured": 34.20555808796535
   },
   {
    "reference": {
@@ -30,7 +30,7 @@
     "pending": "",
     "shortfall": ""
    },
-   "measured": 0.2018708932817456
+   "measured": 0.20187104479032422
   }
  ],
  "study": {
@@ -48,9 +48,9 @@
   "rows": [
    [
     "5,823",
-    "1,997",
+    "1,399",
     "yes",
-    "4",
+    "3",
     "34.206",
     "33.915",
     "0.2019",

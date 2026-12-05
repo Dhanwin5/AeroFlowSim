@@ -365,15 +365,26 @@ SIMPLEX_GRADIENT = "Green-Gauss (node values)"
 SIMPLEX_UPDATE_LIMIT = 0.2
 
 
+def predicted_triangles(params) -> bool:
+    """True when the inputs say the mesh will be triangles (before it is made); see euler/setup.py."""
+    from aeroflowsim.euler.setup import predicted_triangles as predicted
+    return predicted(params)
+
+
 def numerics_suggestions(case, params, mesh=None) -> list:
     """CFL number, first-order start and initial solution from the flow inputs (before a run); with the mesh also
     the gradient and update limit for triangle / tetrahedron meshes (robust second order stage)."""
     out = []
+    simplex = None
     if mesh is not None and hasattr(mesh, "cell_types") and "gradient" in params:
         from aeroflowsim.mesh import TETRA, TRIANGLE
         simplex = float(np.isin(mesh.cell_types, (TRIANGLE, TETRA)).mean())
+    elif mesh is None and "gradient" in params and predicted_triangles(params):
+        simplex = 1.0                                   # before meshing (the chat's plan card): known from the inputs
+    if simplex is not None:
+        automatic = bool(params.get("auto_update_limit")) and simplex > 0.5      # 0.2 is applied by the solver
         if simplex > 0.5 and (params.get("gradient") != SIMPLEX_GRADIENT
-                              or not float(params.get("update_limit", 0.0) or 0.0) > 0.0):
+                              or not (float(params.get("update_limit", 0.0) or 0.0) > 0.0 or automatic)):
             out.append(Suggestion(
                 "Triangle / tetrahedron mesh", f"Gradients {SIMPLEX_GRADIENT}, update limit {SIMPLEX_UPDATE_LIMIT:g}",
                 f"{100 * simplex:.0f} % of the cells are triangles or tetrahedra: gradients from the 3 or 4 face "
@@ -426,6 +437,16 @@ def diagnose(case, params, result) -> list:
     if status != "diverged" and not info.get("cfl_reductions"):
         return []
     out = []
+    automatic = bool(params.get("auto_update_limit")) and predicted_triangles(params)    # already 0.2 then
+    if (status == "diverged" and "update_limit" in params and not float(params.get("update_limit") or 0.0) > 0.0
+            and not automatic
+            and str(params.get("time_scheme", "")).startswith("Implicit")):          # it limits implicit updates only
+        out.append(Suggestion("Update limit", f"{SIMPLEX_UPDATE_LIMIT:g}", "A cell's density or pressure went "
+                              "negative in one implicit update (typically the near-vacuum wake behind a sharp rear "
+                              "corner). Limiting each update to 20 % of the cell's value keeps it positive; lowering "
+                              "the CFL does not, because the solver had already done that. Measured: the nose cone at "
+                              "Mach 2 and 3 and the 10 deg wedge at Mach 2 converge with the same Cd.", "input",
+                              {"update_limit": SIMPLEX_UPDATE_LIMIT}))
     cfl = min(float(params.get("cfl", 0.8)), float(info.get("cfl_final", 0.8)))
     out.append(Suggestion("Lower CFL", f"{cfl / 2:.2g}", f"The solution became unphysical with CFL "
                           f"{info.get('cfl_final', cfl):g}: a smaller time step damps the start-up transients.",

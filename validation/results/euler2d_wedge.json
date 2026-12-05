@@ -2,7 +2,7 @@
  "name": "euler2d_wedge",
  "title": "Oblique shock on a 10 deg wedge at Mach 2 (2D Euler, external_2d)",
  "case": "cases/external_2d",
- "date": "2026-11-30",
+ "date": "2026-12-05",
  "comparisons": [
   {
    "reference": {
@@ -16,7 +16,7 @@
     "pending": "",
     "shortfall": ""
    },
-   "measured": 39.350934512149884
+   "measured": 39.35093470453694
   },
   {
    "reference": {
@@ -30,7 +30,7 @@
     "pending": "",
     "shortfall": ""
    },
-   "measured": 1.7071912620797371
+   "measured": 1.707191261797187
   },
   {
    "reference": {
@@ -44,7 +44,7 @@
     "pending": "",
     "shortfall": ""
    },
-   "measured": 1.6316081305415748
+   "measured": 1.6316081307752137
   }
  ],
  "study": {
@@ -64,7 +64,7 @@
    [
     "wall 0.02 L",
     "3,553",
-    "1,222",
+    "1,196",
     "yes",
     "2",
     "39.351",
@@ -75,7 +75,7 @@
    [
     "wall 0.01 L",
     "11,958",
-    "1,855",
+    "1,910",
     "yes",
     "7",
     "39.244",

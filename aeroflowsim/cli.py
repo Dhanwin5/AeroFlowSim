@@ -135,7 +135,8 @@ def command_run_project(args):
     print(f"Project: {project.folder}")
     from aeroflowsim.euler.setup import numerics_note
     try:
-        note = numerics_note(project.params())
+        mesh = project.load_mesh() if project.status("mesh") == "ok" else None
+        note = numerics_note(project.params(), mesh if hasattr(mesh, "cell_types") else None)
     except ValueError:
         note = ""
     if note:

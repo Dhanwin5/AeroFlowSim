@@ -1,6 +1,6 @@
 # AeroFlowSim validation report
 
-AeroFlowSim 0.4.0, generated 2026-11-30 by `python validation/run_all.py`.
+AeroFlowSim 0.4.1, generated 2026-12-05 by `python validation/run_all.py`.
 
 **Validation set: full** (all meshes of every case; run weekly and on version tags).
 
@@ -103,7 +103,7 @@ Sources:
 
 | Cells | Iterations | Converged | Time [s] | beta [deg] | beta Taylor-Maccoll [deg] | Cp | Cp Taylor-Maccoll |
 |---:|---:|---:|---:|---:|---:|---:|---:|
-| 5,823 | 1,997 | yes | 4 | 34.206 | 33.915 | 0.2019 | 0.2022 |
+| 5,823 | 1,399 | yes | 3 | 34.206 | 33.915 | 0.2019 | 0.2022 |
 
 - Taylor-Maccoll (aeroflowsim.gasdynamics.taylor_maccoll) agrees with Sims (1964, NASA SP-3004, Tables 9 and 11) to 7e-5 in Cp and 2e-6 rad in the shock angle (tests/test_gasdynamics.py).
 
@@ -124,8 +124,8 @@ Sources:
 
 | Run | Cells | Iterations | Converged | Final residual | Time [s] | Stand-off / D | Shock roughness | Carbuncle metric | Positivity events |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| polar grid, carbuncle fix on | 4,800 | 2,730 | yes | 9.7e-07 | 5 | 0.2249 | 0.77 | 2.69e-06 | 0 |
-| polar grid, carbuncle fix OFF | 4,800 | 12,000 | NO | 3.3e-01 | 26 | 0.2244 | 1.51 | 1.05e-03 | 0 |
+| polar grid, carbuncle fix on | 4,800 | 2,730 | yes | 9.7e-07 | 4 | 0.2249 | 0.77 | 2.69e-06 | 0 |
+| polar grid, carbuncle fix OFF | 4,800 | 12,000 | NO | 3.3e-01 | 18 | 0.2244 | 1.51 | 1.05e-03 | 0 |
 | Gmsh quad-dominant, fix on | 1,329 | 501 | NO | 6.4e-02 | 0 | 0.2296 | - | 1.12e+00 | 0 |
 
 - Billig correlation: stand-off / D = 0.2197.
@@ -152,7 +152,7 @@ Sources:
 
 | Cells | Iterations | Status | Final residual | Time [s] | Stand-off / R | Billig | Cd | Cd range, last 1,000 it | Limited updates |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 11,435 | 5,912 | converged | 2.0e-07 | 17 | 0.7028 | 0.6485 | 1.3452 | 0.001 % | 66,203 |
+| 11,435 | 5,912 | converged | 2.0e-07 | 19 | 0.7028 | 0.6485 | 1.3452 | 0.001 % | 66,203 |
 
 - The residual of an inviscid blunt-body wake on triangles does not reach 1e-6 (the wake keeps moving); the forebody quantities settle (Cd range in the table).
 
@@ -190,8 +190,8 @@ Case: `cases/external_2d`, references: `validation/euler2d_naca0012/reference.to
 
 | Quantity | Reference | AeroFlowSim | Error % | Tolerance % | Pass/fail |
 |---|---:|---:|---:|---:|:---:|
-| Lift coefficient, Mach 0.8, alpha 1.25 deg (GCI-extrapolated) | 0.352033 | 0.343582 | 2.401 | 3 | PASS |
-| Drag coefficient, Mach 0.8, alpha 1.25 deg (GCI-extrapolated) | 0.022547 | 0.022198 | 1.548 | 8 | PASS |
+| Lift coefficient, Mach 0.8, alpha 1.25 deg (GCI-extrapolated) | 0.352033 | 0.343705 | 2.366 | 3 | PASS |
+| Drag coefficient, Mach 0.8, alpha 1.25 deg (GCI-extrapolated) | 0.022547 | 0.0222045 | 1.519 | 8 | PASS |
 | Lift coefficient, Mach 0.5, alpha 1.25 deg (GCI-extrapolated) | 0.179969 | 0.183042 | 1.707 | 3 | PASS |
 
 Sources:
@@ -204,17 +204,17 @@ Sources:
 
 | Condition | Mesh | Cells | Iterations | Converged | Time [s] | Cl | Cd | Cm |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| Mach 0.8 | wall 0.01 c | 14,523 | 5,857 | yes | 28 | 0.33749 | 0.022143 | -0.03512 |
-| Mach 0.8 | wall 0.005 c | 40,388 | 8,041 | yes | 112 | 0.33565 | 0.021874 | -0.03452 |
-| Mach 0.8 | wall 0.0025 c | 136,920 | 11,380 | yes | 710 | 0.34358 | 0.022198 | -0.03677 |
-| Mach 0.5 | wall 0.01 c | 14,523 | 7,151 | yes | 35 | 0.17428 | 0.000477 | -0.00150 |
-| Mach 0.5 | wall 0.005 c | 40,388 | 10,118 | yes | 143 | 0.17555 | 0.000288 | -0.00172 |
-| Mach 0.5 | wall 0.0025 c | 136,920 | 14,132 | yes | 881 | 0.17779 | 0.000192 | -0.00221 |
+| Mach 0.8 | wall 0.01 c | 14,523 | 5,858 | yes | 25 | 0.33749 | 0.022142 | -0.03512 |
+| Mach 0.8 | wall 0.005 c | 40,388 | 8,051 | yes | 90 | 0.33526 | 0.021854 | -0.03441 |
+| Mach 0.8 | wall 0.0025 c | 136,920 | 11,015 | yes | 610 | 0.34371 | 0.022205 | -0.03681 |
+| Mach 0.5 | wall 0.01 c | 14,523 | 7,151 | yes | 34 | 0.17428 | 0.000477 | -0.00150 |
+| Mach 0.5 | wall 0.005 c | 40,388 | 10,118 | yes | 141 | 0.17555 | 0.000288 | -0.00172 |
+| Mach 0.5 | wall 0.0025 c | 136,920 | 14,132 | yes | 774 | 0.17779 | 0.000192 | -0.00221 |
 
 - Reference (Vassberg & Jameson 2010, Table 11, p. 1165): Mach 0.8, alpha 1.25 deg: continuum Cl 0.3482 (CFL3D) to 0.3562 (FLO82), Cd 0.02245 to 0.02268; Table 10: Mach 0.5, alpha 1.25 deg: Cl 0.17978 to 0.18035, Cd -> 0 (FLO82 4.5e-8).
 - Cm here is about the quarter chord (template convention); the reference's Cm is about the quarter chord as well.
-- Mach 0.8, Cl: GCI observed order 2.13, extrapolated value 0.346558, GCI fine 1.08 %, GCI coarse 0.348 %, asymptotic ratio 0.088 (oscillatory convergence).
-- Mach 0.8, Cd: GCI observed order 0.28, extrapolated value 0.0239217, GCI fine 9.71 %, GCI coarse 9.89 %, asymptotic ratio 0.857 (oscillatory convergence).
+- Mach 0.8, Cl: GCI observed order 1.95, extrapolated value 0.347411, GCI fine 1.35 %, GCI coarse 0.488 %, asymptotic ratio 0.110 (oscillatory convergence).
+- Mach 0.8, Cd: GCI observed order 0.29, extrapolated value 0.0239956, GCI fine 10.1 %, GCI coarse 10.2 %, asymptotic ratio 0.847 (oscillatory convergence).
 - Mach 0.5, Cl: GCI observed order 0.58, extrapolated value 0.183042, GCI fine 3.69 %, GCI coarse 2.62 %, asymptotic ratio 0.498.
 - Mach 0.5, Cd: GCI observed order 1.55, extrapolated value 0.000131534, GCI fine 39.6 %, GCI coarse 67.9 %, asymptotic ratio 0.668.
 - Mach 0.5 drag on the three meshes: 0.000477, 0.000288, 0.000192 (inviscid subcritical flow has zero drag; it must fall with refinement).
@@ -332,8 +332,8 @@ Sources:
 
 | Mesh | Cells | Iterations | Converged | Time [s] | beta [deg] | p2/p1 | M2 | Cd (incl. base) |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| wall 0.02 L | 3,553 | 1,222 | yes | 2 | 39.351 | 1.7072 | 1.6316 | 0.1965 |
-| wall 0.01 L | 11,958 | 1,855 | yes | 7 | 39.244 | 1.7067 | 1.6328 | 0.1980 |
+| wall 0.02 L | 3,553 | 1,196 | yes | 2 | 39.351 | 1.7072 | 1.6316 | 0.1965 |
+| wall 0.01 L | 11,958 | 1,910 | yes | 7 | 39.244 | 1.7067 | 1.6328 | 0.1980 |
 
 - Theory: beta = 39.314 deg, p2/p1 = 1.7066, M2 = 1.6405.
 - Cd includes the base drag of the flat base (the base pressure is not part of the oblique-shock theory).
@@ -430,9 +430,9 @@ Sources:
 
 | Run | Cells | Iterations | Converged | Time [s] | Stand-off / R | Stand-off / R (old cell method) | Billig | vs Billig % | Nose p / pitot | Nose entropy / exact | Cd | Positivity fallbacks | CFL reductions |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 3D Mach 3 | 230,826 | 1,366 | yes | 342 | 0.2154 | 0.2134 | 0.2050 | +5.1 | 0.9941 | 1.0059 | 0.9718 | 0 | 0 |
-| 2D axisymmetric Mach 3 | 4,800 | 2,355 | yes | 5 | 0.2143 | nan | 0.2050 | +4.5 | nan | nan | 0.9579 | 0 | 0 |
-| 3D Mach 6 | 230,826 | 1,243 | yes | 367 | 0.1503 | 0.1496 | 0.1565 | -4.0 | 0.9838 | 1.0101 | 0.8984 | 0 | 0 |
+| 3D Mach 3 | 230,826 | 1,366 | yes | 271 | 0.2154 | 0.2134 | 0.2050 | +5.1 | 0.9941 | 1.0059 | 0.9718 | 0 | 0 |
+| 2D axisymmetric Mach 3 | 4,800 | 2,355 | yes | 4 | 0.2143 | nan | 0.2050 | +4.5 | nan | nan | 0.9579 | 0 | 0 |
+| 3D Mach 6 | 230,826 | 1,243 | yes | 249 | 0.1503 | 0.1496 | 0.1565 | -4.0 | 0.9838 | 1.0101 | 0.8984 | 0 | 0 |
 
 - Billig (1967) is a correlation of experiments (photographs: several percent of scatter) and lies about 5 % below inviscid theory at Mach 3 (Van Dyke & Gordon 0.2130 R; this code's mesh-converged Euler value ~0.215 R in 2D and in 3D). It is therefore reported here and not scored.
 - The 2D axisymmetric run (structured O-grid, Medium) is reported: its stand-off ruler (cell values on the axis) reads up to 0.001 R low on that grid (known-shock test, theory manual 13m).
@@ -1074,8 +1074,8 @@ Sources:
 
 | Grid | Cells | Iterations | Status | Residual | Cd | L/D (approx.) | Cd friction | Time [s] |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| Medium | 12,800 | 8,331 | converged | 1.0e-06 | 1.5461 | 2.217 | 0.5276 | 73 |
-| Fine | 51,200 | 23,533 | converged | 1.0e-06 | 1.5414 | 2.280 | 0.5260 | 720 |
+| Medium | 12,800 | 8,331 | converged | 1.0e-06 | 1.5461 | 2.217 | 0.5276 | 54 |
+| Fine | 51,200 | 23,533 | converged | 1.0e-06 | 1.5414 | 2.280 | 0.5260 | 710 |
 
 - L/D: u = 0 on the wake centre line, linear between cell centres.
 
