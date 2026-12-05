@@ -46,6 +46,16 @@ def _install_error_dialog():
     sys.excepthook = hook
 
 
+def wants_local_ai_setup(settings, argv=()) -> bool:
+    """True once after the installer's tick box "Set up local AI after installing" (a flag in the settings file, written
+    by tools/installer/aeroflowsim.iss), or with --setup-local-ai. The flag is cleared, so it opens only once."""
+    flag = str(settings.value("first_start/setup_local_ai", "")).lower() in ("true", "1", "yes")
+    if flag:
+        settings.remove("first_start/setup_local_ai")
+        settings.sync()
+    return flag or "--setup-local-ai" in list(argv)
+
+
 def main(argv=None) -> int:
     argv = list(sys.argv if argv is None else argv)
     app = QApplication.instance() or QApplication(argv)
@@ -65,6 +75,8 @@ def main(argv=None) -> int:
     project = next((a for a in argv[1:] if not a.startswith("-") and a != "gui"), None)
     if project:
         QTimer.singleShot(0, lambda: window.open_project(project))
+    if wants_local_ai_setup(settings, argv):
+        QTimer.singleShot(0, window.show_local_ai)
     quit_after = os.environ.get("AEROFLOWSIM_QUIT_AFTER_MS")    # smoke test of the installed program
     if quit_after:
         QTimer.singleShot(int(quit_after), window.close)

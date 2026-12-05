@@ -1,0 +1,6 @@
+# The AI chat (aeroflowsim/chat/): this template can be set up and run from a chat message.
+# Not physics: this file is not part of the template's fingerprint, so editing it never makes results out of date.
+# The chat asks for the file first (Attach or drop it); see chat/attach.py.
+[chat]
+words = ["my mesh", "my own mesh", "mesh file", "existing mesh", "su2", "cgns", "fluent mesh", "gmsh file"]
+note = "A mesh you already have (Gmsh, Fluent ASCII, SU2, CGNS): attach the file; the chat asks each boundary's type"

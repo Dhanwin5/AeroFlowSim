@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased - AI chat, Part 2, and the triangle update limit (5 December 2026)
+
+- **Divergence fixed:** the nose cone with a flat base (Mach 2, 3) and the 10 deg wedge (Mach 2) on the default triangle
+  mesh no longer diverge: "Update limit 0.2 on triangle meshes" (Setup step, Numerics; on by default in the body,
+  custom-geometry and imported-mesh templates; structured and quad-dominant meshes keep no limit; a typed limit wins).
+  After a divergence the first fix offered is the update limit. Validated numbers that moved: see validation/report.md.
+- **3D in the chat** ("in 3D"), with time and memory shown first and a second click above your limits.
+- **Attach / drop your own files:** meshes (Gmsh, Fluent ASCII, SU2, CGNS) and 2D geometry (DXF, STEP, IGES,
+  coordinates), boundaries asked with preset buttons.
+- **Sweeps** ("from 5 to 30 bar in 6 steps") with a table and a plot; an unfinished series is offered on reopening.
+- **Explanations:** "why did it diverge?", "why is the thrust lower than theory?", "what limits the accuracy?", from
+  the run's own numbers and checks.
+- **Online AI (your own key)** as the chat's brain, only with its own opt-in.
+- **Installer:** tick box "Set up local AI after installing" (opens that page once; downloads nothing).
+
 ## Unreleased - AI chat, fixes from the first tester's chat (5 December 2026)
 
 - **What runs is exactly the plan card.** The flow model is always on the card, and every setting that differs from

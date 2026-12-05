@@ -1,0 +1,6 @@
+# The AI chat (aeroflowsim/chat/): this template can be set up and run from a chat message.
+# Not physics: this file is not part of the template's fingerprint, so editing it never makes results out of date.
+# It is chosen when the message says "3D" (see chat/catalogue.py).
+[chat]
+words = ["nozzle", "thruster", "plume", "quarter nozzle", "full nozzle", "thrust"]
+note = "A nozzle in 3D (quarter or full, optional plume region): mass flow, thrust, Isp, Cf; minutes to hours - the cost is shown first"

@@ -301,3 +301,18 @@ def test_triangle_rule_is_offered_before_the_mesh_exists_and_the_update_limit_af
     assert not any(s.title == "Update limit" for s in diagnose(case, {**off, "update_limit": 0.2}, diverged))
     explicit = {**off, "time_scheme": "SSP-RK3"}
     assert diagnose(case, explicit, diverged)[0].title == "Lower CFL"                 # it acts on implicit updates only
+
+
+
+def test_after_a_divergence_with_the_limit_on_triangles_node_gradients_come_first():
+    from types import SimpleNamespace
+    from aeroflowsim.discovery import load_case
+    from aeroflowsim.parameters import defaults
+    from aeroflowsim.smart_rules import diagnose
+    case = load_case("cases/external_2d")
+    p = defaults(case.parameters())                       # triangles, automatic update limit, least squares
+    diverged = SimpleNamespace(info={"status": "diverged", "cfl_final": 0.8, "diverged_at": [1.1, 0.003]})
+    first = diagnose(case, p, diverged)[0]
+    assert first.title == "Node-value gradients" and first.inputs == {"gradient": GREEN_GAUSS_NODES}
+    quads = {**p, "cell_type": "Quad-dominant (recombined)"}
+    assert not any(s.title == "Node-value gradients" for s in diagnose(case, quads, diverged))

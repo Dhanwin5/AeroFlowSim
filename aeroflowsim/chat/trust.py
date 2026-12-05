@@ -160,6 +160,9 @@ def targets_of(numbers, asked=()) -> list:
     if named:
         return named
     keys = [k for k, _t in KEY_RESULTS if k in numbers and numbers[k][0] not in (None, 0, 0.0)]
+    coefficients = [abs(numbers[k][0]) for k in keys if numbers[k][1] in ("", "-")]
+    if coefficients:          # numerical noise next to the real coefficient (a sphere's Cl = 1e-5 next to Cd = 0.9)
+        keys = [k for k in keys if numbers[k][1] not in ("", "-") or abs(numbers[k][0]) >= 1e-3 * max(coefficients)]
     return keys or [k for k in numbers if numbers[k][0] is not None][:1]
 
 

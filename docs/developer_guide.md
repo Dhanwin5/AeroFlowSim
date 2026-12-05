@@ -557,6 +557,13 @@ Scene in view 1 of the chat's **Results panel**, which is a second `ResultsPage(
 `window.results`; it is refreshed when a job ends and follows the theme in `rebuild()`. Do not reparent the
 workbench's own Results page into the chat: VTK views do not survive a change of parent window reliably.
 
+**Part 2 pieces.** `chat/attach.py` (files: mesh boundary rows, enclosure, edge rows preset by position;
+`geometry_model/project_import.py` is the import shared with `api.import_geometry`), `chat/explain.py` (explanation
+templates), `brains.OnlineBrain` (the assistant's online provider through `OnlineProvider.ask`: network code stays in
+`assistant/`), `plan.estimate` (dim, memory, `costly`), `answers.series_points` / `xy_picture` (the sweep plot),
+`answers._picture_3d`. GUI: `ChatPage.pick_file`, `dragEnterEvent` / `dropEvent`, `attach`; `gui/app.wants_local_ai_setup`
+reads the installer's first-start flag (`[first_start] setup_local_ai` in the settings INI).
+
 **Rules.** No numbers from a model in any answer (tested with a fake model). No network code here: the local brain
 uses `assistant/local.py`, Set up local AI uses `assistant/local_setup.py`, both through `assistant/net.py`
 (CLAUDE.md rule 12, `tests/test_assistant.py`). The workbench start imports neither `chat` nor `assistant`

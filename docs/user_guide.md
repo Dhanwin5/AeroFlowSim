@@ -135,8 +135,10 @@ changes its first view. **Hide** closes it.
 
 | It can | It cannot (yet) |
 |---|---|
-| Quasi-1D nozzles, axisymmetric nozzles (2D Euler), bodies and airfoils in a free stream (2D) | 3D templates, your own CAD drawing, an imported mesh: it offers to open those in the workbench |
-| A series: several values of one input, one run each, compared in one table | Two inputs varied at once (a series is one input; run one series, then ask for the next) |
+| Quasi-1D nozzles, axisymmetric nozzles (2D Euler), bodies and airfoils in a free stream (2D), 3D bodies and 3D nozzles (say "3D") | A 3D STEP solid from the chat (attach 2D files; 3D CAD in the workbench) |
+| Your own 2D drawing or CAD (DXF, STEP, IGES, coordinates) and your own mesh (Gmsh, Fluent ASCII, SU2, CGNS): **Attach** or drop the file | Name boundaries it cannot place itself in more than 12 rows (the workbench's Geometry step does) |
+| A series: several values of one input ("at Mach 1 and 3"), or a sweep ("from 5 to 30 bar in 6 steps"), compared in one table and one plot | Two inputs varied at once (a series is one input; run one series, then ask for the next) |
+| Explain a result: "why did it diverge?", "why is the thrust lower than theory?", "what limits the accuracy?" | Explain in its own words: the explanations are filled from the run's numbers and checks, with links to the manuals |
 | Read numbers with units (bar, kPa, psi, K, degC, mm, in, deg), gases by name, options by name | Guess a number you did not type: anything missing is asked with buttons, defaults are listed openly |
 | Run, stop, continue, cancel; keep every run of the chat for comparison | Run anything without your click on **Run** |
 | Numbers, contours, wall and axis plots, residuals, mesh, CSV / VTU export, HTML report | Write its own numbers: every number comes from AeroFlowSim's results |
@@ -171,9 +173,43 @@ example with the suggestion's **Use Spalart-Allmaras**) also puts the smart rule
 first cell for y+ about 1 and enough layers for the boundary layer, so the wall is resolved. If anything changed
 after the card (in the workbench, say), **Run** shows a new card instead of running.
 
-**Known limit (Dec 2026):** a body with a sharp rear corner (a nose cone or a wedge with a flat base) at Mach 2 and
-above can diverge on the default mesh right after the switch to second order; the chat says so in red with what to
-try. The fix is a numerics stage of its own (gap register, external_2d divergence).
+**Triangle meshes and the update limit.** On a triangle mesh behind a sharp rear corner (a flat base, a wedge) the
+wake is almost empty, and one implicit step could drive a cell's pressure negative: before 5 Dec 2026 the nose cone
+at Mach 2 and 3 and the 10 deg wedge at Mach 2 diverged. The Setup step's **Update limit 0.2 on triangle meshes**
+(Numerics, ticked in the body, custom-geometry and imported-mesh templates) now limits each cell's change to 20 % per
+iteration on triangle meshes only; the plan card says so. Structured and quad-dominant meshes keep no limit, and a
+limit you type always wins. After any divergence of an implicit run, **Apply: Update limit** is the first fix offered.
+
+**3D in the chat.** Say "3D": `sphere of diameter 1 m in 3D at Mach 2`, `a 3D nozzle with a plume`. A 3D run can take
+hours: the plan card shows the time (an upper bound) and the memory it needs, and when either is above your limit
+(Tools > Use with AI assistants: 10 min, 70 % of the free memory by default) it says so in amber and **Run** asks once
+more (**Run anyway**). The pictures are a slice through the body and the walls coloured by the field.
+
+**Your own files.** Press **Attach...** (or drop the file on the chat):
+* a **mesh** (.msh Gmsh / Fluent ASCII, .su2, .cgns): it is copied into a new project; each boundary of the file gets a
+  row of type buttons (inlet, outlet, wall, symmetry, axis, farfield), preset where its name says what it is; then
+  **Use these boundary types**;
+* a **2D drawing or CAD** (.dxf, .step, .iges, coordinates): imported as the Geometry step does. A closed outline (a
+  body) asks which fluid domain goes round it (circle, rectangle, C-domain); a duct or nozzle gets its unnamed edges as
+  rows preset from where they lie (inlet left, outlet right, axis on y = 0, walls elsewhere). Say "axisymmetric" in
+  your message for an axisymmetric geometry.
+Nothing comes in without your click or drop; text in a file (boundary or layer names) is only used as names.
+
+**Sweeps.** `chamber pressure from 5 to 30 bar in 6 steps` (without "in N steps": 5 runs) is a series of evenly spaced
+values: one plan card, one table and a plot of the asked number against the swept input. A chat closed in the middle
+of a series offers **Continue the series** when you open it again.
+
+**Why ...?** Ask about the result: *why did it diverge?* (where, the CFL back-offs, what to try, with buttons), *why
+is the thrust lower than theory?* (the computed and ideal values and the reasons present in this run: discharge
+coefficient, total-pressure loss, viscosity, exit-flow divergence), *what limits the accuracy?* (convergence, mesh
+check, wall resolution, validation). Every number is the run's; links open the manual sections.
+
+**Online AI (your own key).** If you turned on the online provider in Tools > Assistant settings (its own opt-in,
+your key in the system's key store), the chat can use it as its brain, with the same checks as the local AI. Your
+messages then go over the internet to that service (the label says so); projects and results never do.
+
+**Installer.** The tick box *Set up local AI after installing* only opens Tools > Set up local AI at the first start;
+the installer downloads nothing.
 
 ### The sidebar: your chats
 

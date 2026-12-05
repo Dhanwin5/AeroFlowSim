@@ -1,0 +1,7 @@
+# The AI chat (aeroflowsim/chat/): this template can be set up and run from a chat message.
+# Not physics: this file is not part of the template's fingerprint, so editing it never makes results out of date.
+# It is chosen when the message says "3D" (or names a 3D-only body: a box, a STEP file); see chat/catalogue.py.
+[chat]
+words = ["sphere", "nose cone", "cone", "cylinder", "box", "body", "projectile", "step file", "step solid", "drag",
+         "free stream", "freestream"]
+note = "A 3D body in a free stream (tetrahedra): forces, Cd, Cl, Cp on the walls; minutes to hours - the cost is shown first"

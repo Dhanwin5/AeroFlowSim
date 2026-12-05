@@ -62,6 +62,11 @@ GAS_WORDS = {"nitrogen": "N2", "oxygen": "O2", "argon": "Ar", "helium": "He", "k
              "r-236fa": "R236fa", "r 236fa": "R236fa", "236fa": "R236fa"}
 
 
+def unit_of_text(text):
+    """The Unit a unit word names ('bars' = bar), or None."""
+    return (find_unit(text) or find_unit(text.rstrip("sS"))) if text else None
+
+
 def unit_of(match):
     """The Unit written after a number ('bars' = bar), or None."""
     text = match.group("unit")
@@ -149,8 +154,44 @@ class RulesProvider(AssistantProvider):
         merged = dict(context.values)                       # current values + the choices proposed so far
         proposals += self._gas(text, context, merged)
         proposals += self._choices(text, context, merged)
+        text, sweep = self._range(text)
         proposals += self._numbers(text, context, merged)
+        if sweep is not None:
+            # the range's end value stood in for it ("from 5 to 30 bar" -> "30 bar"): the input it was placed on
+            # carries the sweep; the first run is the start value
+            placed = next((pr for pr in proposals if pr.reason.startswith(f'"{sweep["shown"]}"')), None)
+            if placed is None:
+                self.notes.append(f'Could not place the range "{sweep["text"]}": say what it is, e.g. "chamber '
+                                  f'pressure {sweep["text"]}".')
+            else:
+                start = Proposal(placed.field, sweep["from"], placed.unit,
+                                 f'"{sweep["text"]}" next to the label words (first run: the start value)')
+                proposals[proposals.index(placed)] = start
+                self.series = {placed.field: {"from": sweep["from"], "to": sweep["to"], "steps": sweep["steps"],
+                                              "unit": placed.unit, "text": sweep["text"]}}
         return proposals
+
+    RANGE = re.compile(r"\b(?:from|between)\s+(?P<a>" + NUMBER + r")\s*(?P<ua>[a-zA-Z°/²]+)?\s+(?:to|and|-)\s+(?P<b>"
+                       + NUMBER + r")\s*(?P<ub>[a-zA-Z°/²]+)?(?:\s+in\s+(?P<n>\d+)\s+(?:steps|runs|values|points))?",
+                       re.IGNORECASE)
+    DEFAULT_STEPS = 5
+
+    def _range(self, text):
+        """A sweep "from 5 to 30 bar in 6 steps" / "between 1 and 3": the text with the range replaced by its end
+        value (so the label words place it like any number) and {"from", "to", "steps", "text", "shown"}."""
+        m = self.RANGE.search(text)
+        if m is None:
+            return text, None
+        unit = m.group("ub") or m.group("ua") or ""
+        if unit and unit_of_text(unit) is None:
+            unit = ""
+        a, b = float(m.group("a")), float(m.group("b"))
+        if a == b:
+            return text, None
+        steps = int(m.group("n")) if m.group("n") else self.DEFAULT_STEPS
+        shown = f"{m.group('b')} {unit}".strip()
+        return (text[:m.start()] + " " + shown + " " + text[m.end():],
+                {"from": a, "to": b, "steps": steps, "text": m.group(0).strip(), "shown": shown})
 
     # ---------------------------------------------------------------------------------- gas, choices
 
@@ -172,6 +213,8 @@ class RulesProvider(AssistantProvider):
     def _choices(self, text, context, merged):
         proposals = []
         lowered = text.lower()
+        used = set()                                        # one word names one option ("sphere": the body, not the
+                                                            # far-field shape that is also called Sphere)
         for _ in range(2):                                  # a second pass for choices that appear after another choice
             for p in context.editable():
                 if p.type != "choice" or any(q.field == p.name for q in proposals):
@@ -181,13 +224,17 @@ class RulesProvider(AssistantProvider):
                 hits = {}
                 for option in p.options:
                     phrase = re.sub(r"\(.*?\)", "", option).strip().lower()
-                    if len(phrase) >= 3 and re.search(rf"(?<![a-z0-9]){re.escape(phrase)}(?![a-z0-9])", lowered):
-                        hits[option] = phrase
+                    for said in (phrase, re.sub(r"^circular\s+", "", phrase)):   # "cylinder" = "Circular cylinder"
+                        if len(said) >= 3 and re.search(rf"(?<![a-z0-9-]){re.escape(said)}(?![a-z0-9-])", lowered):
+                            hits[option] = said
+                            break
                 for option in list(hits):                   # "blunted cone" hides "cone"
                     if any(other != option and hits[option] in hits[other] for other in hits):
                         del hits[option]
+                hits = {o: ph for o, ph in hits.items() if ph not in used}
                 if len(hits) == 1:
                     (option, phrase), = hits.items()
+                    used.add(phrase)
                     merged[p.name] = option
                     proposals.append(Proposal(p.name, option, "", f'"{phrase}" is an option of {p.label}'))
                 elif len(hits) > 1:
@@ -225,6 +272,8 @@ class RulesProvider(AssistantProvider):
                     value, matched = score(field_tokens[p.name], words, subject)
                     if matched and not adjacent & set(matched):
                         value *= 0.5            # the label words are not next to the number: weak evidence
+                    elif matched and set(matched) == set(field_tokens[p.name]):
+                        value = max(value, THRESHOLD)   # the input's whole label next to it ("diameter 1 m")
                     if matched and value >= THRESHOLD:
                         out.append((value - penalty, i, p, how, matched))
             return out

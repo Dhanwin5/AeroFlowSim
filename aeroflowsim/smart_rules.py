@@ -447,6 +447,13 @@ def diagnose(case, params, result) -> list:
                               "the CFL does not, because the solver had already done that. Measured: the nose cone at "
                               "Mach 2 and 3 and the 10 deg wedge at Mach 2 converge with the same Cd.", "input",
                               {"update_limit": SIMPLEX_UPDATE_LIMIT}))
+    if (status == "diverged" and "gradient" in params and params.get("gradient") != SIMPLEX_GRADIENT
+            and predicted_triangles(params) and (automatic or float(params.get("update_limit") or 0.0) > 0.0)):
+        out.append(Suggestion("Node-value gradients", SIMPLEX_GRADIENT, "On triangles the least-squares gradient uses "
+                              "only the 3 face neighbours and is noisy in the wake of a blunt body; node values use "
+                              "every cell round each node (the 3D default). Measured 5 Dec 2026: the cylinder at Mach 2 "
+                              "and 3 and the 15 deg cone at Mach 3 converge with it on the default mesh.", "input",
+                              {"gradient": SIMPLEX_GRADIENT}))
     cfl = min(float(params.get("cfl", 0.8)), float(info.get("cfl_final", 0.8)))
     out.append(Suggestion("Lower CFL", f"{cfl / 2:.2g}", f"The solution became unphysical with CFL "
                           f"{info.get('cfl_final', cfl):g}: a smaller time step damps the start-up transients.",

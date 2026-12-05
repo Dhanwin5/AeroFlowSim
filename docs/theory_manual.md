@@ -2682,10 +2682,32 @@ Headline: red "Not usable yet: <why>, press <fix>"; amber "Use with care: <numbe
 only "Ready to use: one optional improvement" (or n); else "Ready to use: <number> is reliable on this mesh". Each key
 number gets the worst level of the rows that touch it (`marks`): ✓ reliable, ⚠ with care, ✖ not usable.
 
-**Known (5 Dec 2026, not changed here):** the nose cone with a flat base diverges at Mach 2 and 3 on the default
-external_2d mesh about 100 iterations after the switch to second order, also with the smart rules' starts (Supersonic
-start, Strong-shock start, Lower CFL); Mach 1 and 1.5 converge. It is the trailing-corner divergence of the default
-wedge (gap register P1), now known to hit the first request a tester makes.
+**9. The base-wake divergence and the triangle update limit** (5 Dec 2026; ai_chat_part2.md, Part 0). The nose cone
+with a flat base diverged on the default external_2d triangle mesh at Mach 2 and 3, as did the 10 deg wedge at Mach 2.
+28 runs with one change each showed the cause: behind the sharp rear corner the base wake is nearly a vacuum, and one
+implicit LU-SGS update drove a cell's density or pressure negative. The solver had already lowered the CFL to 1.6, and
+the limiter, the carbuncle fix and the mesh size made no difference. The relative update limit of the speed stage
+(`EulerSolver._limit_update`: a cell whose step would change $\rho$, $E$ or $p$ by more than the fraction $\lambda$
+of its value has its whole step scaled down, $\Delta U \leftarrow s\,\Delta U$ with
+$s = \min(1, \lambda / \max_q |\Delta q|/q)$) with $\lambda = 0.2$ cures all three; the converged Cd is that of the
+unlimited explicit run (0.7241 vs 0.7243). On the structured polar O-grid of the axisymmetric sphere at Mach 3 the
+same limit stalled convergence, so it is applied by mesh type: `euler/setup.effective_update_limit` uses a typed
+limit; otherwise, with "Update limit 0.2 on triangle meshes" ticked (default in external_2d, geometry_2d,
+imported_mesh), 0.2 when more than half the cells are triangles or tetrahedra (before meshing: when the inputs say
+Triangles on an unstructured mesh), else 0. After a divergence of an implicit run without a limit, "what to try"
+offers the limit first (`smart_rules.diagnose`).
+
+**10. AI chat, Part 2.**
+* 3D templates: "3D" / "2D" in the message add $\pm 2$ to the template's word score (`catalogue.template_score`), and a 3D
+  template needs "3D" said. Cost before the click: time $\le N_\text{cells}\,n_\text{max}\,c_d$ (the connector's
+  measured cost per cell and iteration, an upper bound) and memory `compute.run_memory_estimate` against the free
+  memory; above the connector's limits (10 min, 70 %) Run asks again (3D runs and 3D series only: a 2D run's upper
+  bound is minutes where it takes seconds).
+* Sweeps: "from $a$ to $b$ in $n$ steps" gives $v_k = a + k\,(b-a)/(n-1)$, $k = 0 \dots n-1$; the review traces $a$, $b$
+  (with their written unit) and $n$ to the text and computes the $v_k$ itself (`intent._review_range`), $2 \le n \le 12$.
+* Files: `chat/attach.py` and `geometry_model/project_import.py` (the connector's import, shared).
+* Explanations: `chat/explain.py` fills a template per kind (diverged, theory, accuracy) from the run's numbers,
+  checks, smart rules and trust rows; a model only chooses the kind.
 
 Where: `aeroflowsim/chat/` (session.py = the conversation and its Host interface; intent.py, brains.py, plan.py,
 answers.py, trust.py, catalogue.py, store.py, hardware.py, post_commands.py), `gui/chat_logic.py` (cards, no Qt),

@@ -9,6 +9,7 @@ continue, close and reopen, workbench changes, no AI, a bad model answer, long /
 No network and no model: brains.FixedBrain answers as a model would; HeadlessHost runs synchronously."""
 
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -94,8 +95,10 @@ def test_feedback_is_a_local_file_and_copyable_text(tmp_path):
 
 def test_part_one_templates_are_in_the_chat_and_others_are_not():
     templates = cat.templates()
-    assert {n for n, t in templates.items() if t.in_chat} == {"quasi1d_nozzle", "nozzle_axi", "external_2d"}
-    assert not templates["nozzle_3d"].in_chat and not templates["geometry_2d"].in_chat
+    assert {n for n, t in templates.items() if t.in_chat} == {"quasi1d_nozzle", "nozzle_axi", "external_2d",
+                                                              "external_3d", "nozzle_3d",       # 3D: Part 2
+                                                              "geometry_2d", "imported_mesh"}   # files: Part 2
+    assert not templates["sod_shock_tube"].in_chat
 
 
 @pytest.mark.parametrize("text, chosen, candidates, elsewhere", [
@@ -104,7 +107,11 @@ def test_part_one_templates_are_in_the_chat_and_others_are_not():
     ("quick 1D estimate of a thruster", "quasi1d_nozzle", None, None),
     ("NACA 0012 at Mach 0.8", "external_2d", None, None),
     ("10 degree wedge at Mach 2", "external_2d", None, None),
-    ("a 3D nozzle with a plume", None, set(), "nozzle_3d"),
+    ("a 3D nozzle with a plume", "nozzle_3d", None, None),
+    ("nose cone in 3D at Mach 2", "external_3d", None, None),
+    ("sphere of diameter 1 m in 3D at Mach 2", "external_3d", None, None),
+    ("Draw a 2D nose cone of dia = 1m", "external_2d", None, None),         # "2D" never picks a 3D template
+    ("sphere at Mach 3", "external_2d", None, None),                       # no "3D": the axisymmetric body
     ("hello", None, set(), None),
 ])
 def test_template_chooser(text, chosen, candidates, elsewhere):
@@ -356,22 +363,27 @@ def test_finer_mesh_rules_are_generic():
 
 
 def test_a_diverged_wedge_gives_no_numbers_and_what_to_try(tmp_path):
-    """A real failure: the template's default 10 deg wedge at Mach 2 diverges (gap register). The chat must show no
-    numbers, a red panel and the smart rules' fixes, and Apply must lead to a new plan, not a run."""
+    """A real failure: the 10 deg wedge at Mach 2 WITHOUT the update limit diverges in its base wake (the template's
+    default before 5 Dec 2026). The chat must show no numbers, a red card and the fix that works first; Apply leads to
+    a new plan, and that run converges."""
     session, host = chat(tmp_path)
+    session.self_repair = False                         # the raw failure (self-repair: see its own tests)
     session.send("10 degree wedge at Mach 2 in air")
     assert host.project.case.name == "external_2d" and host.project.values["shape"] == "Wedge"
+    host.apply_inputs({"update_limit": 0.0, "auto_update_limit": False}, "test: the old default")
     press(session, "question", "Use these values")
     press(session, "plan", "Run")
     record = last(session, "result").data["record"]
     assert record["status"] == "diverged" and record["key_numbers"] == {}
     trust = last(session, "trust").data
     assert trust["level"] == "error" and trust["headline"].startswith("Not usable yet: the run diverged")
-    assert any((r.get("action") or {}).get("label") == "Apply: Lower CFL" for r in trust["rows"])
-    press(session, "trust", "Apply: Lower CFL")
+    assert trust["headline"] == 'Not usable yet: the run diverged, press "Apply: Update limit".'
+    press(session, "trust", "Apply: Update limit")
     plan = last(session, "plan").data
-    assert {r["key"]: r["source"] for r in plan["rows"]}.get("cfl", "rule") == "rule"
-    assert host.project.values["cfl"] == 0.4 and host.project.load_results()["result"].info["status"] == "diverged"
+    assert plan["sources"]["update_limit"][0] == "rule"          # back at the default 0.2, from the smart rule
+    assert host.project.values["update_limit"] == 0.2 and host.project.load_results()["result"].info["status"] == "diverged"
+    press(session, "plan", plan["actions"][0]["label"])
+    assert last(session, "result").data["record"]["status"] == "converged"
 
 
 def test_an_airfoil_chat_stop_and_continue(tmp_path):
@@ -968,3 +980,304 @@ def test_trust_uses_the_drag_split_when_the_coefficient_split_is_missing(tmp_pat
                                   "params": {**project.params(), "flow_model": "Spalart-Allmaras"}}, [],
                         report_path=all_pass_report)
     assert panel["level"] == "info" and panel["marks"]["Cd"] == "ok"
+
+
+
+def test_the_testers_nose_cone_at_mach_2_converges_with_the_template_defaults(tmp_path):
+    """The base-wake divergence of 5 Dec 2026: with the default update limit the first run of a testers' request works."""
+    session, host = chat(tmp_path)
+    session.send("nose cone of dia = 1m and length = 1 m at mach 2")
+    assert host.project.values["auto_update_limit"] is True and host.project.values["update_limit"] == 0.0
+    press(session, "question", "Use these values")
+    plan = last(session, "plan").data
+    assert plan["numerics_rules"][0].startswith("Update limit 0.2 (automatic on a triangle mesh)")     # said first
+    press(session, "plan", plan["actions"][0]["label"])
+    record = last(session, "result").data["record"]
+    assert record["status"] == "converged" and record["key_numbers"]["Cd"][0] == pytest.approx(0.724, abs=0.01)
+
+
+
+# ---------------------------------------------------------------------------------- AI chat, Part 2.1: 3D templates
+
+def test_a_3d_chat_shows_the_cost_first_and_answers_with_3d_pictures(tmp_path):
+    session, host = chat(tmp_path)
+    session.send("sphere of diameter 1 m in 3D at Mach 2")
+    p = host.project
+    assert p.case.name == "external_3d" and p.values["diameter"] == 1.0 and p.values["body_shape"] == "Sphere"
+    from aeroflowsim.parameters import defaults
+    assert p.values["domain_shape"] == defaults(p.case.parameters())["domain_shape"]   # "sphere" named the body only
+    press(session, "question", "Use these values")
+    plan = last(session, "plan").data
+    assert plan["estimate"]["dim"] == 3 and plan["estimate"]["memory_gb"] > 0 and "GB of memory" in plan["estimate"]["text"]
+    assert plan["cost_warning"].startswith("This run may take up to")           # above the limit: amber, said first
+    n = len([m for m in session.messages if m.kind == "result"])
+    press(session, "plan", plan["actions"][0]["label"])
+    ask = last(session, "text").data
+    assert ask["level"] == "warning" and [a["label"] for a in ask["actions"]] == ["Run anyway", "Edit"]
+    assert len([m for m in session.messages if m.kind == "result"]) == n           # nothing ran
+    host.apply_inputs({"surface_size": 0.15, "farfield_size": 3.0, "max_iter": 150}, "test: a coarse 3D mesh")
+    session.act("plan", {}, "Show the plan")
+    plan = last(session, "plan").data
+    assert "cost_warning" not in plan                                              # cheap now: no second click
+    press(session, "plan", plan["actions"][0]["label"])
+    record = last(session, "result").data["record"]
+    assert record["dim"] == 3 and record["cells"] > 1000
+    assert set(answers.available_pictures(p)) >= {"contour", "surface"}
+    for kind in ("contour", "surface"):
+        png, title = answers.picture(p, kind, "M", None, host.units)
+        assert png[1:4] == b"PNG", title
+    assert last(session, "trust").data["targets"][0] == "Cd"                       # not the sphere's noise Cl
+    assert session.send("show it on the walls")[-1].data["kind"] == "surface"
+
+
+# ---------------------------------------------------------------------------------- AI chat, Part 2.2: your own files
+
+DATA = Path(__file__).resolve().parent / "data"
+
+
+def test_an_attached_mesh_asks_each_boundary_type_then_runs(tmp_path):
+    session, host = chat(tmp_path)
+    session.send("my own mesh at Mach 2")
+    assert host.project is None and last(session, "text").data["actions"][0]["action"] == "attach_pick"
+    session.act("attach", {"path": str(DATA / "sample.su2")}, "Attached sample.su2")
+    p = host.project
+    assert p.case.name == "imported_mesh" and (p.folder / p.values["mesh_file"]).is_file()   # copied into the project
+    card = last(session, "question").data
+    assert [c["label"] for c in card["choices"]] == ["left", "right", "bottom", "top"]   # names from the file: data
+    session.act("tags_done", {}, "Use these boundary types")
+    assert "Give a type to" in last(session, "text").data["text"]                    # nothing guessed silently
+    for tag, kind in (("left", "inlet"), ("right", "outlet"), ("bottom", "symmetry"), ("top", "wall")):
+        session.act("tag_type", {"tag": tag, "type": kind}, kind)
+    assert p.values["boundary_map"] == "left: inlet, right: outlet, bottom: symmetry, top: wall"
+    session.act("tags_done", {}, "Use these boundary types")
+    assert p.values["mach"] == 2.0                                                   # the first message, read after
+    host.apply_inputs({"max_iter": 50}, "test: short")
+    press(session, "question", "Use these values")
+    press(session, "plan", last(session, "plan").data["actions"][0]["label"])
+    assert last(session, "result").data["record"]["cells"] == 18
+
+
+def test_an_attached_closed_outline_gets_a_fluid_domain_and_runs(tmp_path):
+    session, host = chat(tmp_path)
+    session.act("attach", {"path": str(DATA / "lens.dxf")}, "Attached lens.dxf")
+    assert host.project.case.name == "geometry_2d"
+    assert [c["args"]["kind"] for c in last(session, "question").data["chips"] if c["action"] == "enclosure"] == \
+        ["circle", "rectangle", "c_domain"]
+    session.act("enclosure", {"kind": "circle"}, "Circle around it")
+    assert host.project.values["flow_type"].startswith("External")
+    assert host.project.edited_geometry is not None or host.project.geometry_document().operations
+    from aeroflowsim.chat.attach import geometry_problems
+    assert not [t for lv, t in geometry_problems(host.project) if lv == "error"]
+
+
+def test_an_attached_duct_presets_its_boundaries_by_position(tmp_path):
+    session, host = chat(tmp_path)
+    session.send("my own geometry, axisymmetric")
+    session.act("attach", {"path": str(DATA / "nozzle_domain.dxf")}, "Attached nozzle_domain.dxf")
+    card = last(session, "question").data
+    types = list(card["edges"].values())       # axisymmetric: the workspace named inlet, outlet and axis itself
+    assert types and set(types) == {"wall"}
+    planar, planar_host = chat(tmp_path / "planar")
+    planar.act("attach", {"path": str(DATA / "nozzle_domain.dxf")}, "Attached nozzle_domain.dxf")
+    guessed = list(last(planar, "question").data["edges"].values())
+    assert guessed.count("inlet") == 1 and guessed.count("outlet") == 1 and guessed.count("symmetry") == 1
+    edge = next(e for e, k in card["edges"].items() if k == "wall")
+    session.act("edge_type", {"edge": edge, "type": "wall"}, "wall")
+    session.act("edges_done", {}, "Use these types")
+    from aeroflowsim.chat.attach import unnamed_edges
+    assert unnamed_edges(host.project) == []
+    assert any(m.kind == "question" and "Please check these" in m.data.get("text", "") for m in session.messages)
+
+
+def test_a_file_the_chat_cannot_use_is_refused_and_another_template_asks_for_a_new_chat(tmp_path):
+    session, host = chat(tmp_path)
+    bad = tmp_path / "notes.docx"
+    bad.write_text("x")
+    session.act("attach", {"path": str(bad)}, "Attached notes.docx")
+    assert last(session, "text").data["level"] == "error" and host.project is None
+    session.send("nose cone at Mach 2")
+    session.act("attach", {"path": str(DATA / "sample.su2")}, "Attached sample.su2")
+    assert last(session, "text").data["actions"][0]["action"] == "new_chat" and host.project.case.name == "external_2d"
+
+
+# ---------------------------------------------------------------------------------- AI chat, Part 2.3: sweeps
+
+SWEEP = ("Nitrogen nozzle, 300 K, 2 mm throat, 6 mm exit diameter, 8 mm inlet diameter, quick 1D, chamber pressure from 5 "
+         "to 30 bar in 6 steps")
+
+
+def test_a_guided_sweep_runs_every_value_with_a_table_and_a_plot(tmp_path):
+    session, host = chat(tmp_path)
+    session.send(SWEEP)
+    assert host.project.case.name == "quasi1d_nozzle" and host.project.values["p0"] == 5e5      # the first run
+    press(session, "question", "Use these values")
+    plan = last(session, "plan").data
+    assert plan["series_text"].startswith("6 runs (say \"in N steps\" for another number): Total (chamber) "
+                                          "pressure 5 bar, Total (chamber) pressure 10 bar")
+    press(session, "plan", "Run 6 runs")
+    records = [m.data["record"] for m in session.messages if m.kind == "result" and m.data.get("new")]
+    assert [r["inputs"]["p0"] for r in records] == [5e5, 1e6, 1.5e6, 2e6, 2.5e6, 3e6]
+    table = last(session, "series").data
+    assert len(table["columns"]) == 6 and table["complete"]
+    plot = next(m.data for m in reversed(session.messages) if m.kind == "picture" and m.data["kind"] == "xy")
+    first = next(r for r in table["rows"])
+    assert plot["points"]["y"] == pytest.approx([x["key_numbers"][first["key"]][0] for x in records], rel=1e-6) or \
+        plot["ylabel"].startswith(first["label"])
+    png, _title = answers.picture(host.project, "xy", None, None, host.units, {k: plot[k] for k in ("points", "xlabel",
+                                                                                                   "ylabel", "title")})
+    assert png[1:4] == b"PNG"
+
+
+def test_a_model_sweep_is_computed_by_the_review_not_taken_from_the_model(tmp_path):
+    session, _host = chat(tmp_path)
+    session.send("quick 1D nitrogen nozzle")
+    state = session._state()
+
+    def sweep(**series):
+        return parse(json.dumps({"intent": "change_inputs", "template": None, "proposals": [],
+                                 "result_request": {"kind": None, "field": None},
+                                 "series": {"field": "p0", "values": None, "unit": "bar", **series}}))
+    text = "chamber pressure from 5 to 30 bar in 6 steps"
+    ok = review(sweep(**{"from": 5, "to": 30, "steps": 6}), text, context=state.context, from_model=True)
+    assert ok.series["values"] == pytest.approx([5e5, 1e6, 1.5e6, 2e6, 2.5e6, 3e6])
+    bad = review(sweep(**{"from": 5, "to": 40, "steps": 6}), text, context=state.context, from_model=True)
+    assert bad.series is None and bad.notes                          # 40 bar is not in the text
+    steps = review(sweep(**{"from": 5, "to": 30, "steps": 7}), text, context=state.context, from_model=True)
+    assert steps.series is None and "7" in steps.notes[0]            # neither is 7 runs
+    big = review(sweep(**{"from": 5, "to": 30, "steps": 20}), text + " 20", context=state.context, from_model=True)
+    assert big.series is None
+
+
+def test_a_half_done_series_is_offered_again_when_the_chat_is_reopened(tmp_path):
+    session, host = chat(tmp_path)
+    session.send(SWEEP)
+    press(session, "question", "Use these values")
+
+    def stop_the_next(work):                             # the user presses Stop in the second run
+        host.stop_after = 5
+        work()
+    host.later = stop_the_next
+    press(session, "plan", "Run 6 runs")
+    assert "The series ended after 1 of 6 runs" in last(session, "text").data["text"]
+    reopened = ChatSession(host)                         # close the program, open the chat again
+    reopened.open(host.project)
+    offer = next(m for m in reopened.messages if m.kind == "text" and "unfinished series" in m.data.get("text", ""))
+    assert "1 of 6 runs" in offer.data["text"]
+    assert [a["label"] for a in offer.data["actions"]] == ["Continue the series", "Compare the runs so far"]
+
+
+# ---------------------------------------------------------------------------------- AI chat, Part 2.4: explanations
+
+def test_why_did_it_diverge_is_answered_from_the_run_and_the_rules(tmp_path):
+    session, host = chat(tmp_path)
+    session.self_repair = False
+    session.send("10 degree wedge at Mach 2 in air")
+    host.apply_inputs({"update_limit": 0.0, "auto_update_limit": False}, "test: the old default")
+    press(session, "question", "Use these values")
+    press(session, "plan", last(session, "plan").data["actions"][0]["label"])
+    data = session.send("why did it diverge?")[-1].data
+    record = last(session, "result").data["record"]
+    assert data["kind"] == "diverged" and f"iteration {record['iterations']:,}" in data["points"][0]
+    assert any(p.startswith("Where: x = ") for p in data["points"])
+    assert data["actions"][0]["label"] == "Apply: Update limit" and data["docs"]
+
+
+def test_why_is_it_lower_than_theory_uses_only_the_runs_numbers(nozzle_chat):
+    session, host = nozzle_chat
+    data = session.send("why is the thrust lower than theory?")[-1].data
+    numbers = host.project.load_results()["result"].key_numbers
+    assert data["kind"] == "theory" and data["points"][0].startswith("Mass flow vs isentropic theory")
+    text = " ".join(data["points"])
+    mdot = answers.readable(numbers["mdot"][0], numbers["mdot"][1], 4, prefs=host.units)[0]
+    assert mdot in data["points"][0]                               # the run's own number, as the result card shows it
+    assert "Inviscid (Euler) run" in text
+    accuracy = session.send("what limits the accuracy?")[-1].data
+    assert accuracy["kind"] == "accuracy" and any(p.startswith("Mesh check") for p in accuracy["points"])
+
+
+def test_a_fake_model_cannot_write_an_explanation():
+    from aeroflowsim.chat.explain import explanation_kind
+    assert explanation_kind("why did it diverge?") == "diverged"
+    assert explanation_kind("how accurate is the drag?") == "accuracy"
+    assert explanation_kind("why is the Isp lower than the ideal?") == "theory"
+    assert explanation_kind("hello") is None
+
+
+# ---------------------------------------------------------------------------------- AI chat, Part 2.5: online brain
+
+def test_the_online_brain_needs_its_opt_in_and_is_reviewed_like_the_local_one(tmp_path, monkeypatch):
+    from aeroflowsim.assistant import keystore, net
+    from aeroflowsim.assistant.config import AssistantSettings
+    from aeroflowsim.chat.brains import OnlineBrain
+    settings = AssistantSettings(enabled=True, provider="online", online_opt_in=False,
+                                 online_url="https://api.example.org/v1/chat/completions", online_model="m")
+    assert isinstance(make_brain(settings), RulesBrain)                       # no opt-in: guided mode
+    monkeypatch.setattr(keystore, "get_key", lambda: "secret")
+    settings.online_opt_in = True
+    brain = make_brain(settings)
+    assert isinstance(brain, OnlineBrain) and not brain.offline and brain.label == "Online AI (your own key)"
+    sent = {}
+
+    def fake(url, payload, headers=None, use_proxy=True):
+        sent.update(url=url, payload=payload, headers=headers)
+        return {"choices": [{"message": {"content": answer("change_inputs", None, [
+            {"field": "p0", "value": 20, "unit": "bar", "reason": "20 bar"},
+            {"field": "T0", "value": 900, "unit": "K", "reason": "from memory"}])}}]}
+    monkeypatch.setattr(net, "post_json", fake)
+    session, host = chat(tmp_path, brain=brain)
+    session.send("quick 1D nitrogen nozzle at 10 bar")
+    session.send("now 20 bar")
+    assert host.project.values["p0"] == 2e6 and host.project.values["T0"] != 900       # 900 K was not in the text
+    assert sent["headers"]["Authorization"] == "Bearer secret" and "Answer layout" in sent["payload"]["messages"][0]["content"]
+
+
+
+# ---------------------------------------------------------------------------------- self-repair
+
+def _old_wedge(tmp_path):
+    session, host = chat(tmp_path)
+    session.send("10 degree wedge at Mach 2 in air")
+    host.apply_inputs({"update_limit": 0.0, "auto_update_limit": False}, "test: the old default (diverges)")
+    press(session, "question", "Use these values")
+    return session, host
+
+
+def test_a_diverged_chat_run_is_repaired_once_and_says_so(tmp_path):
+    session, host = _old_wedge(tmp_path)
+    press(session, "plan", last(session, "plan").data["actions"][0]["label"])
+    note = next(m.data["text"] for m in session.messages if m.kind == "text" and "first try diverged" in
+                m.data.get("text", ""))
+    assert "update limit" in note.lower()
+    results = [m.data["record"] for m in session.messages if m.kind == "result"]
+    assert len(results) == 1 and results[0]["status"] == "converged"            # the failed try has no red card
+    assert results[0]["repair"]["inputs"] == {"update_limit": 0.2} and host.project.values["update_limit"] == 0.2
+    assert results[0]["inputs"]["update_limit"] == 0.2                           # reproducible: in project.yaml
+    trust = last(session, "trust").data
+    tip = next(r for r in trust["rows"] if r["title"] == "Automatic fix")
+    assert tip["level"] == "info" and tip["action"]["label"] == "Undo the automatic fix"
+    assert trust["level"] in ("info", "warning") and trust["level"] != "error"
+
+
+def test_a_second_failure_shows_the_red_card_and_never_loops(tmp_path, monkeypatch):
+    from aeroflowsim import smart_rules
+    from aeroflowsim.smart_rules import Suggestion
+    session, host = _old_wedge(tmp_path)
+    useless = [Suggestion("Lower CFL", "0.8", "test: a fix that does not help", "input", {"cfl": 0.8})]
+    monkeypatch.setattr(smart_rules, "diagnose", lambda *a, **k: list(useless))
+    press(session, "plan", last(session, "plan").data["actions"][0]["label"])
+    results = [m.data["record"] for m in session.messages if m.kind == "result"]
+    assert len(results) == 1 and results[0]["status"] == "diverged" and results[0]["repair"]["title"] == "Lower CFL"
+    assert last(session, "trust").data["level"] == "error"                      # the red card, as without repair
+    assert len([m for m in session.messages if m.kind == "text" and "first try diverged" in m.data.get("text", "")]) == 1
+
+
+def test_only_the_failing_member_of_a_series_is_retried(tmp_path):
+    session, host = chat(tmp_path)
+    session.send("nose cone of dia = 1m and length = 1 m at Mach 1.5 and Mach 2")
+    host.apply_inputs({"update_limit": 0.0, "auto_update_limit": False, "max_iter": 6000}, "test: the old default")
+    press(session, "question", "Use these values")
+    press(session, "plan", "Run 2 runs")
+    records = [m.data["record"] for m in session.messages if m.kind == "result"]
+    assert [r["inputs"]["mach"] for r in records] == [1.5, 2.0]
+    assert "repair" not in records[0] and records[1]["repair"]["inputs"] == {"update_limit": 0.2}
+    assert last(session, "series").data["complete"] and len(last(session, "series").data["columns"]) == 2

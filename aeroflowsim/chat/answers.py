@@ -26,7 +26,7 @@ from aeroflowsim.chat.catalogue import matches
 SNAPSHOT_PREFIX = "Chat run "
 FIELD_TITLES = {"M": "Mach number", "p": "Pressure", "T": "Temperature", "rho": "Density", "p0": "Total pressure",
                 "Cp": "Pressure coefficient", "speed": "Velocity", "schlieren": "Schlieren", "u": "Velocity x"}
-PICTURE_KINDS = ("contour", "wall", "residuals", "axis", "mesh")
+PICTURE_KINDS = ("contour", "wall", "residuals", "axis", "mesh", "surface")
 
 
 def _num(value, digits=8):
@@ -148,6 +148,53 @@ def picture_fields(project, snapshot=None) -> list:
     return [(n, FIELD_TITLES.get(n, n)) for n in names]
 
 
+def _picture_3d(sol, kind, name, convert, scene=None, zoom=None):
+    """3D results off-screen (matplotlib, no VTK): "contour" = the field on the slice through the middle of the walls
+    (post/pictures.slice_picture), framed on the body like a 2D picture; "surface" = the walls coloured by the field,
+    seen from the side and from 30 deg above (post/view3d.patch_surface)."""
+    from aeroflowsim.post.fields import field_info, node_values
+    if scene:
+        name = scene.get("field") or name
+    if kind == "contour":
+        from aeroflowsim.chat.post_commands import zoom_box
+        from aeroflowsim.post.pictures import slice_picture
+        fig = slice_picture(sol, name, axis=2, cmap=(scene or {}).get("cmap", "turbo"), unit_convert=convert)
+        box = zoom_box(sol.mesh, zoom or "body")
+        if box is not None:
+            ax = fig.axes[0]
+            ax.set_xlim(box[0], box[1])
+            ax.set_ylim(box[2], box[3])
+        return _png(fig), fig.axes[0].get_title()
+    from matplotlib.figure import Figure
+    from aeroflowsim.post.view3d import patch_surface
+    walls = [p.name for p in sol.mesh.patches if p.type == "wall"]
+    if not walls:
+        raise ValueError("This 3D result has no wall to colour.")
+    values = node_values(sol, name)
+    info = field_info(sol, name)
+    unit = info.unit
+    if convert:
+        values, unit = convert(values, unit)
+    surf = patch_surface(sol.mesh, walls, values)
+    fig = Figure(figsize=(7.0, 4.2), dpi=110, layout="constrained")
+    ax = fig.add_subplot(projection="3d")
+    art = ax.plot_trisurf(surf.points[:, 0], surf.points[:, 1], surf.points[:, 2], triangles=surf.triangles,
+                          cmap=(scene or {}).get("cmap", "turbo"), linewidth=0.0, antialiased=False)
+    art.set_array(surf.values[surf.triangles].mean(axis=1))
+    span = np.ptp(surf.points, axis=0).max() / 2
+    mid = surf.points.min(axis=0) + np.ptp(surf.points, axis=0) / 2
+    for setter, c in zip((ax.set_xlim, ax.set_ylim, ax.set_zlim), mid):
+        setter(c - span, c + span)
+    ax.view_init(elev=30, azim=-60)
+    ax.set_xlabel("x [m]")
+    ax.set_ylabel("y [m]")
+    ax.set_zlabel("z [m]")
+    fig.colorbar(art, ax=ax, shrink=0.7, label=f"{info.label} [{unit}]" if unit not in ("", "-") else info.label)
+    title = f"{info.label} on the walls"
+    ax.set_title(title)
+    return _png(fig), title
+
+
 def available_pictures(project, snapshot=None) -> list:
     """The picture kinds this result has (for the chips under a result)."""
     payload = _payload(project, snapshot)
@@ -155,7 +202,10 @@ def available_pictures(project, snapshot=None) -> list:
         return []
     result = payload["result"]
     series = getattr(result, "series", {}) or {}
-    two_d = hasattr(_mesh(project, snapshot), "patches")
+    mesh = _mesh(project, snapshot)
+    two_d = hasattr(mesh, "patches")
+    if two_d and getattr(mesh, "dim", 2) == 3:          # 3D: a slice through the body, the walls, the residuals
+        return ["contour", "surface"] + (["residuals"] if len(result.residuals) else [])
     kinds = ["contour"]
     if two_d and "wall_x" in series and ("wall_p" in series or "wall_Cp" in series):
         kinds.append("wall")
@@ -193,6 +243,8 @@ def picture(project, kind, field=None, snapshot=None, prefs=None, scene=None, zo
     draws: field, colouring, contour lines, colour map and range, mesh edges, streamlines, mirror) framed by
     `zoom` (chat/post_commands.zoom_box: "body" = the body with about three body lengths around it, the default)."""
     from matplotlib.figure import Figure
+    if kind == "xy" and isinstance(scene, dict) and "points" in scene:
+        return xy_picture(scene)
     payload = _payload(project, snapshot)
     if payload is None:
         raise ValueError("There is no result yet: run it first.")
@@ -277,6 +329,8 @@ def picture(project, kind, field=None, snapshot=None, prefs=None, scene=None, zo
         ax.set_title(title)
         return _png(fig), title
     sol = _solution(project, snapshot)
+    if mesh.dim == 3 and kind in ("contour", "surface"):
+        return _picture_3d(sol, kind, field or "M", convert, scene, zoom)
     if kind == "axis":
         from aeroflowsim.post.fields import field_info
         from aeroflowsim.post.sampling import values_at
@@ -413,6 +467,59 @@ def series_table(records, series, prefs=None, asked=()) -> dict:
             "verdicts": [r.get("verdict") or r.get("status") for r in records],
             "snapshots": [r.get("snapshot") for r in records], "rows": rows,
             "complete": len(records) == len(series.get("values", records))}
+
+
+def series_points(records, series, table, prefs=None) -> dict | None:
+    """The XY plot of a finished series: the asked number (else the first key number of the table) against the swept
+    input, both in display units, every point a run's own number. None when the swept input is not a number."""
+    from aeroflowsim.chat.plan import value_text
+    if not table.get("rows") or len(records) < 2:
+        return None
+    row = next((r for r in table["rows"] if r.get("asked")), table["rows"][0])
+    xs, ys = [], []
+    case = None
+    for r in records:
+        x = (r.get("inputs") or {}).get(series["field"])
+        y = ((r.get("key_numbers") or {}).get(row["key"]) or [None])[0]
+        if isinstance(x, (int, float)) and y is not None:
+            xs.append(float(x))
+            ys.append(float(y))
+    if len(xs) < 2:
+        return None
+    unit_x = unit_y = ""
+    try:
+        from aeroflowsim.discovery import load_case
+        case = load_case(f"cases/{records[0].get('template')}") if records[0].get("template") else None
+    except Exception:           # noqa: BLE001 - no case: SI values
+        case = None
+    q = next((p for p in case.parameters() if p.name == series["field"]), None) if case is not None else None
+    if q is not None:
+        shown = [value_text(q, x, prefs) for x in xs]
+        xs = [float(str(t).replace(",", "")) for t, _u in shown]
+        unit_x = shown[0][1]
+    unit = ((records[0].get("key_numbers") or {}).get(row["key"]) or [None, ""])[1]
+    if prefs is not None and prefs.unit_for(unit) is not None:
+        ys = [float(prefs.display(y, unit)[0]) for y in ys]
+        unit_y = prefs.display(1.0, unit)[1]
+    else:
+        unit_y = "" if unit in ("", "-") else unit
+    return {"points": {"x": xs, "y": ys}, "xlabel": f"{series['label']}" + (f" [{unit_x}]" if unit_x else ""),
+            "ylabel": row["label"] + (f" [{unit_y}]" if unit_y else ""), "title": f"{row['label']} against "
+            f"{series['label'].lower()}", "run": None, "snapshot": None, "field": None}
+
+
+def xy_picture(request) -> tuple[bytes, str]:
+    """(PNG, title) of an XY card (points from the runs, see series_points)."""
+    from matplotlib.figure import Figure
+    pts = request["points"]
+    fig = Figure(figsize=(7.0, 3.4), dpi=110, layout="constrained")
+    ax = fig.add_subplot()
+    ax.plot(pts["x"], pts["y"], "o-", lw=1.6)
+    ax.set_xlabel(request.get("xlabel", ""))
+    ax.set_ylabel(request.get("ylabel", ""))
+    ax.grid(alpha=0.3)
+    ax.set_title(request.get("title", ""))
+    return _png(fig), request.get("title", "")
 
 
 def _unique(path: Path) -> Path:

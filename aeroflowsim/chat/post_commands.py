@@ -41,7 +41,7 @@ ZOOM_WORDS = (("whole domain", "all"), ("whole", "all"), ("zoom out", "all"), ("
               ("far field", "all"), ("nose", "nose"), ("leading edge", "nose"), ("tip", "nose"),
               ("shock", "nose"), ("wake", "wake"), ("base", "tail"), ("trailing edge", "tail"), ("tail", "tail"),
               ("body", "body"), ("zoom in", "body"))
-PLOT_WORDS = (("along the wall", "wall"), ("on the wall", "wall"), ("wall pressure", "wall"),
+PLOT_WORDS = (("along the wall", "wall"), ("on the wall", "wall"), ("on the walls", "wall"), ("along the walls", "wall"), ("wall pressure", "wall"),
               ("surface pressure", "wall"), ("cp plot", "wall"), ("along the axis", "axis"),
               ("on the axis", "axis"), ("centre line", "axis"), ("center line", "axis"), ("centerline", "axis"),
               ("residual", "residuals"), ("convergence history", "residuals"), ("the mesh", "mesh"),

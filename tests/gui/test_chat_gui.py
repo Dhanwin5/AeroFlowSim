@@ -399,3 +399,37 @@ def test_the_testers_chat_series_framed_pictures_and_the_results_panel(qtbot, wi
     assert window.pages["results"] is not rp
     page.results_button.setChecked(False)
     assert not page.results_box.isVisible()
+
+
+def test_attach_and_drop_a_mesh_file_in_the_chat(qtbot, window):
+    from PySide6.QtCore import QMimeData, QPointF, QUrl
+    from PySide6.QtGui import QDropEvent
+    page = chat(window)
+    assert page.attach_button.isVisible() and page.acceptDrops()
+    data = Path(__file__).resolve().parent.parent / "data"
+    mime = QMimeData()
+    mime.setUrls([QUrl.fromLocalFile(str(data / "sample.su2"))])
+    event = QDropEvent(QPointF(10, 10), Qt.CopyAction, mime, Qt.LeftButton, Qt.NoModifier)
+    page.dropEvent(event)
+    assert window.project is not None and window.project.case.name == "imported_mesh"
+    card = page.card_of("question")
+    assert len(card.view.choices) == 4                                   # one row of type buttons per boundary
+    for tag, kind in (("left", "inlet"), ("right", "outlet"), ("bottom", "symmetry"), ("top", "wall")):
+        page.press("tag_type", {"tag": tag, "type": kind}, "")
+    click(page, "question", "Use these boundary types")
+    assert page.card_of("question").view.lines[0].startswith("Please check these")
+
+
+def test_the_installer_tick_box_opens_set_up_local_ai_once_and_downloads_nothing(tmp_path):
+    from aeroflowsim.gui.app import wants_local_ai_setup
+    iss = (Path(__file__).resolve().parents[2] / "tools" / "installer" / "aeroflowsim.iss").read_text(encoding="utf-8")
+    task = next(line for line in iss.splitlines() if line.startswith('Name: "setuplocalai"'))
+    assert "Flags: unchecked" in task and "nothing is downloaded" in task
+    ini = next(line for line in iss.splitlines() if line.startswith("Filename:") and "setup_local_ai" in line)
+    assert "Tasks: setuplocalai" in ini and "http" not in ini.lower()
+    path = tmp_path / "AeroFlowSim.ini"
+    path.write_text("[first_start]\nsetup_local_ai=true\n", encoding="utf-8")
+    settings = QSettings(str(path), QSettings.IniFormat)
+    assert wants_local_ai_setup(settings) is True
+    assert wants_local_ai_setup(QSettings(str(path), QSettings.IniFormat)) is False        # only once
+    assert wants_local_ai_setup(settings, ["AeroFlowSim", "--setup-local-ai"]) is True

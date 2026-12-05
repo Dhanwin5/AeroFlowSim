@@ -74,10 +74,30 @@ VISCOUS_FACTOR = 2.5
 LONG_RUN_MINUTES = 10.0                                         # longer: the Run button says so
 
 
+def cost_limits():
+    """(minutes, share of the free memory) above which Run needs a second click: the same limits as the AI connector
+    (Tools > Use with AI assistants; connector/settings.py), so a run costs the same confirmation everywhere."""
+    try:
+        from aeroflowsim.connector.settings import load_settings
+        s = load_settings()
+        return float(s.confirm_minutes), float(s.memory_fraction)
+    except Exception:           # noqa: BLE001 - no settings file yet: the defaults
+        return 10.0, 0.7
+
+
+def template_dim(case) -> int:
+    """1, 2 or 3: the dimension of a template's runs before its mesh exists."""
+    if hasattr(case.module, "workspace_settings_3d"):
+        return 3
+    return 2 if getattr(case.schema, "euler_solver", False) else 1
+
+
 def estimate(project) -> dict:
-    """{"cells", "minutes_at_most", "text", "long"} - rough upper bound: cells x max iterations x measured cost."""
+    """{"cells", "minutes_at_most", "text", "long", "memory_gb", "memory_share", "costly", "cost_text"} - a rough
+    upper bound: cells x max iterations x measured cost; memory from compute.run_memory_estimate against the free
+    memory now. costly: above the user's limits (cost_limits): the plan says so in amber and Run asks again."""
     case, values = project.case, project.values
-    cells, dim = None, (2 if getattr(case.schema, "euler_solver", False) else 1)
+    cells, dim = None, template_dim(case)
     mesh = None
     if project.status("mesh") == "ok":
         try:
@@ -109,6 +129,27 @@ def estimate(project) -> dict:
         out["text"] = f"about {cells:,} cells"
     else:
         out["text"] = "the mesh size is known after meshing (part of Run)"
+    out["dim"] = dim
+    if cells and dim >= 2:
+        from aeroflowsim.compute import free_memory_bytes, run_memory_estimate
+        need, free = run_memory_estimate(cells, dim), free_memory_bytes()
+        out["memory_gb"] = need / 1e9
+        if free:
+            out["memory_share"] = need / free
+        if dim == 3 or need > 1e9:
+            out["text"] += f"; about {need / 1e9:.2g} GB of memory" + (f" ({100 * need / free:.0f} % of the free "
+                                                                       f"memory)" if free else "")
+    minutes, share = cost_limits()
+    # the time limit for 3D runs only (a 2D run's upper bound, max. iterations x cells, is minutes where the real run
+    # takes seconds; a series checks its total in the session); the memory limit for every run
+    too_long = dim == 3 and (out.get("minutes_at_most") or 0) > minutes
+    too_big = (out.get("memory_share") or 0) > share
+    out["costly"] = bool(too_long or too_big)
+    if out["costly"]:
+        parts = ([f"may take up to {out['minutes_at_most']:.0f} min (your limit: {minutes:g} min)"] if too_long else [])             + ([f"needs about {100 * out['memory_share']:.0f} % of the free memory (your limit: {100 * share:.0f} %)"]
+               if too_big else [])
+        out["cost_text"] = ("This run " + " and ".join(parts) + ". A coarser mesh or fewer iterations (Edit) makes it "
+                            "cheaper; Run asks once more. Limits: Tools > Use with AI assistants.")
     return out
 
 
@@ -172,8 +213,24 @@ def build_plan(project, sources: dict, prefs=None, mesh_for_rules=None) -> dict:
     changed = []
     problems = blocking_problems(project)
     suggestions = plan_suggestions(project, mesh_for_rules=mesh_for_rules)
+    numerics_rules = []
+    if "auto_update_limit" in values:
+        from aeroflowsim.euler.setup import effective_update_limit
+        mesh = mesh_for_rules
+        if mesh is None and project.status("mesh") == "ok":
+            try:
+                mesh = project.load_mesh()
+            except (ValueError, OSError):
+                mesh = None
+        limit, why = effective_update_limit(project.params(), mesh if hasattr(mesh, "cell_types") else None)
+        if why.startswith("automatic"):
+            numerics_rules.append(f"Update limit {limit:g} ({why}): a cell may change by at most {100 * limit:.0f} % "
+                                  "per iteration, so the wake behind a sharp rear corner cannot go negative; the "
+                                  "converged answer is the same (Setup step, Numerics: a typed limit or unticking "
+                                  "\"Update limit 0.2 on triangle meshes\" changes it).")
     from aeroflowsim.api import _plain
     return {"template": case.name, "title": case.title, "rows": rows,
             "others": {"count": len(others), "changed": changed},
             "problems": problems, "suggestions": suggestions[:4], "estimate": estimate(project),
+            "numerics_rules": numerics_rules,
             "values": _plain(dict(values)), "has_solver": case.has_solver}

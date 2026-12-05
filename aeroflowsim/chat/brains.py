@@ -98,7 +98,11 @@ class RulesBrain(Brain):
                               "time - run one, then ask for the next.")
         elif found:
             (key, items), = found.items()
-            series = {"field": key, "values": list(items), "unit": ""}   # items: (number, unit, reason) as read
+            if isinstance(items, dict):            # a range: "from 5 to 30 bar in 6 steps"
+                series = {"field": key, "values": None, "unit": items["unit"], "from": items["from"],
+                          "to": items["to"], "steps": items["steps"]}
+            else:
+                series = {"field": key, "values": list(items), "unit": ""}   # items: (number, unit, reason) as read
         return RawIntent(intent, template, proposals, kind, name, series)
 
 
@@ -115,7 +119,9 @@ Leave out what the message does not say; an empty list is correct.
 "result_request": {"kind", "field"}: kind = one of the listed result kinds if the message asks for one, else null;
 field = one of the listed result fields if the message names one, else null.
 "series": several values of ONE field, one run each ("at Mach 1 and Mach 3" -> {"field": "mach", "values": [1, 3],
-"unit": "-"}); the first value also goes into "proposals". null if the message gives one value per field.
+"unit": "-", "from": null, "to": null, "steps": null}; "from 5 to 30 bar in 6 steps" -> {"field": "p0", "values": null,
+"unit": "bar", "from": 5, "to": 30, "steps": 6}); the first value also goes into "proposals". null if the message gives
+one value per field.
 """
 
 
@@ -151,6 +157,29 @@ class LocalBrain(Brain):
         self.provider.warm_up()
 
 
+class OnlineBrain(LocalBrain):
+    """The assistant's online provider (your own key, its own explicit opt-in): the same intent form and the same
+    review as the local brain; the message leaves this computer (the chat says so next to the brain's name)."""
+
+    name, label, from_model, offline = "online", "Online AI (your own key)", True, False
+
+    def __init__(self, settings):
+        from aeroflowsim.assistant.config import make_provider
+        self.provider = make_provider(settings, "online")       # refuses without the opt-in or a stored key
+        self.model = self.provider.model
+        self.notes = []
+
+    def read(self, text, state):
+        messages, fields = self.messages(text, state)
+        templates = [n for n, t in state.catalogue.items() if t.in_chat]
+        answer = self.provider.ask(messages, layout(templates, [f["field"] for f in fields], state.result_fields))
+        self.notes = []
+        return parse(answer)
+
+    def warm_up(self):
+        pass
+
+
 class FixedBrain(Brain):
     """Answers with a fixed text as if a model wrote it (tests and demonstrations: no network, no model)."""
 
@@ -166,11 +195,15 @@ class FixedBrain(Brain):
 
 
 def make_brain(settings):
-    """The brain the user chose (assistant settings): the local model when the assistant is on with a local model,
-    else guided mode. Never the online provider in Part 1 (see docs/roadmap/ai_chat_part2.md)."""
+    """The brain the user chose (assistant settings): the local model when the assistant is on with a local model;
+    the online provider only with its own explicit opt-in (Tools > Assistant settings) and a stored key; else
+    guided mode."""
     if settings is not None and settings.enabled and settings.provider == "local" and settings.local_model:
         return LocalBrain(settings.local_model, settings.local_host, settings.local_port)
+    if settings is not None and settings.enabled and settings.provider == "online" and settings.online_opt_in:
+        return OnlineBrain(settings)
     return RulesBrain()
 
 
-__all__ = ["Brain", "BrainCancelled", "BrainState", "RulesBrain", "LocalBrain", "FixedBrain", "make_brain", "INTENTS"]
+__all__ = ["Brain", "BrainCancelled", "BrainState", "RulesBrain", "LocalBrain", "OnlineBrain", "FixedBrain",
+           "make_brain", "INTENTS"]

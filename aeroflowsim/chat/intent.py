@@ -79,10 +79,15 @@ def layout(templates, fields, result_fields) -> dict:
                            "series": {"anyOf": [{"type": "null"}, {
                                "type": "object",
                                "properties": {"field": {"enum": sorted(set(fields or ["none"]))},
-                                              "values": {"type": "array", "items": {"type": "number"},
-                                                         "maxItems": MAX_SERIES},
-                                              "unit": {"type": "string"}},
-                               "required": ["field", "values", "unit"], "additionalProperties": False}]}},
+                                              "values": {"anyOf": [{"type": "null"}, {
+                                                  "type": "array", "items": {"type": "number"},
+                                                  "maxItems": MAX_SERIES}]},
+                                              "unit": {"type": "string"},
+                                              "from": {"type": ["number", "null"]},
+                                              "to": {"type": ["number", "null"]},
+                                              "steps": {"type": ["integer", "null"]}},
+                               "required": ["field", "values", "unit", "from", "to", "steps"],
+                               "additionalProperties": False}]}},
             "required": sorted(KEYS | OPTIONAL), "additionalProperties": False}
 
 
@@ -113,11 +118,18 @@ def parse(text) -> RawIntent:
         raise IntentError(str(error)) from None
     series = data.get("series")
     if series is not None:
-        if (not isinstance(series, dict) or set(series) != {"field", "values", "unit"}
-                or not isinstance(series["field"], str) or not isinstance(series["values"], list)
-                or not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in series["values"])
-                or not isinstance(series["unit"], (str, type(None)))):
-            raise IntentError("The series did not have the form {field, values, unit}; the answer was discarded.")
+        number = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)     # noqa: E731
+        values = series.get("values") if isinstance(series, dict) else None
+        ranged = isinstance(series, dict) and all(series.get(k) is not None for k in ("from", "to", "steps"))
+        if (not isinstance(series, dict) or not {"field", "values", "unit"} <= set(series)
+                or not set(series) <= {"field", "values", "unit", "from", "to", "steps"}
+                or not isinstance(series["field"], str) or not isinstance(series["unit"], (str, type(None)))
+                or not (ranged or isinstance(values, list))
+                or (isinstance(values, list) and not all(number(v) for v in values))
+                or (ranged and not (number(series["from"]) and number(series["to"])
+                                    and isinstance(series["steps"], int)))):
+            raise IntentError("The series did not have the form {field, values | from, to, steps, unit}; the answer "
+                              "was discarded.")
     return RawIntent(intent, template, proposals, kind, name, series)
 
 
@@ -135,6 +147,8 @@ def review_series(raw_series, text, context, from_model=False):
     p = params.get(name)
     if p is None or not p.is_number:
         return None, [f"A series of '{name}' is not possible: it is not a number input of this template."]
+    if raw_series.get("from") is not None and raw_series.get("to") is not None and raw_series.get("steps") is not None:
+        return _review_range(raw_series, p, text, context, from_model)
     items = raw_series.get("values") or []
     if len(items) > MAX_SERIES:
         return None, [f"A series of {len(items)} runs is more than {MAX_SERIES}: split it, or use the workbench."]
@@ -190,3 +204,34 @@ def review(raw: RawIntent, text: str, *, context=None, catalogue=None, result_fi
     if series is not None and intent in ("other", "ask_result", "explain"):
         intent = "change_inputs"
     return Intent(intent, template, checked, kind, name, asked_numbers(text), notes, series)
+
+
+def _review_range(raw, p, text, context, from_model):
+    """A sweep "from a to b in n steps": a and b are reviewed like proposals (traced to the text with their written
+    unit), n must be written in the text; the values between are computed here (evenly spaced), never taken from a
+    model. 2 to MAX_SERIES runs."""
+    import re
+    from aeroflowsim.assistant.proposal import Proposal
+    from aeroflowsim.assistant.review import review_proposals
+    steps = raw["steps"]
+    if not isinstance(steps, int) or steps < 2 or steps > MAX_SERIES:
+        return None, [f"A sweep of {steps} runs is not possible: 2 to {MAX_SERIES} (split a longer one)."]
+    if from_model and not re.search(rf"(?<![\d.]){steps}(?![\d.])", text):
+        return None, [f"The number of runs ({steps}) is not in your message, so the sweep was not used."]
+    unit = raw.get("unit") or ""
+    ends = []
+    for number in (raw["from"], raw["to"]):
+        checked = review_proposals(context, [Proposal(p.name, number, unit, "sweep end")], from_model=from_model,
+                                   text=text)
+        row = checked.rows[0] if checked.rows else None
+        value = row.new if row is not None else (context.values.get(p.name) if p.name in checked.unchanged else None)
+        if value is None:
+            return None, [r.message for r in checked.rejected] or [f"{p.label}: {number} {unit} was not accepted."]
+        ends.append(float(value))
+    a, b = ends
+    values = [a + k * (b - a) / (steps - 1) for k in range(steps)]
+    if p.is_integer:
+        values = [int(round(v)) for v in values]
+    shown_a, shown_b = float(raw["from"]), float(raw["to"])
+    texts = [f"{shown_a + k * (shown_b - shown_a) / (steps - 1):.4g} {unit}".strip() for k in range(steps)]
+    return {"field": p.name, "label": p.label, "values": values, "texts": texts, "ranged": True}, []

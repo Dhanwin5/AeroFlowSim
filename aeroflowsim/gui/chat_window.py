@@ -195,8 +195,8 @@ class GuiHost(Host):
     def show_workbench(self, step=None):
         self.page.show_workbench(step)
 
-    def new_chat(self, text=""):
-        self.page.new_chat(text)
+    def new_chat(self, text="", path=None):
+        self.page.new_chat(text, path)
 
     def open_path(self, path):
         if path and Path(path).exists():
@@ -518,8 +518,14 @@ class ChatPage(QWidget):
         self.input.send.connect(self.send_typed)
         self.send_button = QPushButton("Send")
         self.send_button.clicked.connect(self.send_typed)
+        self.attach_button = QPushButton("Attach...")
+        self.attach_button.setToolTip("Your own geometry (DXF, STEP, IGES, coordinates) or mesh (Gmsh, Fluent ASCII, "
+                                      "SU2, CGNS); you can also drop a file on the chat")
+        self.attach_button.clicked.connect(self.pick_file)
+        self.setAcceptDrops(True)
         row = QHBoxLayout()
         row.setContentsMargins(16, 4, 16, 12)
+        row.addWidget(self.attach_button, 0, Qt.AlignBottom)
         row.addWidget(self.input, 1)
         row.addWidget(self.send_button, 0, Qt.AlignBottom)
         talk = QWidget()
@@ -594,7 +600,12 @@ class ChatPage(QWidget):
         self.brain_label.setToolTip("Guided mode: rules read your text, buttons ask the rest (no AI)."
                                     if not brain.from_model else
                                     "A language model on this computer reads your text into a form; AeroFlowSim "
-                                    "checks every value and does all the work. Nothing leaves this computer.")
+                                    "checks every value and does all the work. Nothing leaves this computer."
+                                    if brain.offline else
+                                    "An online model (your own key, chosen in Tools > Assistant settings) reads your "
+                                    "message into a form: the message goes over the internet to that service. "
+                                    "AeroFlowSim checks every value and does all the work; projects and results "
+                                    "never leave this computer.")
         if brain.from_model:
             threading.Thread(target=self._warm_up, args=(brain,), daemon=True, name="aeroflowsim-warmup").start()
 
@@ -642,7 +653,7 @@ class ChatPage(QWidget):
         self.thinking = on
         self.thinking_label.setText(f"Reading your message ({self.brain.label.lower()}) ...")
         self.thinking_bar.setVisible(on)
-        for w in (self.input, self.send_button, self.column, self.list, self.new_button):
+        for w in (self.input, self.send_button, self.attach_button, self.column, self.list, self.new_button):
             w.setEnabled(not on)
 
     # ------------------------------------------------------------------------------ chats
@@ -681,7 +692,7 @@ class ChatPage(QWidget):
                        + ([] if self.brain.from_model else
                           [{"label": "Set up local AI", "action": "setup_ai", "args": {}}])}))
 
-    def new_chat(self, text=""):
+    def new_chat(self, text="", path=None):
         if not self._may_leave():
             return
         if self.window.project is not None and not self.window.close_project():
@@ -691,6 +702,40 @@ class ChatPage(QWidget):
         self.input.setFocus()
         if text:
             self.send(text)
+        if path:
+            self.attach(path)
+
+    # ------------------------------------------------------------------------------ files (Attach, drop)
+
+    def pick_file(self):
+        """The Attach button: the user's own geometry or mesh (nothing comes in without this click or a drop)."""
+        from PySide6.QtWidgets import QFileDialog
+        from aeroflowsim.chat.attach import GEOMETRY_SUFFIXES, MESH_SUFFIXES
+        pattern = " ".join("*" + s for s in MESH_SUFFIXES + GEOMETRY_SUFFIXES)
+        path, _kind = QFileDialog.getOpenFileName(self, "Attach a geometry or mesh file", str(Path.home()),
+                                                  f"Geometry and mesh files ({pattern});;All files (*)")
+        if path:
+            self.attach(path)
+
+    def attach(self, path):
+        if self.thinking:
+            return
+        if self.session is None:
+            self.follow_project()
+        if self.session.project is None:            # the welcome card is not part of the stored chat
+            self.session.messages = [m for m in self.session.messages if m.role == "user"]
+        self.session.act("attach", {"path": str(path)}, f"Attached {Path(path).name}")
+        self.after_change()
+
+    def dragEnterEvent(self, event):              # noqa: N802 - Qt name
+        if event.mimeData().hasUrls() and any(u.isLocalFile() for u in event.mimeData().urls()):
+            event.acceptProposedAction()
+
+    def dropEvent(self, event):                   # noqa: N802 - Qt name
+        files = [u.toLocalFile() for u in event.mimeData().urls() if u.isLocalFile()]
+        if files:
+            event.acceptProposedAction()
+            self.attach(files[0])
 
     def open_chat(self, folder):
         if folder is None or (self.session_folder is not None and Path(folder) == self.session_folder):
@@ -829,6 +874,9 @@ class ChatPage(QWidget):
             return
         if action == "setup_ai":                     # a page of the window, not a step of the conversation
             self.window.show_local_ai()
+            return
+        if action == "attach_pick":                  # the file dialog (the session gets the chosen file)
+            self.pick_file()
             return
         if action == "send" and self.session.project is None:
             self.session.messages = [m for m in self.session.messages if m.role == "user"]

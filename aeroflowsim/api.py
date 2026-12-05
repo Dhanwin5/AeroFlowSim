@@ -416,39 +416,16 @@ class Api:
                 "problems": {k: str(v)[:300] for k, v in problems.items()}, "statuses": p.statuses()}
 
     def _import_into_workspace(self, p, source, enclosure, axisymmetric) -> dict:
-        """The GUI's Import (gui/steps/geometry.py) + optional Enclosure + Accept suggestions, as workspace operations."""
-        from aeroflowsim.geometry_model.boundaries import boundary_problems, suggestions
-        from aeroflowsim.geometry_model.document import replay
-        from aeroflowsim.geometry_model.importers import file_format, read_coordinate_points, read_wall_profile_points
-        from aeroflowsim.geometry_model.operations import Enclosure, ImportFile, NameBoundary
-        fmt = file_format(source)
-        if fmt == "coordinates":
-            op = ImportFile(format=fmt, source=source.name, points=read_coordinate_points(source).tolist())
-        elif fmt == "wall_profile":
-            op = ImportFile(format=fmt, source=source.name, unit="mm", points=read_wall_profile_points(source).tolist())
-        else:
-            op = ImportFile(format=fmt, source=source.name, file=p.import_file(source))
-        doc = p.geometry_document()
-        if axisymmetric is not None:
-            doc.axisymmetric = bool(axisymmetric)
-        doc.add(op)
-        if enclosure:
-            if enclosure not in Enclosure.KINDS:
-                raise ToolError(f"enclosure must be one of {', '.join(Enclosure.KINDS)}.")
-            doc.add(Enclosure(kind=enclosure))
-        built = replay(doc, p.replay_context())
-        groups = {}
-        for edge_id, b in suggestions(built).items():
-            groups.setdefault((b.name, b.type), []).append(edge_id)
-        for (name, kind), edges in sorted(groups.items()):
-            doc.add(NameBoundary(edges=sorted(edges), name=name, kind=kind))
-        built = replay(doc, p.replay_context())
-        p.set_geometry_document(doc)
-        p.save()
-        names = sorted({b.name for b in built.names.values()}) if hasattr(built, "names") else []
-        return {"format": fmt, "boundaries": [untrusted(n) for n in names],
-                "boundary_problems": [{"level": lv, "message": t[:300]} for lv, t in boundary_problems(built)],
-                "messages": [(m[1] if isinstance(m, tuple) else str(m))[:200] for m in getattr(built, "messages", [])][:8], "statuses": p.statuses(),
+        """The GUI's Import (gui/steps/geometry.py) + optional Enclosure + Accept suggestions, as workspace operations
+        (geometry_model/project_import.py: the same code as the AI chat)."""
+        from aeroflowsim.geometry_model.project_import import import_into_workspace
+        try:
+            out = import_into_workspace(p, source, enclosure, axisymmetric)
+        except ValueError as error:
+            raise ToolError(str(error)) from None
+        return {"format": out["format"], "boundaries": [untrusted(n) for n in out["boundaries"]],
+                "boundary_problems": [{"level": lv, "message": t[:300]} for lv, t in out["boundary_problems"]],
+                "messages": [m[:200] for m in out["messages"]][:8], "statuses": p.statuses(),
                 "note": "Edges without a suggested name (e.g. inlet / outlet of a planar duct) must be named in the "
                         "desktop app's Geometry step."}
 

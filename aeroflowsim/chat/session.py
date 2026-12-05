@@ -37,6 +37,8 @@ from aeroflowsim.chat.plan import build_plan, value_text
 from aeroflowsim.chat.store import ChatLog, Message, save_feedback
 
 MAX_NAME = 40                   # characters of a project name made from the first message
+FILE_TEMPLATES = {"geometry_2d": "geometry (DXF, STEP, IGES or a coordinates file)",
+                  "imported_mesh": "mesh file (Gmsh, Fluent ASCII, SU2 or CGNS)"}
 EXAMPLES = ("Nitrogen nozzle, 10 bar, 300 K, 2 mm throat, what thrust?",
             "NACA 0012 at Mach 0.8 and 1.25 degrees angle of attack",
             "Quick 1D estimate of a nitrogen thruster at 5 bar")
@@ -86,8 +88,8 @@ class Host:
     def show_workbench(self, step=None):
         pass
 
-    def new_chat(self, text=""):
-        pass
+    def new_chat(self, text="", path=None):
+        """Start a new chat (with the first message `text`, or with the attached file `path`)."""
 
     def open_path(self, path):
         pass
@@ -143,6 +145,10 @@ class ChatSession:
         self.series = None              # {"field", "label", "values", "texts", "index", "runs", "active"}
         self.view = None                # the last 2D contour picture card's data (scene, zoom, snapshot)
         self.plan_values = None         # the values of the last plan card: what Run runs
+        self.plan_costly = False        # the last plan card is above the user's time / memory limit: Run asks again
+        self.attaching = False          # a file is being attached (its template's project is being made)
+        self.self_repair = True         # a diverged run is run again once with the smart rule's first fix
+        self.repair = None              # the fix of the retry that is running (None: no retry going)
 
     # ------------------------------------------------------------------------------ state
 
@@ -172,6 +178,7 @@ class ChatSession:
                 self.sources = {k: tuple(v) for k, v in m.data.get("sources", {}).items()}
                 self.series = dict(m.data["series"]) if m.data.get("series") else None
                 self.plan_values = m.data.get("values")
+                self.plan_costly = bool(m.data.get("cost_warning"))
             if m.kind == "result" and self.series is not None and m.data.get("new") \
                     and (m.data.get("record") or {}).get("series"):
                 self.series["runs"] = sorted(set(self.series.get("runs", [])) | {m.data["record"]["run"]})
@@ -181,6 +188,14 @@ class ChatSession:
                 self.last_values = m.data["values"]
         if self.series is not None:
             self.series["active"] = False               # a series is never resumed by itself: "Continue the series"
+            done = len(self.series.get("runs", []))
+            if 0 < done < len(self.series["values"]):
+                self._add(Message("app", "text", {
+                    "text": f"This chat has an unfinished series: {done} of {len(self.series['values'])} runs of "
+                            f"{self.series['label']} ran (" + ", ".join(self.series["texts"][:done]) + ").",
+                    "level": "warning", "actions": [action("Continue the series", "series_continue"),
+                                                    action("Compare the runs so far", "result", kind="series")]}),
+                    store=False)
         if not self.messages:
             self.last_values = dict(project.values)
         return self.sync()
@@ -253,6 +268,13 @@ class ChatSession:
 
     def _start(self, template, text):
         t = self.catalogue[template]
+        if template in FILE_TEMPLATES and not self.attaching:
+            # the user's own geometry or mesh: nothing to set up before the file is here (Attach or drop it)
+            self.pending_text = text
+            self.say(f"That is \"{t.title}\": attach your {FILE_TEMPLATES[template]} (the Attach button, or drop the "
+                     "file on the chat). It is copied into a new project; your text is read after it.",
+                     actions=[action("Attach a file", "attach_pick", template=template)])
+            return
         project = self.host.create_project(str(t.case.folder), project_name(text, t.title))
         self.log = ChatLog(project.folder)
         for m in self.messages:                         # the messages so far go into the new project's chat
@@ -305,7 +327,8 @@ class ChatSession:
             for name in intent.review.unchanged:
                 self.sources[name] = ("text", reasons.get(name) or "from your text")
         if intent.series is not None:
-            self.series = {**intent.series, "index": 0, "runs": [], "active": False}
+            self.series = {**intent.series, "index": 0, "runs": [], "active": False,
+                           "ranged": bool(intent.series.get("ranged"))}
             self.sources[intent.series["field"]] = ("text", "series: " + ", ".join(intent.series["texts"]))
         if rows:
             values = {r.name: r.new for r in rows}
@@ -326,6 +349,10 @@ class ChatSession:
             self._ask_missing({r.name for r in rows})
             return
         if not rows and intent.series is None and state.has_result:
+            from aeroflowsim.chat.explain import explanation_kind
+            if explanation_kind(text) is not None:     # "why is the thrust lower than theory?": not a number request
+                self._explain(text)
+                return
             from aeroflowsim.chat.post_commands import parse as post_command
             cmd = post_command(text, state.result_fields)
             if cmd is not None and intent.intent not in ("run", "new_case") and intent.kind not in ("trust", "compare"):
@@ -446,7 +473,7 @@ class ChatSession:
             self._wall_layers()
             self._plan()
         elif name == "run":
-            self._run(bool(args.get("fresh")))
+            self._run(bool(args.get("fresh")), confirmed=bool(args.get("confirmed")))
         elif name == "series_continue":
             self._series_next(start=True)
         elif name == "wall_layers":
@@ -457,6 +484,18 @@ class ChatSession:
             self._post(args)
         elif name == "explain":
             self._explain(str(args.get("text", "")))
+        elif name == "attach":
+            self._attach(args.get("path", ""))
+        elif name == "tag_type":
+            self._tag_type(args.get("tag"), args.get("type"))
+        elif name == "tags_done":
+            self._tags_done()
+        elif name == "enclosure":
+            self._enclosure(args.get("kind"))
+        elif name == "edge_type":
+            self._edge_type(args.get("edge"), args.get("type"))
+        elif name == "edges_done":
+            self._edges_done()
         elif name == "stop":
             self.host.stop()
         elif name == "cancel":
@@ -467,7 +506,7 @@ class ChatSession:
             self._answer(args.get("kind", "numbers"), args.get("field"), args.get("numbers") or [],
                          args.get("snapshot"))
         elif name == "new_chat":
-            self.host.new_chat(args.get("text", ""))
+            self.host.new_chat(args.get("text", ""), path=args.get("path"))
         elif name == "feedback":
             if self.project is not None:
                 path = save_feedback(self.project.folder, args.get("useful"), args.get("comment", ""),
@@ -560,7 +599,8 @@ class ChatSession:
             data["series"].update(index=0, runs=[])
             together = ("" if not total else f"; together under {max(count * total, 1):.0f} min" if count * total < 1
                         else f"; together up to about {count * total:.0f} min at most")
-            data["series_text"] = (f"{count} runs: " + ", ".join(f"{series['label']} {t}" for t in series["texts"])
+            data["series_text"] = (f"{count} runs (say \"in N steps\" for another number): " if series.get("ranged") else
+                                   f"{count} runs: ") + (", ".join(f"{series['label']} {t}" for t in series["texts"])
                                    + together
                                    + ". One run after another on the same project; each is kept for comparison.")
             run_label = f"Run {count} runs"
@@ -585,13 +625,22 @@ class ChatSession:
         else:
             when = f"up to about {count * minutes:.0f} min"
         data["summary"] = ", ".join(x for x in (f"{count} run{'s' if count > 1 else ''}", model, when) if x)
+        from aeroflowsim.chat.plan import cost_limits
+        limit_minutes, _share = cost_limits()
+        costly = bool(est.get("costly")) or bool(minutes and count > 1 and est.get("dim") == 3
+                                                  and count * minutes > limit_minutes)
+        if costly:
+            data["cost_warning"] = est.get("cost_text") or (
+                f"The {count} runs together may take up to {count * minutes:.0f} min (your limit: {limit_minutes:g} "
+                "min). Run asks once more.")
+        self.plan_costly = costly
         data["actions"] = ([action(run_label, "run")] if p.case.has_solver and not data["problems"] else []) + [
             action("Edit", "edit"), action("Open in workbench", "workbench", step="setup")]
         self.last_values = data["values"]
         self.plan_values = data["values"]
         self._add(Message("app", "plan", data))
 
-    def _run(self, fresh=False):
+    def _run(self, fresh=False, confirmed=False):
         p = self.project
         if p is None:
             self._help()
@@ -609,12 +658,21 @@ class ChatSession:
             self.say("The inputs changed since the last plan. Here is the plan with the current inputs:", level="warning")
             self._plan()
             return
+        if self.plan_costly and not confirmed and not (self.series or {}).get("active"):
+            last = next((m.data for m in reversed(self.messages) if m.kind == "plan"), {})
+            self.say((last.get("cost_warning") or "This run is above your time or memory limit.")
+                     + " Run it anyway?", level="warning",
+                     actions=[action("Run anyway", "run", fresh=fresh, confirmed=True), action("Edit", "edit")])
+            return
         problems = blocking_problems(p)
         if problems:
             self.say("Fix these first: " + "; ".join(f"{k}: {m}" for k, m in problems.items()),
                      level="error", actions=[action("Edit", "edit"), action("Open in workbench", "workbench",
                                                                             step="geometry")])
             return
+        payload = p.load_results()
+        if payload is not None and (payload["result"].info or {}).get("status") == "diverged":
+            fresh = True                    # never carry on from a diverged state: start again from the free stream
         if self.series is not None and not self.series.get("active") and not self.series.get("runs") \
                 and p.values.get(self.series["field"]) == self.series["values"][0]:
             self.series.update(active=True, index=0, runs=[])
@@ -678,7 +736,8 @@ class ChatSession:
         if status != "finished" and series is not None:
             series["active"] = False                    # Stop / Cancel / a failure ends the series here
         if status == "finished":
-            self._finished()
+            if self._finished() == "retrying":
+                return self._since(n0)                  # self-repair: the same run again, once, with the first fix
             if series is not None:
                 if self.runs and self.runs[-1].get("status") == "stopped":     # Stop on a 2D run keeps its flow
                     series["active"] = False
@@ -755,6 +814,7 @@ class ChatSession:
         if not records:
             return
         data = answers.series_table(records, series, self.host.units, (self.asked or {}).get("numbers") or [])
+        plot = answers.series_points(records, series, data, self.host.units)
         values = list(series["values"])
         chips = []
         if len(values) >= 2 and all(isinstance(v, (int, float)) for v in values) and len(records) == len(values):
@@ -771,6 +831,8 @@ class ChatSession:
         chips += [action("Finer mesh", "result", kind="finer_mesh"), action("Can you trust it?", "result", kind="trust")]
         data["actions"] = chips
         self._add(Message("app", "series", data))
+        if plot is not None:                        # the asked (or first key) number against the swept input
+            self._add(Message("app", "picture", {"kind": "xy", **plot, "actions": []}))
         kind = (self.asked or {}).get("kind")
         field = (self.asked or {}).get("field")
         if kind not in answers.PICTURE_KINDS:
@@ -805,6 +867,11 @@ class ChatSession:
             snapshot = None
         record = answers.run_record(p, payload, number, snapshot)
         record["mesh_inputs"] = [q.name for q in p.case.parameters() if q.step == "mesh"]
+        if self.repair is not None:                     # this run is the self-repair's retry
+            record["repair"] = dict(self.repair)
+            self.repair = None
+        elif record["status"] == "diverged" and self.self_repair and self._retry(payload, record):
+            return "retrying"
         series = self.series if self.series is not None and self.series.get("active") else None
         if series is not None:
             k = len(series.get("runs", []))
@@ -824,6 +891,38 @@ class ChatSession:
         if kind in answers.PICTURE_KINDS:
             self._picture(kind, (self.asked or {}).get("field"), record)
         self.asked = None
+
+    def _retry(self, payload, record) -> bool:
+        """Self-repair: a diverged chat run is run again ONCE, from the free stream, with the smart rule's first fix
+        for that failure (smart_rules.diagnose: update limit 0.2 for an implicit run without one, else a lower CFL or
+        a first-order start). The change is a normal input change (project.yaml, undo), shown on the retry's result
+        card and as a tip of its trust card. Returns False when there is no fix to try."""
+        from aeroflowsim.smart_rules import diagnose
+        p = self.project
+        params = payload.get("params") or p.params()
+        fix = next((s for s in diagnose(p.case, params, payload["result"]) if s.kind == "input" and s.inputs), None)
+        if fix is None:
+            return False
+        from aeroflowsim.api import _plain
+        before = {k: p.values.get(k) for k in fix.inputs}
+        self.repair = _plain({"iteration": int(record["iterations"]), "title": fix.title, "text": fix.text,
+                              "reason": fix.reason, "inputs": dict(fix.inputs), "before": before})
+        for k in fix.inputs:
+            self.sources[k] = ("rule", f"self-repair: {fix.reason}")
+        self.host.apply_inputs(dict(fix.inputs), f"Chat: self-repair ({fix.title})")
+        self.plan_values = self.last_values = _plain(dict(p.values))
+        self.say(f"The first try diverged at iteration {record['iterations']:,}. Running it once more from the free "
+                 f"stream with {fix.title.lower()}: {fix.text} ({fix.reason})", level="warning")
+
+        def go():
+            self._start_progress()
+            error = self.host.start_run(True)
+            if error:
+                self._end_progress()
+                self.repair = None
+                self.say(error, level="error", actions=[action("Open in workbench", "workbench", step="run")])
+        self.host.later(go)
+        return True
 
     def _result(self, record, asked=(), new=False, marks=None):
         p = self.project
@@ -858,6 +957,18 @@ class ChatSession:
         from aeroflowsim.chat.trust import trust_panel
         records = self.runs if records is None else records
         data = trust_panel(self.project, payload, records, asked, self.host.units)
+        repair = (records[-1] if records else {}).get("repair")
+        if repair:                                      # the self-repair's change, as a tip (with its undo)
+            data["rows"].append({"level": "info", "title": "Automatic fix",
+                                 "short": f"The first try diverged at iteration {repair['iteration']:,}; this run "
+                                          f"used {repair['title'].lower()} ({repair['text']}).",
+                                 "text": repair["reason"],
+                                 "action": action("Undo the automatic fix", "fill", values=repair["before"])})
+            if data["level"] in ("ok", "info"):
+                tips = sum(1 for r in data["rows"] if r["level"] == "info")
+                data["level"] = "info"
+                data["headline"] = ("Ready to use: one optional improvement." if tips == 1
+                                    else f"Ready to use: {tips} optional improvements.")
         for row in data["rows"]:
             act = row.get("action")
             if act and "args" in act:
@@ -995,6 +1106,8 @@ class ChatSession:
             self._result(record, numbers or (self.asked or {}).get("numbers") or [])
         elif kind in answers.PICTURE_KINDS:
             available = answers.available_pictures(p, record.get("snapshot"))
+            if kind == "wall" and "wall" not in available and "surface" in available:
+                kind = "surface"                                      # 3D: the walls coloured by the field
             if (kind in ("wall", "axis") and kind not in available and "contour" in available
                     and record.get("dim", 2) == 1):
                 kind, name = "contour", name or ("p" if kind == "wall" else "M")   # 1D: the field along the nozzle
@@ -1048,6 +1161,20 @@ class ChatSession:
         self._plan(note=f"Mesh independence check: {text}. {self._kept_note(same_mesh=False)}".strip())
 
     def _explain(self, text):
+        """A question: about THIS result ("why did it diverge?") -> an explanation from its own numbers, checks and
+        rules (chat/explain.py); otherwise the documentation sections that answer it."""
+        from aeroflowsim.chat.explain import explain_result, explanation_kind
+        kind = explanation_kind(text)
+        p = self.project
+        payload = p.load_results() if (kind and p is not None) else None
+        if payload is not None:
+            records = self.runs or [answers.run_record(p, payload, 0, None)]
+            data = explain_result(kind, p, payload, records, self.host.units)
+            from aeroflowsim.api import _plain
+            for a in data["actions"]:
+                a["args"] = _plain(a.get("args", {}))
+            self._add(Message("app", "explanation", data))
+            return
         hits = answers.explain(text)
         if not hits:
             self._help()
@@ -1066,6 +1193,180 @@ class ChatSession:
             chips = [action("Show the plan", "plan"), action("Run", "run"),
                      action("Key numbers", "result", kind="numbers")]
         self.say(text, actions=chips)
+
+    # ------------------------------------------------------------------------------ files (chat/attach.py)
+
+    def _attach(self, path):
+        """The user attached (or dropped) a file: their own geometry or mesh, copied into the project."""
+        from pathlib import Path
+        from aeroflowsim.chat import attach as att
+        source = Path(str(path or ""))
+        kind = att.kind_of(source)
+        if not source.is_file():
+            self.say(f"There is no file \"{source.name or path}\" any more. Attach it again.", level="error")
+            return
+        if kind is None:
+            self.say(f"\"{source.name}\" is not a file the chat can use. Attach a mesh ("
+                     + ", ".join(att.MESH_SUFFIXES) + ") or a 2D geometry (" + ", ".join(att.GEOMETRY_SUFFIXES) + ").",
+                     level="error")
+            return
+        template = att.template_for(kind)
+        p = self.project
+        if p is not None and p.case.name != template:
+            self.say(f"That is a {kind} file, for \"{self.catalogue[template].title}\". One chat holds one simulation: "
+                     "start a new chat with it?", actions=[action("New chat with this file", "new_chat",
+                                                                  text="", path=str(source))])
+            return
+        if p is None:
+            text = self.pending_text or ""
+            self.pending_text = None
+            self.attaching = True
+            try:
+                t = self.catalogue[template]
+                project = self.host.create_project(str(t.case.folder), project_name(text, source.stem))
+                self.log = ChatLog(project.folder)
+                for m in self.messages:
+                    if m.kind != "progress":
+                        self.log.append(m)
+                self.say(f"New simulation from your file: {t.title}. Saved as the project \"{project.name}\" in "
+                         f"{project.folder.parent}.")
+            finally:
+                self.attaching = False
+            self.pending_text = text
+        try:
+            if kind == "mesh":
+                self._attach_mesh(source)
+            else:
+                self._attach_geometry(source)
+        except (ValueError, OSError) as error:
+            self.say(f"Could not read \"{source.name}\": {error}. Nothing else was changed.", level="error",
+                     actions=[action("Open in workbench", "workbench", step="geometry")])
+
+    def _after_file(self):
+        """The file is in and its boundaries are named: read the first message (if any), ask what is missing."""
+        text, self.pending_text = self.pending_text, None
+        if text:
+            self._read(text, first=True)
+        else:
+            self._ask_missing(set())
+
+    def _attach_mesh(self, source):
+        from aeroflowsim.chat import attach as att
+        p = self.project
+        types = att.mesh_boundaries(source)
+        rel = p.import_file(source)
+        self.host.apply_inputs({"mesh_file": rel, "boundary_map": att.tag_map_text(types)}, "Chat: attached mesh")
+        self._tag_card(types, f"\"{source.name}\" has {len(types)} boundaries. Check the type of each (preset from "
+                              "its name where it says what it is):")
+
+    def _tag_card(self, types, text):
+        from aeroflowsim.chat import attach as att
+        rows = []
+        for tag, kind in list(types.items())[:att.MAX_ROWS]:
+            rows.append({"key": tag, "label": tag, "current": kind or "?",
+                         "options": [action(k, "tag_type", tag=tag, type=k) for k in att.EDGE_TYPES]})
+        self._add(Message("app", "question", {"text": text, "choices": rows, "tags": dict(types),
+                                              "chips": [action("Use these boundary types", "tags_done")]}))
+
+    def _tags(self):
+        card = next((m for m in reversed(self.messages) if m.kind == "question" and "tags" in m.data), None)
+        return card
+
+    def _tag_type(self, tag, kind):
+        from aeroflowsim.chat import attach as att
+        card = self._tags()
+        if card is None or tag not in card.data["tags"] or kind not in att.EDGE_TYPES:
+            return
+        card.data["tags"][tag] = kind
+        for row in card.data.get("choices", []):
+            if row["key"] == tag:
+                row["current"] = kind
+        self.host.apply_inputs({"boundary_map": att.tag_map_text(card.data["tags"])}, f"Chat: {tag} is {kind}")
+
+    def _tags_done(self):
+        card = self._tags()
+        missing = [t for t, k in (card.data["tags"] if card else {}).items() if not k]
+        if missing:
+            self.say("Give a type to: " + ", ".join(missing) + " (the buttons in its row).", level="warning")
+            return
+        self._after_file()
+
+    def _attach_geometry(self, source):
+        from aeroflowsim.geometry_model.project_import import import_into_workspace
+        said = (self.pending_text or "").lower()
+        axisymmetric = True if "axisymmetric" in said or "axi-symmetric" in said else None
+        out = import_into_workspace(self.project, source, axisymmetric=axisymmetric)
+        if out["needs_enclosure"]:
+            from aeroflowsim.chat import attach as att
+            self._add(Message("app", "question", {
+                "text": f"\"{source.name}\" is a closed outline: a body. Which fluid domain around it?",
+                "chips": [action(label, "enclosure", kind=kind) for label, kind in att.ENCLOSURES]
+                + [action("Open in workbench (draw it yourself)", "workbench", step="geometry")]}))
+            return
+        self._name_edges_or_go(f"\"{source.name}\" is in (format: {out['format']}).")
+
+    def _enclosure(self, kind):
+        from aeroflowsim.geometry_model.project_import import add_enclosure
+        try:
+            add_enclosure(self.project, kind)
+        except ValueError as error:
+            self.say(str(error), level="error")
+            return
+        q = next((q for q in self.project.case.parameters() if q.name == "flow_type"), None)
+        if q is not None:
+            option = next((o for o in q.options if o.lower().startswith("external")), None)
+            if option and self.project.values.get("flow_type") != option:
+                self.sources["flow_type"] = ("chosen", "")
+                self.host.apply_inputs({"flow_type": option}, "Chat: a body in a free stream")
+        self._name_edges_or_go("The fluid domain is added; the far field is named farfield.")
+
+    def _name_edges_or_go(self, text):
+        """Edges the workspace could not name get a row of type buttons each (inlet / outlet of a duct); then on."""
+        from aeroflowsim.chat import attach as att
+        edges = att.unnamed_edges(self.project)
+        if not edges:
+            problems = [t for lv, t in att.geometry_problems(self.project) if lv == "error"]
+            if problems:
+                self.say(text + " " + " ".join(problems), level="error",
+                         actions=[action("Open in workbench", "workbench", step="geometry")])
+                return
+            self.say(text + " Every boundary has a name.")
+            self._after_file()
+            return
+        guess = att.guess_edge_types(self.project, [e for e, _w in edges])
+        rows = [{"key": e, "label": where, "current": guess.get(e, "?"),
+                 "options": [action(k, "edge_type", edge=e, type=k) for k in att.EDGE_TYPES]}
+                for e, where in edges[:att.MAX_ROWS]]
+        self._add(Message("app", "question", {
+            "text": text + f" {len(edges)} boundar{'y' if len(edges) == 1 else 'ies'} could not be named from the "
+                           "drawing. Each is preset from where it lies (inlet left, outlet right, axis on y = 0, "
+                           "walls elsewhere): change any, then press Use these types."
+                           + (" (More in the workbench's Geometry step.)" if len(edges) > att.MAX_ROWS else ""),
+            "choices": rows, "edges": dict(guess),
+            "chips": [action("Use these types", "edges_done"), action("Open in workbench", "workbench", step="geometry")]}))
+
+    def _edge_type(self, edge, kind):
+        """A type button of an edge row: remembered on the card; named when the user presses Use these types."""
+        from aeroflowsim.chat import attach as att
+        card = next((m for m in reversed(self.messages) if m.kind == "question" and "edges" in m.data), None)
+        if card is None or edge not in card.data["edges"] or kind not in att.EDGE_TYPES:
+            return
+        card.data["edges"][edge] = kind
+        for row in card.data.get("choices", []):
+            if row["key"] == edge:
+                row["current"] = kind
+
+    def _edges_done(self):
+        from aeroflowsim.chat import attach as att
+        card = next((m for m in reversed(self.messages) if m.kind == "question" and "edges" in m.data), None)
+        if card is None:
+            return
+        try:
+            att.name_edges(self.project, card.data["edges"])
+        except ValueError as error:
+            self.say(str(error), level="error")
+            return
+        self._name_edges_or_go("The boundaries are named.")
 
     # ------------------------------------------------------------------------------ the workbench
 
@@ -1183,8 +1484,8 @@ class HeadlessHost(Host):
     def show_workbench(self, step=None):
         self.workbench.append(step)
 
-    def new_chat(self, text=""):
-        self.chats.append(text)
+    def new_chat(self, text="", path=None):
+        self.chats.append(text if path is None else (text, path))
 
     def open_path(self, path):
         self.opened.append(path)

@@ -107,9 +107,14 @@ def _plan(data, _project, _prefs):
             text = (f"{others['count']} other settings; changed from the defaults: " + ", ".join(changed[:6])
                     + (", ..." if len(changed) > 6 else ""))
         view.lines.append(text + ".")
+    for rule in data.get("numerics_rules", []):
+        view.lines.append(rule)
     estimate = (data.get("estimate") or {}).get("text")
     if estimate:
         view.lines.append(f"Size and time: {estimate}.")
+    if data.get("cost_warning"):
+        view.rows.append({"level": "warning", "title": "Cost", "text": data["cost_warning"], "button": None})
+        view.level = "warning"
     for label, problem in (data.get("problems") or {}).items():
         view.rows.append({"level": "error", "title": label, "text": problem, "button": None})
         view.level = "error"
@@ -156,6 +161,10 @@ def _result(data, project, prefs):
         elif state == "earlier":
             view.lines.append(f"An earlier run (kept as \"{record.get('snapshot')}\"); the project now has a newer "
                               "result.")
+    if record.get("repair"):
+        r = record["repair"]
+        view.lines.append(f"The first try diverged at iteration {r['iteration']:,}; re-ran with {r['title'].lower()} "
+                          f"({r['text']}) - {r['reason']}")
     facts = []
     if record.get("iterations"):
         facts.append(f"{record['iterations']:,} iterations")
@@ -206,6 +215,11 @@ def _picture(data, _project, _prefs):
     name = FIELD_TITLES.get(data.get("field")) if data.get("kind") in ("contour", "axis") else None
     if name and data.get("kind") == "axis":
         name = f"{name} along the axis"
+    if data.get("kind") == "xy":
+        return CardView("app", "picture", title=data.get("title", "Plot"),
+                        picture={"kind": "xy", "field": None, "snapshot": None, "zoom": None,
+                                 "scene": {k: data[k] for k in ("points", "xlabel", "ylabel", "title") if k in data}},
+                        buttons=list(data.get("actions", [])))
     view = CardView("app", "picture", title=(name or KIND_TITLES.get(data.get("kind"), "Picture")) + run,
                     picture={"kind": data.get("kind"), "field": data.get("field"), "snapshot": data.get("snapshot"),
                              "scene": data.get("scene"), "zoom": data.get("zoom")},
@@ -270,6 +284,21 @@ def _validation(data, _project, _prefs):
     return view
 
 
+def _explanation(data, _project, _prefs):
+    """An explanation of this result: points from its own numbers and checks, then the documentation to read."""
+    from aeroflowsim.discovery import DATA_DIR
+    view = CardView("app", "explanation", title=data.get("title", "Explanation"))
+    view.lines = [f"• {p}" for p in data.get("points", [])]
+    for hit in data.get("docs", []):
+        view.lines.append(f"Read: {hit['section']} ({hit['file']})")
+        path = Path(DATA_DIR) / hit["file"]
+        if not any(b["args"].get("path") == str(path) for b in view.buttons):
+            view.buttons.append({"label": f"Open {Path(hit['file']).name}", "action": "open", "args": {"path": str(path)}})
+    view.buttons = list(data.get("actions", [])) + view.buttons
+    view.feedback, view.about = True, f"explanation ({data.get('kind')})"
+    return view
+
+
 def _file(data, _project, _prefs):
     return CardView("app", "file", title=data.get("text", "File written"), lines=list(data.get("paths", [])),
                     paths=list(data.get("paths", [])), buttons=list(data.get("actions", [])))
@@ -288,7 +317,7 @@ def _docs(data, _project, _prefs):
 
 _MAKERS = {"text": _text, "question": _question, "plan": _plan, "progress": _progress, "result": _result,
            "trust": _trust, "picture": _picture, "compare": _compare, "file": _file, "docs": _docs,
-           "series": _series, "validation": _validation}
+           "series": _series, "validation": _validation, "explanation": _explanation}
 
 
 # ---------------------------------------------------------------------------------- the sidebar

@@ -190,3 +190,59 @@ Choices for the cure (the user decides; Part 0 then implements, tests and valida
    numerics: MMS and the validation suite again.
 Experiments: scratchpad script exp.py (one Project per run via run_project, 4,000 iterations, one input changed).
 
+### Ledger entry 2 (5 Dec 2026): Part 0 finished - the triangle update limit
+* The user chose "triangle meshes only" (the plain 0.2 default stalled the structured polar O-grid of the sphere's 2D
+  comparison run: 2,355 iterations converged -> 20,000 not converged). Built as a rule:
+  `euler/setup.effective_update_limit` (typed limit wins; else 0.2 with "Update limit 0.2 on triangle meshes" ticked
+  and more than half the cells triangles / tetrahedra; else 0), the new input `auto_update_limit` (fingerprint-neutral
+  when off), on by default in external_2d, geometry_2d, imported_mesh (solver_defaults). The plan card states the rule
+  and its reason; `smart_rules.diagnose` offers "Update limit 0.2" first after an implicit divergence on any mesh
+  without a limit. A run after a diverged result starts fresh.
+* Tests: the rule (triangles on, quads / structured off, typed wins, unticked off), the chat's diverged wedge -> Apply:
+  Update limit -> converged, the tester's nose cone at Mach 2 converging with the defaults.
+* Validation: see entry 7.
+
+### Ledger entry 3 (5 Dec 2026): Part 1, 3D templates in the chat
+* chat.toml for external_3d and nozzle_3d; "3D" / "2D" decide between 2D and 3D templates (a 3D template needs "3D"
+  said); plan card time and memory (`plan.estimate`: dim, memory_gb, memory_share, costly); above the connector's
+  limits (10 min, 70 %) Run asks again ("Run anyway"), for 3D runs and 3D series only; 3D pictures (`answers._picture_3d`:
+  framed slice, walls); trust targets ignore noise coefficients (a sphere's Cl). Reader: a number next to an input's
+  whole label is placed ("diameter 1 m"), one word names one option ("sphere" is the body, not the far-field shape).
+* Not done: GCI with d = 3 is the existing mesh_study path (dim from the record), not exercised by a 3D test.
+
+### Ledger entry 4 (5 Dec 2026): Part 2, own geometry and imported meshes
+* Attach button and drop on the chat; `chat/attach.py`; `geometry_model/project_import.py` (the connector's import,
+  now shared). Mesh: a row of type buttons per boundary, preset from its name, "Use these boundary types". 2D geometry:
+  closed outline -> enclosure question; duct edges preset by position (inlet left, outlet right, axis / symmetry on
+  y = 0, walls), "Use these types"; "axisymmetric" in the message. A wrong file type is refused; a file of another
+  template offers a new chat.
+
+### Ledger entry 5 (5 Dec 2026): Part 3, sweeps
+* "from a to b in n steps" / "between a and b" in the rules (`RulesProvider._range`) and the intent (`series` with
+  from / to / steps; `intent._review_range` traces a, b, n and computes the values); XY plot of the asked number
+  against the swept input (`answers.series_points`, `xy_picture`); an unfinished series is offered on reopening.
+
+### Ledger entry 6 (5 Dec 2026): Parts 4-6
+* Explanations (`chat/explain.py`: diverged, theory, accuracy; questions about the result go there before number
+  requests), the online brain (`brains.OnlineBrain`, `OnlineProvider.ask`; only with its opt-in; the tooltip says the
+  message leaves the computer), the installer tick box (`[Tasks] setuplocalai`, `[INI] first_start/setup_local_ai`,
+  `gui/app.wants_local_ai_setup`; downloads nothing).
+
+### Ledger entry 7 (5 Dec 2026): Part 7, docs and verification
+* Docs: user guide (3D, files, sweeps, why, online, installer, the triangle update limit), theory 15c points 9-10,
+  developer guide, gap register, CHANGELOG, roadmap README, next stage file ai_chat_part3.md.
+* Verification: see the commit of this entry (validation of the 11 affected cases and the full fast suite).
+
+### Ledger entry 8 (5 Dec 2026): self-repair and the smoke check (asked by the user: "do what is fastest")
+* Self-repair: a diverged chat run is run again once from the free stream with smart_rules.diagnose's first fix
+  (update limit 0.2 on an implicit run without one; on triangles with the limit on: node-value gradients; else a lower
+  CFL / first-order start), shown on the result card, in project.yaml (an input change, undoable) and as a blue tip of
+  the trust card with "Undo the automatic fix"; a second failure shows the red card (no loop); in a series only the
+  failing member is retried. Tests for all three. Checked: the circular cylinder at Mach 3 with the defaults diverges
+  at 13,700, the retry with node-value gradients converges (Cd 1.3452).
+* tools/smoke_check.py -> validation/results/smoke_check.md: 7 of 10 converge with the template defaults (self-repair
+  off): nose cone M2 / M3, wedge M2 / M3, cone 15 M2, NACA 0012 M2 / M3 converge; cone 15 M3 and cylinder M2 stall at
+  20,000 iterations, cylinder M3 diverges at 13,700. Diagnosed with one change at a time (gap register row "Default 2D
+  triangle meshes"): node-value gradients cure all three. No default was changed: the user decides.
+
+* Verified: full fast suite 1707 passed, 1 skipped, 0 failed (25.5 min).

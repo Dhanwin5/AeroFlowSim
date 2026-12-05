@@ -90,7 +90,25 @@ def template_score(t: ChatTemplate, text: str) -> tuple[int, list]:
     for option in shape_options(t.case):
         if option_named(option, low):
             found.append(option)
-    return len(found), found
+    dimension_words = {w for words in DIMENSION_WORDS.values() for w in words}
+    found = [w for w in found if w not in dimension_words]     # "3D" alone names no template, it only decides below
+    score = len(found)
+    said = next((d for d, words in DIMENSION_WORDS.items() if any(_said(w, low) for w in words)), None)
+    if found and said is not None:          # "in 3D" / "2D" decides between the 2D and the 3D template of a body
+        score += DIMENSION_BONUS if template_dimension(t) == said else -DIMENSION_BONUS
+    elif found and template_dimension(t) == 3:
+        score -= DIMENSION_BONUS            # a 3D run (minutes to hours) only when the text asks for 3D
+    return max(score, 0), found
+
+
+DIMENSION_WORDS = {3: ("3d", "3-d", "three dimensional", "three-dimensional"),
+                   2: ("2d", "2-d", "two dimensional", "two-dimensional")}
+DIMENSION_BONUS = 2
+
+
+def template_dimension(t) -> int:
+    """2 or 3 (3D templates end in _3d; the 1D ones count as 2 here: "2D" never names them, "3D" never either)."""
+    return 3 if t.name.endswith("_3d") else 2
 
 
 @dataclass
@@ -143,11 +161,11 @@ def key_inputs(case, values) -> list:
 # ---------------------------------------------------------------------------------- result requests
 
 KINDS = ("numbers", "contour", "wall", "residuals", "axis", "mesh", "compare", "csv", "vtu", "report", "trust",
-         "finer_mesh")
+         "finer_mesh", "surface")
 KIND_TITLES = {"numbers": "Key numbers", "contour": "Contour", "wall": "Wall pressure", "residuals": "Residuals",
                "axis": "Along the axis", "mesh": "Mesh", "compare": "Compare runs", "csv": "Export CSV",
                "vtu": "Export for ParaView", "report": "Report", "trust": "Can you trust it?",
-               "finer_mesh": "Check with a finer mesh"}
+               "finer_mesh": "Check with a finer mesh", "surface": "On the walls (3D)"}
 # Words that ask for each kind (checked in this order; the first that matches wins).
 KIND_WORDS = (
     ("finer_mesh", ("finer mesh", "mesh independence", "mesh independent", "grid independence", "mesh study",

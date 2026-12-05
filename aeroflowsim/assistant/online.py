@@ -41,6 +41,21 @@ class OnlineProvider(AssistantProvider):
             raise AssistantError("No key is stored for the online provider.")
         self.model, self._key = str(model).strip(), str(key).strip()
 
+    def ask(self, messages, layout) -> str:
+        """One request with the AI chat's intent layout (aeroflowsim/chat/brains.py); returns the answer text, still
+        untrusted (the chat reviews it). The common chat-completions format has no forced layout, so the layout is
+        given in the system message and a JSON object is asked for."""
+        import json
+        messages = [dict(m) for m in messages]
+        messages[0]["content"] += "\nAnswer layout (JSON schema): " + json.dumps(layout)
+        answer = net.post_json(self.url, {"model": self.model, "messages": messages, "temperature": 0,
+                                          "response_format": {"type": "json_object"}},
+                               headers={"Authorization": f"Bearer {self._key}"})
+        try:
+            return answer["choices"][0]["message"]["content"]
+        except (KeyError, IndexError, TypeError):
+            raise AssistantError("The online answer has no message; it was discarded.") from None
+
     def propose(self, description: str, context: SchemaContext) -> list[Proposal]:
         self.notes = []
         answer = net.post_json(self.url, {"model": self.model, "messages": build_messages(description, context),
