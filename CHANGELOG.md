@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased - plain language in the chat (6 December 2026)
+
+- Speeds in words ("the speed of sound", "twice the speed of sound") and with units (km/h, m/s, mph, knots) become the
+  Mach number, traced to the words; a missing speed is asked with plain buttons ("How fast does it fly?").
+- Plain shape words: "plane wing" (NACA 0012), "pointed nose" (nose cone), "spaceship coming back" (capsule, Mach 6,
+  with an honest note: no high-temperature gas effects), "bullet" (ogive nose with a cylinder), "a shock wave" (10 deg
+  wedge at Mach 2, the shock and its theory angle named). Checked by tools/plain_language_check.py
+  (validation/results/plain_language_check.md).
+
 ## Unreleased - the chat after the real-AI walk-through (6 December 2026)
 
 - Plan cards give the usual time, measured on converged runs ("Run (about 30 s)"); the upper bound (every iteration)

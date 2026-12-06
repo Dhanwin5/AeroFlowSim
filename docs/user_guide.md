@@ -91,6 +91,15 @@ named from the plan ("Wedge 10°, Mach 2.5", "Nose cone, Mach 1 and 3"); rename 
 card is the usual one, measured on converged runs; a run that does not converge can take up to the time under
 **Details**.
 
+**Plain words work too.** `a plane wing at the speed of sound` (a NACA 0012 airfoil at Mach 1),
+`what happens to air at twice the speed of sound on a pointed nose` (a nose cone at Mach 2), `a bullet at 900 m/s`,
+`a car at 130 km/h` (speeds in km/h, m/s, mph or knots become a Mach number with the free stream's speed of sound;
+the plan says the conversion), `i want to see a shock wave` (a 10° wedge at Mach 2, the classic oblique shock),
+`how hot does the nose of a spaceship get coming back` (the capsule at Mach 6, with the note that this version has no
+high-temperature gas effects, so the nose temperature is an upper bound). When the speed is not given, the chat asks
+**How fast does it fly?** with buttons (*Model rocket (about 100 m/s)*, *Speed of sound (Mach 1)*, *Twice the speed
+of sound (Mach 2)*) and a box for a typed speed; "supersonic" and "hypersonic" offer Mach 2 and Mach 6 first.
+
 **2. A follow-up.** Type `now at 30 bar`: a new plan (the first run is kept as "Chat run 1"), **Run**, then
 `compare`: both runs side by side with the change of every number in %.
 

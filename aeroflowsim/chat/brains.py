@@ -99,6 +99,7 @@ class RulesBrain(Brain):
         provider = RulesProvider()
         proposals = provider.propose(text, state.context) if state.context is not None else []
         self.notes = list(provider.notes)
+        self.plain = set(getattr(provider, "plain", set()))     # inputs read from plain words (plain_words.py)
         kind = request_kind(low)
         choice = choose_template(text, state.catalogue)
         named = choice.chosen or choice.elsewhere

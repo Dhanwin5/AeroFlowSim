@@ -261,6 +261,9 @@ class ChatSession:
         self.auto_check = True          # quick runs are checked against a coarser mesh by themselves
         self.checking = None            # {"of": run number, "before": mesh inputs} while that check runs
         self.finer_pending = False      # the plan is "Run a finer mesh" (its run gets no automatic check)
+        self.topic_note = ""            # a plain topic's honest note on the plan card (plain_words.topic)
+        self.topic_after = ""           # said once after the first result ("the shock wave is ...")
+        self.first_text = ""            # the chat's first message (its plain speed words choose the speed buttons)
         self.drawing = None             # {"text", "candidates": [...]} while the user picks a drawn sketch
         self.repair = None              # the fix of the retry that is running (None: no retry going)
 
@@ -357,6 +360,15 @@ class ChatSession:
 
     def _first(self, text):
         """The first message of a new chat: choose the template, make the project, read the message."""
+        self.first_text = text
+        from aeroflowsim.assistant.plain_words import CAR_WORDS
+        if CAR_WORDS.search(text) and not wants_drawing(text, self.catalogue) and                 cat.choose_template(text, self.catalogue).chosen is None:
+            self.pending_text = text
+            self.say("Car shapes (saloon, hatchback, SUV, van) are not in the shape library yet. For now: attach a "
+                     "drawing or CAD file of your car's side, or pick a shape of the library.",
+                     actions=[action("Attach a file", "attach_pick", template="geometry_2d"),
+                              action("Pick a shape", "template", name="external_2d")])
+            return
         if wants_drawing(text, self.catalogue):
             self._draw(text)
             return
@@ -479,7 +491,9 @@ class ChatSession:
                      actions=[action("Set up local AI", "setup_ai")] if setup else [])
         if first:                                       # given: changed values AND values equal to the default
             unchanged = set(intent.review.unchanged) if intent.review is not None else set()
-            self._ask_missing({r.name for r in rows} | unchanged)
+            given = {r.name for r in rows} | unchanged
+            given |= self._topic(text, given)
+            self._ask_missing(given)
             return
         if not rows and intent.series is None and state.has_result:
             from aeroflowsim.chat.explain import explanation_kind
@@ -515,13 +529,16 @@ class ChatSession:
         fields are read again, and the rules' value goes through the same review (as guided mode). Changes
         intent.review in place: the rescued rows are added and their refusal notes removed. Returns their keys."""
         checked = intent.review
-        if checked is None or not checked.rejected or state.context is None:
+        if checked is None or state.context is None:
             return set()
         from aeroflowsim.assistant.review import review_proposals
         refused = {r.proposal.field for r in checked.rejected}
         have = {r.name for r in checked.rows} | set(checked.unchanged)
-        rules = RulesBrain().read(text, state)
-        wanted = [p for p in rules.proposals if p.field in refused and p.field not in have]
+        reader = RulesBrain()
+        rules = reader.read(text, state)
+        # also the plain words the model did not fill ("at the speed of sound", "a plane wing": a small model often
+        # leaves them out; 6 Dec 2026 walk-through)
+        wanted = [p for p in rules.proposals if (p.field in refused or p.field in reader.plain) and p.field not in have]
         if not wanted:
             return set()
         again = review_proposals(state.context, wanted, from_model=False, text=text)
@@ -545,8 +562,68 @@ class ChatSession:
 
     # ------------------------------------------------------------------------------ asking
 
+    def _topic(self, text, given) -> set:
+        """A plain topic of the first message (plain_words.topic): "a shock wave" -> a 10 deg wedge at Mach 2; a
+        spaceship coming back -> the capsule at Mach 6 with the note that this version has no high-temperature gas
+        effects. Only inputs the text did not give; each a rule's suggestion on the plan card ("rule", reason), never
+        "from your text". Returns the inputs set."""
+        from aeroflowsim.assistant.plain_words import topic
+        p = self.project
+        if p is None or "shape" not in {q.name for q in p.case.parameters()}:
+            return set()
+        shape = p.values.get("shape") if "shape" in given else None
+        found = topic(text, shape, has_speed="mach" in given)
+        if found is None:
+            return set()
+        inputs = {k: v for k, v in found["inputs"].items() if k not in given}
+        if "shape" not in given and found["shape"] != p.values.get("shape"):
+            inputs = {"shape": found["shape"], **inputs}
+        elif "shape" not in given:
+            self.sources["shape"] = ("rule", found["reason"] or "from your words")
+        if inputs:
+            for k in inputs:
+                self.sources[k] = ("rule", found["reason"] or "from your words")
+            self.host.apply_inputs(inputs, "Chat: " + (found["reason"] or "your words"))
+        self.topic_note = found["note"]
+        if found["reason"] and "oblique-shock" in found["reason"] and p.values.get("shape") == "Wedge":
+            self.topic_after = self._shock_words()
+            self.topic_note = (self.topic_note + " " + self.topic_after).strip()
+        return set(inputs) | ({"shape"} if "shape" not in given else set())
+
+    def _shock_words(self) -> str:
+        """The shock named in plain words, with the angle oblique-shock theory gives for this wedge and Mach number."""
+        import math
+        from aeroflowsim.gasdynamics import oblique_shock_angle
+        from aeroflowsim.gases.library import gas_model
+        p = self.project
+        mach, angle = float(p.values.get("mach", 2.0)), float(p.values.get("wedge.half_angle", 10.0))
+        try:
+            gamma = float(gas_model(p.values.get("gas") or "air").gamma(float(p.values.get("T_inf", 288.15))))
+            beta = math.degrees(oblique_shock_angle(mach, math.radians(angle), gamma))
+        except (ValueError, TypeError, AttributeError):
+            return ("The shock wave is the straight line where the pressure jumps, starting at the wedge's tip; ask "
+                    "\"show me the pressure\" after the run to see it.")
+        return (f"The shock wave is the straight line where the pressure jumps, starting at the wedge's tip at about "
+                f"{beta:.0f} deg to the flow (oblique-shock theory for a {angle:g} deg wedge at Mach {mach:g}); ask "
+                "\"show me the pressure\" after the run to see it.")
+
+    def _speed_choices(self):
+        """The plain speed buttons: the text's own hint first ("Model rocket (about 100 m/s)"), then Mach 1 and 2."""
+        from aeroflowsim.assistant.plain_words import SPEED_OPTIONS, sound_speed, speed_hint
+        p = self.project
+        gas = p.values.get("gas") if isinstance(p.values.get("gas"), str) else "air"
+        T = p.values.get("T_inf") if isinstance(p.values.get("T_inf"), (int, float)) else 288.15
+        options = []
+        hint = speed_hint(self.first_text or "")
+        for label, mach, speed in ([hint] if hint else []) + SPEED_OPTIONS:
+            value = mach if mach is not None else round(speed / sound_speed(gas, T), 4)
+            if all(abs(o[1] - value) > 1e-9 for o in options):
+                options.append((label, value))
+        return [action(label, "fill", values={"mach": value}, how=label) for label, value in options]
+
     def _ask_missing(self, given):
-        """Ask the key inputs the first message did not give (buttons for gases and choices, a form for numbers)."""
+        """Ask the key inputs the first message did not give (buttons for gases and choices, a form for numbers). A
+        missing speed is asked in plain words: "How fast does it fly?" with buttons and a box for "300 km/h"."""
         p = self.project
         keys = [q for q in cat.key_inputs(p.case, p.values) if q.name not in given]
         asked = self.catalogue[p.case.name].ask if p.case.name in self.catalogue else None
@@ -555,7 +632,19 @@ class ChatSession:
         if not keys:
             self._plan()
             return
+        speed = any(q.name == "mach" for q in keys)
+        keys = [q for q in keys if q.name != "mach"]
+        if speed and not keys:                          # only the speed is missing: one plain question
+            self._add(Message("app", "question", {
+                "text": "How fast does it fly? (or type a speed: 300 km/h, 90 m/s, 200 mph, Mach 1.5)",
+                "choices": [], "form": [{"key": "speed", "label": "Type a speed", "unit": "", "value": ""}],
+                "chips": self._speed_choices() + [action("Use this speed", "fill", form=True)]}))
+            return
         chips, form = [], []
+        if speed:
+            chips.append({"key": "mach", "label": "How fast does it fly?", "current": "",
+                          "options": self._speed_choices()})
+            form.append({"key": "speed", "label": "Or type a speed", "unit": "", "value": ""})
         for q in keys:
             if q.type in ("gas", "choice"):
                 options = list(q.options) if q.type == "choice" else self._gas_options(q)
@@ -673,6 +762,22 @@ class ChatSession:
         p = self.project
         params = {q.name: q for q in p.case.parameters()}
         new = dict(values)
+        typed = str(texts.pop("speed", "") or "").strip() if isinstance(texts, dict) else ""
+        speed_reason = ""
+        if typed and "mach" in params:                 # "300 km/h", "90 m/s", "Mach 1.5", "twice the speed of sound"
+            from aeroflowsim.assistant.plain_words import typed_speed
+            gas = p.values.get("gas") if isinstance(p.values.get("gas"), str) else "air"
+            T = p.values.get("T_inf") if isinstance(p.values.get("T_inf"), (int, float)) else 288.15
+            found = typed_speed(typed, gas, T)
+            if found is None:
+                self.say(f'"{typed}" is not a speed I can read: type e.g. 300 km/h, 90 m/s, 200 mph or Mach 1.5.',
+                         level="warning")
+                return
+            new["mach"], speed_reason = found
+        elif "mach" in values and "mach" not in new:
+            pass
+        if "speed" in texts:
+            texts.pop("speed")
         for key, text in texts.items():
             if key in params:
                 new[key] = text_to_value(widget_spec(params[key], self.host.units), str(text))
@@ -683,6 +788,8 @@ class ChatSession:
             return
         for k in new:
             self.sources[k] = ("chosen", "")
+        if speed_reason:
+            self.sources["mach"] = ("text", speed_reason)
         changed = {k: v for k, v in new.items() if k in params and p.values.get(k) != v}
         if changed:
             self.host.apply_inputs(changed, "Chat: your choice")
@@ -735,7 +842,7 @@ class ChatSession:
         p = self.project
         data = build_plan(p, self.sources, self.host.units)
         data["sources"] = {k: list(v) for k, v in self.sources.items()}
-        data["note"] = note
+        data["note"] = " ".join(x for x in (self.topic_note, note) if x)
         est = data["estimate"]
         series = self.series if self.series is not None and not self.series.get("runs") else None
         if series is not None and p.values.get(series["field"]) != series["values"][0]:
@@ -1052,6 +1159,9 @@ class ChatSession:
         self._result(record, asked, new=True, marks=trust["marks"])
         if self.checking is not None and self.checking.get("stage") == "main":
             self._check_note(record)                    # the coarser mesh's number next to this one
+        if self.topic_after and record.get("status") == "converged":
+            self.say(self.topic_after, actions=[action("Show the pressure", "result", kind="contour", field="p")])
+            self.topic_after = ""
         if series is None or len(series["runs"]) >= len(series["values"]):
             self._add(Message("app", "trust", trust))   # a series: once, for its last run (each run has its ticks)
         if series is not None:

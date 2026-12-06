@@ -1618,3 +1618,66 @@ def test_the_mesh_check_is_one_line_and_the_answer_is_run_1(tmp_path):
     session.act(why["action"], why["args"], why["label"])
     assert "conservative estimate" in last(session, "text").data["text"]
     assert last(session, "text").data["actions"][0]["label"] == "Turn off automatic mesh checks"
+
+
+# ---------------------------------------------------------------------------------- plain language, 6 Dec 2026
+
+@pytest.mark.parametrize("text, shape, mach, source", [
+    ("a plane wing at the speed of sound", "NACA 4-digit airfoil", 1.0, "text"),
+    ("i want to see a shock wave", "Wedge", 2.0, "rule"),
+    ("what happens to air at twice the speed of sound on a pointed nose", "Nose cone (ogive, Haack, power series)",
+     2.0, "text"),
+    ("how hot does the nose of a spaceship get coming back", "Sphere-cone capsule", 6.0, "rule"),
+    ("a bullet at 900 m/s", "Nose cone (ogive, Haack, power series)", 2.645, "text"),
+    ("a wing at three times the speed of sound", "NACA 4-digit airfoil", 3.0, "text"),
+])
+def test_plain_sentences_are_read_as_meant(tmp_path, text, shape, mach, source):
+    """The walk-through's plain sentences (guided mode: the same rules help every brain)."""
+    session, host = chat(tmp_path)
+    session.send(text)
+    p = host.project
+    assert p.case.name == "external_2d" and p.values["shape"] == shape
+    assert p.values["mach"] == pytest.approx(mach, rel=1e-3) and session.sources["mach"][0] == source
+    assert last(session, "plan") is not None
+
+
+def test_a_spaceship_coming_back_says_what_this_version_cannot_do(tmp_path):
+    session, host = chat(tmp_path)
+    session.send("how hot does the nose of a spaceship get coming back")
+    assert "No high-temperature gas effects" in last(session, "plan").data["note"]
+
+
+def test_a_shock_wave_is_named_with_its_theory_angle(tmp_path):
+    session, host = chat(tmp_path)
+    session.send("i want to see a shock wave")
+    note = last(session, "plan").data["note"]
+    assert "shock wave is the straight line" in note and "39 deg" in note          # 10 deg wedge, Mach 2, air
+
+
+def test_a_body_without_a_speed_asks_how_fast_in_plain_words(tmp_path):
+    session, host = chat(tmp_path)
+    session.send("my grandson's model rocket, is it fast")
+    q = last(session, "question").data
+    labels = [c["label"] for c in q["chips"]]
+    assert q["text"].startswith("How fast does it fly?")
+    assert labels[:3] == ["Model rocket (about 100 m/s)", "Speed of sound (Mach 1)", "Twice the speed of sound (Mach 2)"]
+    assert "plan" not in [m.kind for m in session.messages]                         # never the default silently
+    session.act("fill", {"form": True, "values": {}, "texts": {"speed": "250 km/h"}}, "Use this speed")
+    assert host.project.values["mach"] == pytest.approx(250 / 3.6 / 340.29, rel=1e-3)
+    assert session.sources["mach"][0] == "text" and "250 km/h" in session.sources["mach"][1]
+
+
+def test_supersonic_and_hypersonic_offer_a_speed_first():
+    from aeroflowsim.assistant.plain_words import speed_hint, typed_speed
+    assert speed_hint("a supersonic plane")[1] == 2.0 and speed_hint("hypersonic glider")[1] == 6.0
+    assert typed_speed("200 mph")[0] == pytest.approx(200 * 0.44704 / 340.29, rel=1e-3)
+    assert typed_speed("Mach 1.5")[0] == 1.5 and typed_speed("twice the speed of sound")[0] == 2.0
+    assert typed_speed("fast") is None
+
+
+def test_a_car_gets_a_plain_answer_not_the_docs(tmp_path):
+    session, host = chat(tmp_path)
+    session.send("air flow around my car")
+    text = last(session, "text").data
+    assert host.project is None and "car" in text["text"].lower()
+    assert [a["label"] for a in text["actions"]][:1] in (["Attach a file"], ["Use 1"])

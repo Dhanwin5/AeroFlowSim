@@ -426,7 +426,7 @@ def test_attach_and_drop_a_mesh_file_in_the_chat(qtbot, window):
     for tag, kind in (("left", "inlet"), ("right", "outlet"), ("bottom", "symmetry"), ("top", "wall")):
         page.press("tag_type", {"tag": tag, "type": kind}, "")
     click(page, "question", "Use these boundary types")
-    assert page.card_of("question").view.lines[0].startswith("Your text does not give these")
+    assert page.card_of("question").view.lines[0].startswith("How fast does it fly?")      # the only missing input: the speed
 
 
 def test_the_installer_tick_box_opens_set_up_local_ai_once_and_downloads_nothing(tmp_path):

@@ -2785,6 +2785,15 @@ and start-up, $\bar N_\text{it}$ = 2,200 iterations and $c_2 = 4.1\times10^{-7}$
 ($c_1 = 1.5\times10^{-6}$, $c_3 = 8\times10^{-6}$ s). The upper bound $N_\text{cells} N_\text{max} c$ with the rough cost
 (every iteration, a run that never converges) is in the card's details and still decides the cost confirmation.
 
+**14. Plain words** (`assistant/plain_words.py`, 6 Dec 2026). A speed with a unit becomes a Mach number with the
+free stream's speed of sound, $M = V / a$, $a = \sqrt{\gamma R T_\infty}$ (the case's gas and static temperature; air at
+288.15 K gives $a$ = 340.3 m/s), with 1 km/h = 1/3.6 m/s, 1 mph = 0.44704 m/s, 1 knot = 0.514444 m/s. "The speed of
+sound" is $M = 1$, "twice / three times the speed of sound" $M = 2 / 3$. The shock of the "shock wave" topic is named
+with the weak oblique-shock angle $\beta$ from the $\theta$-$\beta$-$M$ relation (`gasdynamics.oblique_shock_angle`;
+10 deg at Mach 2 in air: $\beta \approx 39.3$ deg). The re-entry note: the ideal-gas stagnation temperature
+$T_0 = T (1 + \tfrac{\gamma - 1}{2} M^2)$ is an upper bound of the real nose temperature, because dissociation of the air
+absorbs energy (Anderson, Hypersonic and High-Temperature Gas Dynamics, 2006, ch. 14); this version models none of it.
+
 Where: `aeroflowsim/chat/` (session.py = the conversation and its Host interface; intent.py, brains.py, plan.py,
 answers.py, trust.py, catalogue.py, store.py, hardware.py, post_commands.py), `gui/chat_logic.py` (cards, no Qt),
 `gui/chat_window.py` (with the Results panel), `gui/local_ai_dialog.py`, `assistant/local_setup.py`. User side: user

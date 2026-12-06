@@ -21,6 +21,9 @@ How it reads "Mach 2.4 nitrogen over a 10 degree wedge, 300 bar chamber pressure
    and the note asks for the unit.
 5. Several numbers for one input ("at mach 1 and mach 3", "at Mach 1, 2 and 3", "at 10 and 20 bar") are a SERIES
    (one run each): the first is the proposal, all of them are in `series` {input: [(number, unit, reason)]}.
+6. Plain words (assistant/plain_words.py): a speed said in words or with a speed unit ("twice the speed of sound",
+   "300 km/h") is the Mach number, with the conversion in the reason; a plain shape word ("plane wing", "pointed
+   nose", "spaceship") is the shape option. `plain` lists the inputs read this way.
 A number that cannot be placed is reported in `notes`, never guessed or dropped. Every number comes from the user's
 text.
 """
@@ -148,12 +151,15 @@ class RulesProvider(AssistantProvider):
     label = "Rules (no AI)"
 
     def propose(self, description: str, context: SchemaContext) -> list[Proposal]:
-        self.notes, self.series = [], {}
+        self.notes, self.series, self.plain = [], {}, set()
         text = re.sub(r"\bM\s*=\s*(?=\d)", "mach ", " ".join(str(description).split()))
         proposals = []
         merged = dict(context.values)                       # current values + the choices proposed so far
         proposals += self._gas(text, context, merged)
         proposals += self._choices(text, context, merged)
+        proposals += self._plain_shape(text, context, merged, proposals)
+        found, text = self._plain_speeds(text, context, merged)
+        proposals += found
         text, sweep = self._range(text)
         proposals += self._numbers(text, context, merged)
         if sweep is not None:
@@ -245,6 +251,53 @@ class RulesProvider(AssistantProvider):
                 elif len(hits) > 1:
                     self.notes.append(f"{p.label}: several options are named ({', '.join(hits)}): name one.")
         return proposals
+
+    # ---------------------------------------------------------------------------------- plain words
+
+    def _plain_shape(self, text, context, merged, proposals):
+        """A plain shape word ("plane wing", "pointed nose", "spaceship") when no option is named in full."""
+        from aeroflowsim.assistant.plain_words import shape_words
+        shape = next((p for p in context.editable() if p.name == "shape" and p.type == "choice"), None)
+        if shape is None or any(pr.field == "shape" for pr in proposals):
+            return []
+        found = shape_words(text)
+        if found is None or found[0] not in shape.options:
+            return []
+        option, extra, meaning, words = found
+        merged["shape"] = option
+        out = [Proposal("shape", option, "", f'"{words}": {meaning}')]
+        names = {p.name: p for p in context.parameters}
+        for key, value in extra.items():
+            if key in names:
+                merged[key] = value
+                unit = names[key].unit if names[key].is_number and names[key].unit not in ("-", "") else ""
+                out.append(Proposal(key, value, unit, f'"{words}": {meaning}'))
+        self.plain |= {pr.field for pr in out}
+        return out
+
+    def _plain_speeds(self, text, context, merged):
+        """Speeds in words or with a speed unit -> the Mach number (a series if several). Returns (proposals, the text
+        with those words blanked, so their numbers are not read again)."""
+        from aeroflowsim.assistant.plain_words import speeds
+        mach = next((p for p in context.editable() if p.name == "mach" and p.is_number), None)
+        if mach is None:
+            return [], text
+        gas = next((merged.get(p.name) for p in context.parameters if p.type == "gas"), None) or "air"
+        T = merged.get("T_inf") if isinstance(merged.get("T_inf"), (int, float)) else 288.15
+        found = speeds(text, gas if isinstance(gas, str) else "air", float(T))
+        if not found:
+            return [], text
+        for _m, _w, _r, (a, b) in sorted(found, key=lambda f: -f[3][0]):
+            text = text[:a] + " " * (b - a) + text[b:]
+        values = []
+        for value, _w, reason, _span in found:
+            if value not in [v for v, _u, _r in values]:
+                values.append((value, "", reason))
+        merged["mach"] = values[0][0]
+        self.plain.add("mach")
+        if len(values) > 1:
+            self.series["mach"] = values
+        return [Proposal("mach", values[0][0], "", values[0][2])], text
 
     # ---------------------------------------------------------------------------------- numbers
 
