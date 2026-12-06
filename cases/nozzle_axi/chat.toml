@@ -2,4 +2,6 @@
 # Not physics: this file is not part of the template's fingerprint, so editing it never makes results out of date.
 [chat]
 words = ["nozzle", "thruster", "rocket", "axisymmetric", "2d", "two-dimensional", "discharge coefficient", "divergence loss"]
+preferred = true
+ask = ["p0"]
 note = "2D axisymmetric Euler: 2D effects (discharge coefficient, divergence loss); about a minute"

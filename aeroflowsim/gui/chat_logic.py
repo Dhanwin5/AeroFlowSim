@@ -50,6 +50,7 @@ class CardView:
     progress: dict | None = None                # {"fraction", "text"} of the live progress card
     paths: list = field(default_factory=list)   # files written (exports, report)
     folded: bool = False                        # the rows are folded under a "Show the N checks" button
+    details: list = field(default_factory=list)  # paragraphs folded under "Details" (shown on a click)
     feedback: bool = False                      # show the small "useful? / not useful" buttons
     about: str = ""                             # what the feedback is about
 
@@ -99,6 +100,12 @@ def _plan(data, _project, _prefs):
     rows = [[r["label"], f"{r['value']} {r['unit']}".strip(), r["source_text"]] for r in data.get("rows", [])]
     view.table = {"headers": ["Input", "Value", "From"], "rows": rows,
                   "levels": ["info" if r["source"] != "default" else "muted" for r in data.get("rows", [])]}
+    # the details, folded: the visible card is what will run, the key inputs with their source, the time and Run
+    estimate = (data.get("estimate") or {}).get("text")
+    if estimate:
+        view.details.append(f"Size and time: {estimate}.")
+    if data.get("upper_bound"):
+        view.details.append(data["upper_bound"])
     others = data.get("others", {})
     if others.get("count"):
         changed = others.get("changed") or []
@@ -106,12 +113,9 @@ def _plan(data, _project, _prefs):
         if changed:
             text = (f"{others['count']} other settings; changed from the defaults: " + ", ".join(changed[:6])
                     + (", ..." if len(changed) > 6 else ""))
-        view.lines.append(text + ".")
+        view.details.append(text + " (Edit or Open in workbench).")
     for rule in data.get("numerics_rules", []):
-        view.lines.append(rule)
-    estimate = (data.get("estimate") or {}).get("text")
-    if estimate:
-        view.lines.append(f"Size and time: {estimate}.")
+        view.details.append(rule)
     if data.get("cost_warning"):
         view.rows.append({"level": "warning", "title": "Cost", "text": data["cost_warning"], "button": None})
         view.level = "warning"

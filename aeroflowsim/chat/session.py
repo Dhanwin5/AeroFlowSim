@@ -33,10 +33,11 @@ from dataclasses import dataclass, field
 from aeroflowsim.chat import answers, catalogue as cat
 from aeroflowsim.chat.brains import BrainCancelled, BrainState, RulesBrain
 from aeroflowsim.chat.intent import IntentError, review
-from aeroflowsim.chat.plan import build_plan, value_text
+from aeroflowsim.chat.plan import build_plan, duration_text, value_text
 from aeroflowsim.chat.store import ChatLog, Message, save_feedback
 
 MAX_NAME = 40                   # characters of a project name made from the first message
+CHECK_RUN_BASE = 1000           # the automatic mesh check's runs are numbered 1001, 1002, ... (never shown as runs)
 AUTO_CHECK_SECONDS = 60.0       # [s] the automatic mesh check runs when its coarser run takes less than this
 FILE_TEMPLATES = {"geometry_2d": "geometry (DXF, STEP, IGES or a coordinates file)",
                   "imported_mesh": "mesh file (Gmsh, Fluent ASCII, SU2 or CGNS)"}
@@ -50,6 +51,17 @@ def action(label, act, /, **args) -> dict:
     return {"label": label, "action": act, "args": args}
 
 
+def short_label(label) -> str:
+    """An input's label as words in a sentence: "Mach number" -> "Mach" ("Mach 1, Mach 3")."""
+    label = str(label)
+    return label[:-len(" number")] if label.lower().endswith(" number") else label
+
+
+def series_item(label, text) -> str:
+    """One value of a series as words: "Mach 1", "Total (chamber) pressure 5 bar"."""
+    return f"{short_label(label)} {text}".strip()
+
+
 def project_name(text, fallback) -> str:
     """A short project name from the first message ("Nitrogen nozzle 10 bar 300 K 2 mm throat")."""
     words = re.findall(r"[A-Za-z0-9][A-Za-z0-9.+\-]*", str(text))
@@ -60,6 +72,65 @@ def project_name(text, fallback) -> str:
         name = f"{name} {word}".strip()
     name = name.rstrip(".-+")
     return name if len(name) >= 3 else fallback
+
+
+NAME_KEYS = ("mach", "alpha", "p0", "T0", "d_throat")     # the flow inputs a project name shows, in this order
+
+
+def _name_value(value, unit) -> str:
+    """'2.5', '10°', '20 bar' (the value as the user wrote it)."""
+    text = f"{value:g}" if isinstance(value, (int, float)) else str(value)
+    unit = str(unit or "").strip()
+    if unit in ("deg", "degree", "degrees", "°"):
+        return text + "°"
+    return f"{text} {unit}" if unit not in ("", "-", "1") else text
+
+
+def plan_name(case, text, fallback) -> str:
+    """A project name from what the plan will run, read from the text before the project exists ("Wedge 10°, Mach 2.5",
+    "NACA 0012, Mach 0.7, 2°", "Nose cone, Mach 1 and 3", "Quasi-1D nozzle, N2, 10 bar"). The Rules reader gives the
+    same values the plan shows; anything it cannot read falls back to the first words of the text. The name stays
+    unique (the host adds " 2") and editable (Rename in the chat list)."""
+    from aeroflowsim.assistant.context import SchemaContext
+    from aeroflowsim.assistant.rules import RulesProvider
+    from aeroflowsim.parameters import defaults
+    try:
+        params = case.parameters()
+        provider = RulesProvider()
+        proposals = {pr.field: pr for pr in provider.propose(text, SchemaContext(params, defaults(params)))}
+        series = getattr(provider, "series", {}) or {}
+    except Exception:               # noqa: BLE001 - a name is never worth an error
+        return project_name(text, fallback)
+    naca = re.search(r"\bnaca\s*(\d{4,5})\b", str(text), re.I)
+    subject = ""
+    if naca:
+        subject = f"NACA {naca.group(1)}"
+    elif "shape" in proposals:
+        subject = re.sub(r"\s*\(.*?\)", "", str(proposals["shape"].value)).strip()
+        angle = next((pr for k, pr in proposals.items() if k.endswith(".half_angle")), None)
+        if angle is not None:
+            subject += " " + _name_value(angle.value, angle.unit)
+    if not subject:
+        subject = re.sub(r"\s*\(.*?\)", "", str(case.title)).strip()
+    parts = [subject]
+    if "gas" in proposals and "p0" in proposals:        # a nozzle: its gas
+        parts.append(str(proposals["gas"].value))
+    flow = []
+    for key in NAME_KEYS:
+        found = series.get(key)
+        if isinstance(found, dict):                       # a range: "5 to 30 bar"
+            flow.append(f"{found['from']:g} to {found['to']:g} {found.get('unit') or ''}".strip())
+        elif found:
+            values = [_name_value(v, u) for v, u, *_ in found]
+            words = " and ".join(values) if len(values) <= 3 else f"{values[0]} to {values[-1]}"
+            flow.append(("Mach " if key == "mach" else "") + words)
+        elif key in proposals:
+            flow.append(("Mach " if key == "mach" else "") + _name_value(proposals[key].value, proposals[key].unit))
+    parts += flow[:2]                                     # short: the first two flow values
+    if len(parts) < 2:
+        return project_name(text, fallback)
+    name = re.sub(r'[<>:"/\\|?*]', " ", ", ".join(x for x in parts if x)).strip(" .")
+    return name[:60]
 
 
 DRAW_WORDS = ("draw", "sketch", "make me a shape", "design a shape")
@@ -300,7 +371,7 @@ class ChatSession:
             self.pending_text = text
             return
         if choice.chosen:
-            self._start(choice.chosen, text)
+            self._start(choice.chosen, text, alternatives=choice.alternatives or [])
             return
         rules = RulesBrain().read(text, BrainState(self.catalogue))
         if rules.intent in ("explain", "other") and not choice.candidates:
@@ -314,7 +385,7 @@ class ChatSession:
             "chips": [action(self.catalogue[n].title, "template", name=n, note=self.catalogue[n].note)
                       for n in options]}))
 
-    def _start(self, template, text):
+    def _start(self, template, text, alternatives=()):
         t = self.catalogue[template]
         if template in FILE_TEMPLATES and not self.attaching:
             # the user's own geometry or mesh: nothing to set up before the file is here (Attach or drop it)
@@ -323,12 +394,19 @@ class ChatSession:
                      "file on the chat). It is copied into a new project; your text is read after it.",
                      actions=[action("Attach a file", "attach_pick", template=template)])
             return
-        project = self.host.create_project(str(t.case.folder), project_name(text, t.title))
+        project = self.host.create_project(str(t.case.folder), plan_name(t.case, text, t.title))
         self.log = ChatLog(project.folder)
         for m in self.messages:                         # the messages so far go into the new project's chat
             if m.kind != "progress":
                 self.log.append(m)
-        self.say(f"New simulation: {t.title}. Saved as the project \"{project.name}\" in {project.folder.parent}.")
+        instead = [self.catalogue[n] for n in alternatives]
+        if instead:                                     # the recommended template; the tied ones one click away
+            self.say(f"New simulation: {t.title} (recommended: {t.note}). Saved as the project \"{project.name}\" in "
+                     f"{project.folder.parent}.",
+                     actions=[action(a.instead or f"{a.title} instead", "new_chat",
+                                     text=f"{a.instead or a.title}: {text}") for a in instead])
+        else:
+            self.say(f"New simulation: {t.title}. Saved as the project \"{project.name}\" in {project.folder.parent}.")
         self._read(text, first=True)
 
     def _read(self, text, first):
@@ -393,11 +471,15 @@ class ChatSession:
         elif intent.series is not None and not first:
             self._plan(note=self._kept_note())
             return
+        if intent.series is not None:                   # the series takes every value of its input: not "unused"
+            twice = f"'{intent.series['label']}' was proposed twice"
+            notes = [n for n in notes if twice not in n]
         if notes:
             self.say("Not used: " + " ".join(dict.fromkeys(notes)), level="warning",
                      actions=[action("Set up local AI", "setup_ai")] if setup else [])
-        if first:
-            self._ask_missing({r.name for r in rows})
+        if first:                                       # given: changed values AND values equal to the default
+            unchanged = set(intent.review.unchanged) if intent.review is not None else set()
+            self._ask_missing({r.name for r in rows} | unchanged)
             return
         if not rows and intent.series is None and state.has_result:
             from aeroflowsim.chat.explain import explanation_kind
@@ -467,6 +549,9 @@ class ChatSession:
         """Ask the key inputs the first message did not give (buttons for gases and choices, a form for numbers)."""
         p = self.project
         keys = [q for q in cat.key_inputs(p.case, p.values) if q.name not in given]
+        asked = self.catalogue[p.case.name].ask if p.case.name in self.catalogue else None
+        if asked is not None:       # only what is truly missing (chat.toml "ask"); the rest: defaults on the plan card
+            keys = [q for q in keys if q.name in asked]
         if not keys:
             self._plan()
             return
@@ -481,7 +566,7 @@ class ChatSession:
                 text, unit = value_text(q, p.values.get(q.name), self.host.units)
                 form.append({"key": q.name, "label": q.label, "unit": unit, "value": text})
         self._add(Message("app", "question", {
-            "text": "Please check these (the values shown are the template's defaults):",
+            "text": "Your text does not give these; please check them (the values shown are the template's defaults):",
             "choices": chips, "form": form,
             "chips": [action("Use these values", "fill", form=True)]}))
 
@@ -507,7 +592,7 @@ class ChatSession:
             self._start(args["name"], text)
         elif name == "workbench_template":
             t = self.catalogue[args["name"]]
-            project = self.host.create_project(str(t.case.folder), project_name(self.pending_text or "", t.title))
+            project = self.host.create_project(str(t.case.folder), plan_name(t.case, self.pending_text or "", t.title))
             self.log = ChatLog(project.folder)
             self.host.show_workbench("geometry")
         elif name == "fill":
@@ -567,6 +652,8 @@ class ChatSession:
         elif name == "result":
             self._answer(args.get("kind", "numbers"), args.get("field"), args.get("numbers") or [],
                          args.get("snapshot"))
+        elif name == "say":                         # a "Why?" button: its explanation, with its own buttons
+            self.say(str(args.get("text", "")), actions=list(args.get("then") or []))
         elif name == "new_chat":
             self.host.new_chat(args.get("text", ""), path=args.get("path"))
         elif name == "feedback":
@@ -656,40 +743,42 @@ class ChatSession:
             self.series = None
         if series is not None:
             count = len(series["values"])
-            total = est.get("minutes_at_most")
             data["series"] = {k: series[k] for k in ("field", "label", "values", "texts")}
             data["series"].update(index=0, runs=[])
-            together = ("" if not total else f"; together under {max(count * total, 1):.0f} min" if count * total < 1
-                        else f"; together up to about {count * total:.0f} min at most")
             data["series_text"] = (f"{count} runs (say \"in N steps\" for another number): " if series.get("ranged") else
-                                   f"{count} runs: ") + (", ".join(f"{series['label']} {t}" for t in series["texts"])
-                                   + together
+                                   f"{count} runs: ") + (", ".join(series_item(series['label'], t)
+                                                                   for t in series["texts"])
                                    + ". One run after another on the same project; each is kept for comparison.")
-            run_label = f"Run {count} runs"
             # the smart rules for EVERY run of the series (a strong-shock start for Mach 3 is not needed at Mach 1)
             from aeroflowsim.chat.plan import plan_suggestions
             titles = {x["title"] for x in data["suggestions"]}
             for value, text in zip(series["values"][1:], series["texts"][1:]):
-                for extra in plan_suggestions(p, {series["field"]: value}, prefix=f"For {series['label']} {text}: "):
+                for extra in plan_suggestions(p, {series["field"]: value}, prefix=f"For {series_item(series['label'], text)}: "):
                     if extra["title"] not in titles:
                         titles.add(extra["title"])
                         data["suggestions"].append(extra)
-        else:
-            run_label = "Run" if not est.get("long") else f"Run (may take up to {est['minutes_at_most']:.0f} min)"
         count = len(series["values"]) if series is not None else 1
         model = p.values.get("flow_model") or ("quasi-1D" if est.get("cells") and not getattr(p.case.schema, "euler_solver",
                                                                                             False) else "")
         minutes = est.get("minutes_at_most")
-        if minutes is None:
-            when = "time known after meshing"
-        elif count * minutes < 1:
-            when = "under a minute"
+        checked = self.auto_check and count == 1 and not self.finer_pending and self._check_applies()
+        typical = est.get("typical_s")
+        if typical is not None:
+            # the coarser check run has about half the cells: about half the time again
+            typical = count * typical * (1.5 if checked else 1.0)
+            when = "usually " + duration_text(typical)
+            data["typical_s"] = typical
+            run_label = (f"Run {count} runs" if count > 1 else "Run") + f" ({duration_text(typical)})"
         else:
-            when = f"up to about {count * minutes:.0f} min"
+            when = "time known after meshing"
+            run_label = f"Run {count} runs" if count > 1 else "Run"
         data["summary"] = ", ".join(x for x in (f"{count} run{'s' if count > 1 else ''}", model, when) if x)
-        if self.auto_check and count == 1 and not self.finer_pending:
-            if self._check_applies():
-                data["summary"] += "; first a coarser mesh by itself (the automatic mesh check)"
+        if checked:
+            data["summary"] += ", with the automatic mesh check"
+        if minutes is not None:
+            data["upper_bound"] = (f"At most {duration_text(60 * count * minutes).replace('about ', '')} if "
+                                   f"{'they do' if count > 1 else 'it does'} not converge (every iteration up to the "
+                                   "maximum).")
         from aeroflowsim.chat.plan import cost_limits
         limit_minutes, _share = cost_limits()
         costly = bool(est.get("costly")) or bool(minutes and count > 1 and est.get("dim") == 3
@@ -865,7 +954,8 @@ class ChatSession:
         self.plan_values = self.last_values = _plain(dict(self.project.values))
         series["active"] = True
         if start or done:
-            self.say(f"Series run {done + 1} of {len(series['values'])}: {series['label']} {series['texts'][done]}.")
+            self.say(f"Series run {done + 1} of {len(series['values'])}: "
+                     f"{series_item(series['label'], series['texts'][done])}.")
 
         def go():
             self._launch(True, check=False)             # every run of a series starts from the free stream (a
@@ -890,7 +980,7 @@ class ChatSession:
             q = next((x for x in self.project.case.parameters() if x.name == series["field"]), None)
             if q is not None and (q.max is None or nxt <= q.max) and (q.min is None or nxt >= q.min):
                 text, unit = value_text(q, nxt, self.host.units)
-                chips.append(action(f"{series['label']} {text} {unit}".strip() + " too", "fill",
+                chips.append(action(series_item(series['label'], f"{text} {unit}".strip()) + " too", "fill",
                                     values={series["field"]: float(nxt) if not q.is_integer else int(nxt)}))
         if "wall" in answers.available_pictures(self.project, records[-1].get("snapshot")):
             chips.append(action("Show Cp on the wall", "result", kind="wall", snapshot=records[-1].get("snapshot")))
@@ -927,12 +1017,17 @@ class ChatSession:
         if payload is None:
             self.say("The run ended, but no result was saved.", level="error")
             return
-        number = len(self.runs) + 1
-        snapshot = f"{answers.SNAPSHOT_PREFIX}{number}"
-        try:
-            save_snapshot(p, snapshot, overwrite=True)
-        except (OSError, ValueError):
+        coarse_check = self.checking is not None and self.checking.get("stage") == "coarse"
+        if coarse_check:            # the automatic mesh check's run: no run number of the user's, no snapshot
+            number = CHECK_RUN_BASE + sum(1 for r in self.runs if r.get("check")) + 1
             snapshot = None
+        else:                       # the user's runs are 1, 2, 3, ... whatever checks ran between them
+            number = sum(1 for r in self.runs if not r.get("check")) + 1
+            snapshot = f"{answers.SNAPSHOT_PREFIX}{number}"
+            try:
+                save_snapshot(p, snapshot, overwrite=True)
+            except (OSError, ValueError):
+                snapshot = None
         record = answers.run_record(p, payload, number, snapshot)
         record["mesh_inputs"] = [q.name for q in p.case.parameters() if q.step == "mesh"]
         if record.get("run_s") is None and getattr(self, "last_elapsed", 0.0):
@@ -1012,7 +1107,8 @@ class ChatSession:
                 self.say(error, level="error", actions=[action("Open in workbench", "workbench", step="run")])
 
     def _coarse_done(self, payload, record):
-        """The coarser check run finished: a small card, back to the plan's mesh, then the plan's own run."""
+        """The coarser check run finished: its record is kept (a hidden result message: the trust card's mesh study uses
+        it, also after reopening), back to the plan's mesh, then the plan's own run."""
         check = self.checking
         record["check"] = True
         if record.get("status") == "stopped":             # Stop means stop: the plan's own run does not start
@@ -1057,10 +1153,14 @@ class ChatSession:
         a, b = (answers.readable(v, study["unit"], 4, prefs=self.host.units) for v in study["values"])
         unit = "" if b[1] in ("", "-") else f" {b[1]}"
         change = study["change_percent"]
-        self.say(f"Mesh check: {study['number']} {b[0]}{unit} on this mesh ({study['cells'][1]:,} cells); on a coarser "
-                 f"mesh ({study['cells'][0]:,} cells) {a[0]}{unit} ({change:.2g} %): this mesh is within about "
-                 f"{change:.2g} % of a mesh-independent value (the difference to a coarser mesh is a conservative "
-                 "estimate).", actions=[action("Turn off automatic mesh checks", "auto_check", on=False)])
+        why = (f"The same case ran first by itself on a coarser mesh ({study['cells'][0]:,} cells instead of "
+               f"{study['cells'][1]:,}). {study['number']} changed by {change:.2g} % between the two meshes. The error "
+               "of the finer mesh is smaller than that change once the meshes are fine enough, so this mesh is within "
+               f"about {change:.2g} % of a mesh-independent value (a conservative estimate). Green on the trust card "
+               "needs at most 1 %.")
+        self.say(f"Mesh check: {study['number']} {b[0]}{unit}; on a coarser mesh {a[0]}{unit} ({change:.2g} %).",
+                 actions=[action("Why?", "say", text=why,
+                                 then=[action("Turn off automatic mesh checks", "auto_check", on=False)])])
 
     def _retry(self, payload, record) -> bool:
         """Self-repair: a diverged chat run is run again ONCE, from the free stream, with the smart rule's first fix

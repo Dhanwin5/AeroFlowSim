@@ -426,7 +426,8 @@ def series_table(records, series, prefs=None, asked=()) -> dict:
     the runs' own records, in ONE display unit per row (the unit of the row's largest value).
 
     Returns {"label", "columns", "runs", "verdicts", "rows": [{"label", "unit", "values", "asked"}]}."""
-    columns = [f"{series['label']} {(r.get('series') or {}).get('text') or t}"
+    from aeroflowsim.chat.session import series_item
+    columns = [series_item(series['label'], (r.get('series') or {}).get('text') or t)
                for r, t in zip(records, list(series.get("texts", [])) + [""] * len(records))]
     names = []
     for r in records:

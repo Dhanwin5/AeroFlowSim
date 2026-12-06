@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased - the chat after the real-AI walk-through (6 December 2026)
+
+- Plan cards give the usual time, measured on converged runs ("Run (about 30 s)"); the upper bound (every iteration)
+  moved to the folded **Details**, with the size, the other settings and the numerics notes.
+- The automatic mesh check is one line under the answer ("Mesh check: Cd 0.1472; on a coarser mesh 0.1482 (0.66 %)",
+  **Why?**); the answer is Run 1.
+- Projects are named from the plan ("Wedge 10°, Mach 2.5"); series read "Mach 1, Mach 3" (no "-" unit); no false
+  "proposed twice" note on a series.
+- Nozzle requests (thrust, Isp, chamber pressure, throat) start the axisymmetric nozzle, with "Quick 1D estimate
+  instead"; the chat asks only for what is truly missing (chat.toml "ask").
+
 ## Unreleased - finer default mesh, automatic mesh check, draw from words, composite shapes (5 December 2026)
 
 - **Default mesh of the body template (external_2d) halved** (surface 0.0025 L, far field 1 L), chosen by a mesh

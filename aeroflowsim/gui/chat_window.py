@@ -334,6 +334,30 @@ class Card(QFrame):
         if self.fold_button is not None:
             layout.addWidget(self.fold_button, 0, Qt.AlignLeft)
             layout.addWidget(self.folded_rows)
+        self.details_button = self.details_box = None
+        if view.details:                           # the plan's details, folded under one button
+            self.details_box = QWidget()
+            dv = QVBoxLayout(self.details_box)
+            dv.setContentsMargins(0, 0, 0, 0)
+            for line in view.details:
+                label = QLabel(line)
+                label.setTextFormat(Qt.PlainText)
+                label.setWordWrap(True)
+                label.setTextInteractionFlags(Qt.TextSelectableByMouse)
+                dv.addWidget(label)
+            self.details_button = QPushButton("▸ Details")
+            self.details_button.setObjectName("foldbutton")
+            self.details_button.setFlat(True)
+
+            def toggle_details(_=False):
+                shown = not self.details_box.isVisible()
+                self.details_box.setVisible(shown)
+                self.details_button.setText(("▾ " if shown else "▸ ") + "Details")
+                self.fit(self.page.available_width())
+            self.details_button.clicked.connect(toggle_details)
+            self.details_box.setVisible(False)
+            layout.addWidget(self.details_button, 0, Qt.AlignLeft)
+            layout.addWidget(self.details_box)
         if view.buttons or view.feedback:
             flow = FlowLayout()
             for i, button in enumerate(view.buttons):
@@ -950,6 +974,8 @@ class ChatPage(QWidget):
             holder.setLayout(line)
             line.setContentsMargins(0, 0, 0, 0)
             card.holder = holder
+            if m.kind == "result" and m.data.get("check"):
+                holder.hide()           # the automatic mesh check's run: one line under the answer, not a card
             self.column_layout.insertWidget(self.column_layout.count() - 1, holder)
             self.cards.append((m, card))
             card.fit(self.available_width())

@@ -42,6 +42,10 @@ class ChatTemplate:
     words: list                 # lower-case words / phrases that name it
     in_chat: bool               # True: has chat.toml (set up and run in the chat)
     case: object                # the Case
+    preferred: bool = False     # chat.toml "preferred": chosen when it ties with others (they become "instead" chips)
+    instead: str = ""           # chat.toml "instead": the chip that picks this template instead ("Quick 1D estimate")
+    ask: list | None = None     # chat.toml "ask": the key inputs asked when the text does not give them (the others
+                                # keep their sensible defaults, editable on the plan card); None: ask every key input
 
 
 def _chat_toml(folder) -> dict | None:
@@ -68,7 +72,10 @@ def templates(cases_dir=None) -> dict[str, ChatTemplate]:
         info = _chat_toml(case.folder)
         words = [str(w).lower() for w in (info or {}).get("words", []) if isinstance(w, str)]
         words += [w for w in title_words(case.title) if w not in words]
-        out[name] = ChatTemplate(name, case.title, str((info or {}).get("note", "")), words, info is not None, case)
+        out[name] = ChatTemplate(name, case.title, str((info or {}).get("note", "")), words, info is not None, case,
+                                 bool((info or {}).get("preferred", False)), str((info or {}).get("instead", "")),
+                                 [str(k) for k in (info or {})["ask"]] if isinstance((info or {}).get("ask"), list)
+                                 else None)
     return out
 
 
@@ -116,6 +123,7 @@ class Choice:
     candidates: list            # tied best templates in the chat (to ask with buttons)
     elsewhere: str | None       # a template NOT in the chat that the text names better (open it in the workbench)
     words: list                 # the words that chose it
+    alternatives: list = None   # the tied templates not chosen because `chosen` is preferred (offered as chips)
 
 
 def choose_template(text: str, catalogue: dict) -> Choice:
@@ -128,9 +136,24 @@ def choose_template(text: str, catalogue: dict) -> Choice:
     if best_other is not None and best_other[1][0] > best:
         return Choice(None, [], best_other[0], best_other[1][1])
     tied = [n for n, s in chat.items() if s[0] == best and best > 0]
+    if len(tied) > 1 and propulsion(text):        # "chamber pressure", "thrust", "Isp": never a body in a free stream
+        tied = [n for n in tied if "nozzle" in catalogue[n].words] or tied
     if len(tied) == 1:
         return Choice(tied[0], tied, None, chat[tied[0]][1])
+    preferred = [n for n in tied if catalogue[n].preferred]
+    if len(preferred) == 1:                         # the recommended one; the others as "instead" chips
+        return Choice(preferred[0], tied, None, chat[preferred[0]][1], [n for n in tied if n != preferred[0]])
     return Choice(None, tied, None, [])
+
+
+PROPULSION_WORDS = ("chamber pressure", "thrust", "isp", "specific impulse", "throat", "thruster", "mass flow",
+                    "expansion ratio", "area ratio", "exit pressure")
+
+
+def propulsion(text) -> bool:
+    """The text asks about a nozzle's own numbers (thrust, Isp, chamber pressure, throat)."""
+    low = " ".join(str(text).lower().split())
+    return any(_said(w, low) for w in PROPULSION_WORDS)
 
 
 def traceable_template(name: str, text: str, catalogue: dict) -> bool:

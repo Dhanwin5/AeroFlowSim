@@ -57,7 +57,14 @@ def type_message(qtbot, page, text):
 
 
 def click(page, kind, label):
-    """Press the button `label` on the newest card of this kind."""
+    """Press the button `label` on the newest card of this kind. "Use these values" when the text gave everything (no
+    question after the last plan card): the plan of the current values, as that button shows it."""
+    if kind == "question" and label == "Use these values":
+        order = [m.kind for m, _c in page.cards]
+        q = max((i for i, k in enumerate(order) if k == "question"), default=-1)
+        if max((i for i, k in enumerate(order) if k == "plan"), default=-1) > q:
+            page.press("plan", {}, "Show the plan")
+            return
     card = page.card_of(kind)
     assert card is not None, f"no {kind} card; cards: {[m.kind for m, _c in page.cards]}"
     button = next((b for b in card.buttons if b.text() == label), None) or next(   # "Run" also: "Run (may take ...)"
@@ -101,15 +108,15 @@ def test_the_welcome_page_starts_a_chat(window):
 def test_a_nozzle_chat_from_first_message_to_compare(qtbot, window, projects):
     page = chat(window)
     type_message(qtbot, page, "Nitrogen nozzle, 10 bar, 300 K, 2 mm throat, 6 mm exit, 8 mm inlet, what thrust?")
-    assert page.card_of("question") is not None and window.project is None          # which template?
-    click(page, "question", "Quasi-1D nozzle")
+    assert window.project.case.name == "nozzle_axi"                                  # the recommended template
+    click(page, "text", "Quick 1D estimate instead")                                 # a new chat, the 1D template
     p = window.project
-    assert p is not None and p.folder.parent == projects and p.values["p0"] == 1e6
+    assert p is not None and p.case.name == "quasi1d_nozzle" and p.folder.parent == projects
+    assert p.values["p0"] == 1e6 and p.folder.name.startswith("Quasi-1D nozzle, N2, 10 bar")
     assert window.undo.count() >= 1 and not window.unsaved()                         # undoable and saved
-    assert page.card_of("question").fields                                           # the form of missing inputs
-    click(page, "question", "Use these values")
+    assert page.card_of("question") is None                                          # the text gave what matters
     plan = page.card_of("plan")
-    assert plan.view.table["rows"][0] and plan.buttons[0].text() == "Run"
+    assert plan.view.table["rows"][0] and plan.buttons[0].text().startswith("Run (about ")
     click(page, "plan", "Run")
     assert page.card_of("progress") is not None and window.runner.busy             # one runner, shared
     wait_run(qtbot, page)
@@ -132,7 +139,7 @@ def test_a_nozzle_chat_from_first_message_to_compare(qtbot, window, projects):
         assert label is not None and label.pixmap() is not None and not label.pixmap().isNull(), text
     # a follow-up change keeps the first run, then compare
     type_message(qtbot, page, "now at 30 bar")
-    assert window.project.values["p0"] == 3e6 and "Chat run 2" in " ".join(page.card_of("plan").view.lines)
+    assert window.project.values["p0"] == 3e6 and "Chat run 1" in " ".join(page.card_of("plan").view.lines)
     page.rebuild()                                                                    # old card now out of date
     first = next(c for m, c in page.cards if m.kind == "result" and not m.data.get("check"))
     assert first.view.lines[0].startswith("OUT OF DATE")
@@ -140,7 +147,7 @@ def test_a_nozzle_chat_from_first_message_to_compare(qtbot, window, projects):
     wait_run(qtbot, page)
     type_message(qtbot, page, "compare")
     compare = page.card_of("compare")
-    assert compare.view.title == "Run 2 and run 4" and compare.view.table["rows"][0][0] == "Total (chamber) pressure"
+    assert compare.view.title == "Run 1 and run 2" and compare.view.table["rows"][0][0] == "Total (chamber) pressure"
     # the workbench shows the same project and result
     click(page, "result", "Open in workbench")
     assert not window.chat_mode() and window.current_step == "results"
@@ -373,14 +380,14 @@ def test_the_testers_chat_series_framed_pictures_and_the_results_panel(qtbot, wi
     page.host.apply_inputs({"max_iter": 150, "surface_size": 0.03}, "test: short runs")
     click(page, "question", "Use these values")
     plan = page.card_of("plan")
-    assert any("2 runs: Mach number 1, Mach number 3" in line for line in plan.view.lines)
+    assert any("2 runs: Mach 1, Mach 3" in line for line in plan.view.lines)
     assert "Flow model" in json.dumps(plan.view.table)                    # the physics is on the card
     click(page, "plan", "Apply: Strong-shock start")
     click(page, "plan", "Run 2 runs")
     qtbot.waitUntil(lambda: page.card_of("series") is not None, timeout=2 * RUN_TIMEOUT_MS)
     wait_run(qtbot, page)
     series = page.card_of("series")
-    assert series.view.table["headers"] == ["", "Mach number 1", "Mach number 3"]
+    assert series.view.table["headers"] == ["", "Mach 1", "Mach 3"]
     assert [m.data["snapshot"] for m, _c in page.cards if m.kind == "picture"][-2:] == ["Chat run 1", "Chat run 2"]
     assert window.project.values["mach"] == 3.0 and not window.runner.busy
     # the Results panel: the same workspace as the workbench, framed on the body (not the 40 m far field)
@@ -419,7 +426,7 @@ def test_attach_and_drop_a_mesh_file_in_the_chat(qtbot, window):
     for tag, kind in (("left", "inlet"), ("right", "outlet"), ("bottom", "symmetry"), ("top", "wall")):
         page.press("tag_type", {"tag": tag, "type": kind}, "")
     click(page, "question", "Use these boundary types")
-    assert page.card_of("question").view.lines[0].startswith("Please check these")
+    assert page.card_of("question").view.lines[0].startswith("Your text does not give these")
 
 
 def test_the_installer_tick_box_opens_set_up_local_ai_once_and_downloads_nothing(tmp_path):

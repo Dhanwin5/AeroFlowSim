@@ -3,4 +3,5 @@
 # It is chosen when the message says "3D" (see chat/catalogue.py).
 [chat]
 words = ["nozzle", "thruster", "plume", "quarter nozzle", "full nozzle", "thrust"]
+ask = ["p0"]
 note = "A nozzle in 3D (quarter or full, optional plume region): mass flow, thrust, Isp, Cf; minutes to hours - the cost is shown first"

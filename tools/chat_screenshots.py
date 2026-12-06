@@ -66,6 +66,9 @@ def main():
         return
 
     def press(kind, label):
+        if kind == "question" and label == "Use these values" and page.card_of("plan") is not None and                 [m.kind for m, _c in page.cards][::-1].index("plan") < ([m.kind for m, _c in page.cards][::-1]
+                                                                        + ["question"]).index("question"):
+            return                                  # the text gave everything: the plan is already there
         card = page.card_of(kind)
         next(b for b in card.buttons if b.text() == label or b.text().startswith(label + " (")).click()
         settle()
@@ -78,14 +81,10 @@ def main():
 
     # a first, older chat for the sidebar
     page.send("Quick 1D estimate of a nitrogen thruster at 5 bar")
-    press("question", "Use these values")
     page.new_chat()
     shoot("welcome")
-    page.send("Nitrogen nozzle, 10 bar, 300 K, 2 mm throat, 6 mm exit diameter, 8 mm inlet diameter, what thrust?")
-    shoot("template_question")
-    press("question", "Quasi-1D nozzle")
-    shoot("missing_inputs")
-    press("question", "Use these values")
+    page.send("Quick 1D estimate: nitrogen nozzle, 10 bar, 300 K, 2 mm throat, 6 mm exit diameter, 8 mm inlet diameter, "
+              "what thrust?")
     shoot("plan")
     press("plan", "Run")
     wait_run()

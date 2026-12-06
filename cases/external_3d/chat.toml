@@ -4,4 +4,5 @@
 [chat]
 words = ["sphere", "nose cone", "cone", "cylinder", "box", "body", "projectile", "step file", "step solid", "drag",
          "free stream", "freestream"]
+ask = ["body_shape", "mach"]
 note = "A 3D body in a free stream (tetrahedra): forces, Cd, Cl, Cp on the walls; minutes to hours - the cost is shown first"

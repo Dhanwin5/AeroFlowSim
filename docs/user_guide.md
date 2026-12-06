@@ -74,14 +74,22 @@ a local AI (Tools > Set up local AI, below) only reads longer sentences better.
 **1. Thrust of a cold-gas thruster.**
 
 > **You:** Nitrogen nozzle, 10 bar, 300 K, 2 mm throat, 6 mm exit diameter, 8 mm inlet diameter, what thrust?
-> **AeroFlowSim:** Which kind of simulation? [Axisymmetric nozzle (2D Euler)] [Quasi-1D nozzle]
-> **You:** *(click)* Quasi-1D nozzle
-> **AeroFlowSim:** Please check these: Geometry source [Parametric (conical)] · Gas [Nitrogen] · Back pressure [1] kPa · [Use these values]
-> **You:** *(click)* Use these values
-> **AeroFlowSim:** *Run plan:* every input with its value and where it came from ("from your text", "you chose",
-> "default"), the number of other settings left at the template's defaults, the size and a time estimate. [Run] [Edit] [Open in workbench]
+> **AeroFlowSim:** New simulation: Axisymmetric nozzle (recommended: 2D effects; about a minute), saved as the project
+> "Axisymmetric nozzle, N2, 10 bar, 300 K". [Quick 1D estimate instead]
+> **AeroFlowSim:** *Run plan:* what will run and the usual time ("1 run, Euler, usually about 30 s, with the automatic
+> mesh check"), every key input with its value and where it came from ("from your text", "you chose", "default", all
+> editable with **Edit**). **Details** (folded): the size, the time at most if a run does not converge, the other
+> settings and the numerics. [Run (about 30 s)] [Edit] [Open in workbench]
 > **You:** *(click)* Run - a progress card with **Stop** and **Cancel**, then *Run 1: converged*: the thrust first
-> (the number you asked for), then every key number; and **Can you trust it?** (below).
+> (the number you asked for), then every key number; one line *Mesh check: ...; on a coarser mesh ... (0.5 %)* with
+> **Why?**; and **Can you trust it?** (below).
+
+The chat asks only for what your text does not give and has no sensible default (a nozzle's chamber pressure, a
+body's Mach number); everything else starts at the template's default and is listed on the plan card. A request about
+thrust, Isp, chamber pressure or a throat always starts a nozzle template, never the body in a free stream. Projects are
+named from the plan ("Wedge 10°, Mach 2.5", "Nose cone, Mach 1 and 3"); rename them in the chat list. The time on the
+card is the usual one, measured on converged runs; a run that does not converge can take up to the time under
+**Details**.
 
 **2. A follow-up.** Type `now at 30 bar`: a new plan (the first run is kept as "Chat run 1"), **Run**, then
 `compare`: both runs side by side with the change of every number in %.
@@ -94,12 +102,12 @@ An airfoil works the same way: `NACA 0012 at Mach 0.8 and 1.25 degrees angle of 
 `10 degree wedge at Mach 2 in air`.
 
 **4. Several values: a series.** `Draw a 2D nose cone of dia = 1m and length =1 and analyze them at mach 1.2 and
-mach 1.5` gives ONE plan card with *2 runs: Mach number 1.2, Mach number 1.5* and the time for both (also `Mach 1, 2
+mach 1.5` gives ONE plan card with *2 runs: Mach 1.2, Mach 1.5* and the time for both (also `Mach 1, 2
 and 3`, `at 10 and 20 bar`). **Run 2 runs** runs them one after another on the same project; each run is kept
 ("Chat run 1", "Chat run 2"). The answer is one table (a column per run, a row per key number) and a picture of each
 run. **Stop** ends the series after the run it stopped (**Continue the series** runs the rest); a series never
 resumes by itself. The smart rules look at every value: a strong-shock start needed only for the highest Mach number
-is on the card too ("For Mach number 3: ..."). A number written without a unit takes the unit of the same kind of
+is on the card too ("For Mach 3: ..."). A number written without a unit takes the unit of the same kind of
 number in your message (`dia = 1m and length = 1` -> 1 m; the plan says so).
 
 ![A series answer](screenshots/chat/chat_series_light.png)

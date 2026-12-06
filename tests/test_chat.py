@@ -44,7 +44,15 @@ def last(session, kind):
 
 
 def press(session, kind, label):
-    """Click the button `label` of the last card of this kind (as the GUI does)."""
+    """Click the button `label` of the last card of this kind (as the GUI does). "Use these values" when the text gave
+    everything (no question after the last plan card, 6 Dec 2026): the plan of the current values, as that button
+    shows it."""
+    if kind == "question" and label == "Use these values":
+        kinds = [m.kind for m in session.messages]
+        q = max((i for i, k in enumerate(kinds) if k == "question"), default=-1)
+        plan = max((i for i, k in enumerate(kinds) if k == "plan"), default=-1)
+        if plan > q:
+            return session.act("plan", {}, "")
     card = last(session, kind)
     buttons = card.data.get("actions", []) + card.data.get("chips", [])
     for row in card.data.get("rows", []):
@@ -103,7 +111,8 @@ def test_part_one_templates_are_in_the_chat_and_others_are_not():
 
 
 @pytest.mark.parametrize("text, chosen, candidates, elsewhere", [
-    ("Nitrogen nozzle, 10 bar, 300 K, 2 mm throat, what thrust?", None, {"quasi1d_nozzle", "nozzle_axi"}, None),
+    ("Nitrogen nozzle, 10 bar, 300 K, 2 mm throat, what thrust?", "nozzle_axi", {"quasi1d_nozzle", "nozzle_axi"},
+     None),                                                                # the recommended one; 1D one chip away
     ("axisymmetric nozzle at 20 bar", "nozzle_axi", None, None),
     ("quick 1D estimate of a thruster", "quasi1d_nozzle", None, None),
     ("NACA 0012 at Mach 0.8", "external_2d", None, None),
@@ -241,9 +250,9 @@ def nozzle_chat(tmp_path_factory):
 def _nozzle_chat(tmp_path_factory):
     tmp = tmp_path_factory.mktemp("chat")
     session, host = chat(tmp)
-    session.send("Nitrogen nozzle, 10 bar, 300 K, 2 mm throat, 6 mm exit diameter, 8 mm inlet diameter, what thrust?")
-    press(session, "question", "Quasi-1D nozzle")
-    press(session, "question", "Use these values")
+    # the 1D chip's sentence ("Quick 1D estimate instead: ..."): the text gives everything, so no question
+    session.send("Quick 1D estimate instead: Nitrogen nozzle, 10 bar, 300 K, 2 mm throat, 6 mm exit diameter, 8 mm "
+                 "inlet diameter, what thrust?")
     press(session, "plan", "Run")
     return session, host
 
@@ -260,7 +269,7 @@ def test_a_nozzle_from_first_sentence_to_answer_with_only_buttons(nozzle_chat):
     assert plan.data["others"]["count"] > 0 and not plan.data["problems"]
     result = last(session, "result")
     record = result.data["record"]
-    assert record["status"] == "converged" and record["snapshot"] == "Chat run 2"   # run 1: the automatic mesh check
+    assert record["status"] == "converged" and record["snapshot"] == "Chat run 1"   # the check's run has no number
     numbers = answers.number_rows(record, result.data["asked"], host.units)
     assert numbers[0]["asked"] and numbers[0]["key"].startswith("F_")    # the asked thrust first
     payload = p.load_results()
@@ -285,8 +294,8 @@ def test_pictures_numbers_and_files_on_demand(nozzle_chat):
         out = session.send(text)
         assert out[-1].kind == kind, (text, kinds(out))
     p = host.project
-    for kind in answers.available_pictures(p, "Chat run 2"):
-        png, title = answers.picture(p, kind, None, "Chat run 2", host.units)
+    for kind in answers.available_pictures(p, "Chat run 1"):
+        png, title = answers.picture(p, kind, None, "Chat run 1", host.units)
         assert png[:4] == b"\x89PNG" and title
     assert Path(last(session, "file").data["paths"][0]).is_file()
 
@@ -294,7 +303,7 @@ def test_pictures_numbers_and_files_on_demand(nozzle_chat):
 def test_follow_up_change_keeps_the_old_run_and_compares(nozzle_chat):
     session, host = nozzle_chat
     out = session.send("now at 30 bar")
-    assert out[-1].kind == "plan" and "kept as \"Chat run 2\"" in out[-1].data["note"]
+    assert out[-1].kind == "plan" and "kept as \"Chat run 1\"" in out[-1].data["note"]
     assert host.project.values["p0"] == 3e6
     first = next(r for r in session.runs if not r.get("check"))        # the answer (not the coarser check run)
     assert answers.freshness(host.project, first) == "out_of_date"     # old results never shown as current
@@ -303,12 +312,12 @@ def test_follow_up_change_keeps_the_old_run_and_compares(nozzle_chat):
     assert answers.freshness(host.project, session.runs[-1]) == "current"
     out = session.send("compare")
     data = out[-1].data
-    assert out[-1].kind == "compare" and data["a"] == 2 and data["b"] == 4      # runs 1 and 3: the mesh checks
+    assert out[-1].kind == "compare" and data["a"] == 1 and data["b"] == 2
     labels = [r["label"] for r in data["inputs"]]
     assert labels == ["Total (chamber) pressure"]
     thrust = next(r for r in data["numbers"] if r["label"] == "Thrust (vacuum)")
     assert thrust["change"].startswith("+")
-    png, _t = answers.picture(host.project, "contour", "M", "Chat run 2", host.units)   # the earlier run's picture
+    png, _t = answers.picture(host.project, "contour", "M", "Chat run 1", host.units)   # the earlier run's picture
     assert png[:4] == b"\x89PNG"
 
 
@@ -555,13 +564,15 @@ def test_a_diverged_run_gives_no_numbers_and_a_red_panel(nozzle_chat):
 
 
 def test_long_runs_say_so_on_the_run_button(tmp_path):
+    """The button gives the usual time; the upper bound (every iteration) is in the details."""
     session, host = chat(tmp_path)
     session.send("quick 1D nozzle at 5 bar")
     host.project.set_value("max_iter", 5_000_000)
     host.project.set_value("n_cells", 20000)
-    press(session, "question", "Use these values")
+    session._plan()
     plan = last(session, "plan").data
-    assert plan["estimate"]["long"] and plan["actions"][0]["label"].startswith("Run (may take up to")
+    assert plan["estimate"]["long"] and plan["actions"][0]["label"].startswith("Run (about ")
+    assert plan["upper_bound"].startswith("At most ") and " h " in plan["upper_bound"]
 
 
 def test_geometry_problems_block_the_run_before_it_starts(tmp_path):
@@ -599,7 +610,10 @@ def test_every_card_of_a_chat_has_a_view(nozzle_chat):
         assert view.role == m.role and view.level in ("info", "tip", "ok", "warning", "error")
         for b in view.buttons + [r["button"] for r in view.rows if r.get("button")]:
             assert set(b) >= {"label", "action", "args"} and json.dumps(b["args"])
-    assert {"text", "question", "plan", "result", "trust"} <= seen        # (the other kinds: see the next lines)
+    assert {"text", "plan", "result", "trust"} <= seen                  # (the other kinds: see the next lines)
+    question = Message("app", "question", {"text": "Your text does not give these", "form": [], "choices": [],
+                                           "chips": [{"label": "Use these values", "action": "fill", "args": {}}]})
+    assert card_view(question, host.project, host.units).kind == "question"
     for kind, data in (("picture", {"kind": "contour", "field": "M", "run": 1}),
                        ("compare", answers.compare_rows(session.runs[0], session.runs[-1], host.units, host.project.case)),
                        ("file", {"text": "Exported (CSV)", "paths": ["x.csv"], "actions": []}),
@@ -784,11 +798,11 @@ def test_the_testers_sentence_runs_both_mach_numbers(tmp_path):
     plan = last(session, "plan").data
     rows = {r["key"]: r for r in plan["rows"]}
     assert rows["nose_cone.length"]["source"] == "text"               # traced, even though it equals the default
-    assert plan["series_text"].startswith("2 runs: Mach number 1, Mach number 3")
-    assert plan["actions"][0]["label"] == "Run 2 runs"
+    assert plan["series_text"].startswith("2 runs: Mach 1, Mach 3")
+    assert plan["actions"][0]["label"].startswith("Run 2 runs (about ")
     # the smart rules look at every run: Mach 3 needs a strong-shock start (Mach 1 alone would not show it)
     strong = next(s for s in plan["suggestions"] if s["title"] == "Strong-shock start")
-    assert strong["reason"].startswith("For Mach number 3: ") and strong["button"] == "Apply: Strong-shock start"
+    assert strong["reason"].startswith("For Mach 3: ") and strong["button"] == "Apply: Strong-shock start"
     session.act("suggestion", {"inputs": strong["inputs"], "reason": strong["reason"]}, strong["button"])
     assert last(session, "plan").data["series_text"].startswith("2 runs")      # still the same series
     press(session, "plan", "Run 2 runs")
@@ -796,7 +810,7 @@ def test_the_testers_sentence_runs_both_mach_numbers(tmp_path):
     assert [r["inputs"]["mach"] for r in records] == [1.0, 3.0]
     assert [r["series"]["text"] for r in records] == ["1", "3"]
     table = last(session, "series").data
-    assert table["columns"] == ["Mach number 1", "Mach number 3"] and table["complete"]
+    assert table["columns"] == ["Mach 1", "Mach 3"] and table["complete"]
     cd = next(r for r in table["rows"] if r["key"] == "Cd")
     assert cd["values"] == [f"{x['key_numbers']['Cd'][0]:.4g}" for x in records]   # numbers from the runs only
     pictures = [m.data for m in session.messages if m.kind == "picture"]
@@ -1093,7 +1107,7 @@ def test_an_attached_duct_presets_its_boundaries_by_position(tmp_path):
     session.act("edges_done", {}, "Use these types")
     from aeroflowsim.chat.attach import unnamed_edges
     assert unnamed_edges(host.project) == []
-    assert any(m.kind == "question" and "Please check these" in m.data.get("text", "") for m in session.messages)
+    assert any(m.kind == "question" and "please check them" in m.data.get("text", "") for m in session.messages)
 
 
 def test_a_file_the_chat_cannot_use_is_refused_and_another_template_asks_for_a_new_chat(tmp_path):
@@ -1296,13 +1310,14 @@ def test_a_quick_run_is_checked_against_a_coarser_mesh_first(tmp_path_factory):
     session, host = _nozzle_chat(tmp_path_factory)                              # its own chat (the shared one moves on)
     checks = [m.data["record"] for m in session.messages if m.kind == "result" and m.data.get("check")]
     mains = [m.data["record"] for m in session.messages if m.kind == "result" and not m.data.get("check")]
-    assert len(checks) == 1 and checks[0]["run"] < mains[0]["run"]              # the coarser mesh first
+    order = [m.data["record"]["run"] for m in session.messages if m.kind == "result"]
+    assert len(checks) == 1 and order.index(checks[0]["run"]) < order.index(mains[0]["run"])   # the coarser first
+    assert mains[0]["run"] == 1 and checks[0]["run"] > 1000                     # the answer is the user's run 1
     assert checks[0]["cells"] < mains[0]["cells"]
     assert host.project.steps["run"]["fingerprint"] == mains[0]["fingerprint"]  # the project ends on the plan's mesh
     assert host.project.status("run") == "ok"
     note = next(m.data for m in session.messages if m.kind == "text" and m.data.get("text", "").startswith("Mesh check:"))
-    assert "on a coarser mesh" in note["text"] and "this mesh is within about" in note["text"]
-    assert note["actions"][0]["label"] == "Turn off automatic mesh checks"
+    assert "on a coarser mesh" in note["text"] and note["actions"][0]["label"] == "Why?"
     trust = next(m.data for m in session.messages if m.kind == "trust")
     mesh = next(r for r in trust["rows"] if r["title"] == "Mesh check")
     assert "from the coarser mesh" in mesh["short"] or "uncertainty" in mesh["short"]  # two meshes compared
@@ -1463,7 +1478,7 @@ def test_draw_from_words_shows_three_candidates_then_the_pick_becomes_the_geomet
     assert ops[-1].type == "sketch_group" and ops[-1].params["points"] == card["candidates"][0]["params"]["points"]
     session.act("enclosure", {"kind": "circle"}, "Circle around it")
     assert p.values["flow_type"].startswith("External")
-    assert any(m.kind == "question" and "Please check these" in m.data.get("text", "") for m in session.messages)
+    assert any(m.kind == "question" and "please check them" in m.data.get("text", "") for m in session.messages)
 
 
 def test_like_the_second_but_sends_that_form_back_to_the_brain(tmp_path):
@@ -1487,3 +1502,99 @@ def test_guided_mode_says_drawing_needs_an_ai_and_offers_the_alternatives(tmp_pa
     assert [a["action"] for a in out[-1].data["actions"]] == ["attach_pick", "setup_ai", "workbench_template"]
     session.send("draw a nose cone at Mach 2")                       # a library shape: the exact one, no drawing
     assert host.project is not None and host.project.case.name == "external_2d"
+
+
+# ---------------------------------------------------------------------------------- the real-AI walk-through, 6 Dec 2026
+
+def test_the_plan_shows_a_realistic_time_first_and_the_upper_bound_in_the_details(tmp_path):
+    """Plan cards said "up to about 16 min" where the runs took 8-17 s: the card now says the measured, usual time."""
+    from aeroflowsim.chat.plan import duration_text
+    from aeroflowsim.gui.chat_logic import card_view
+    assert [duration_text(s) for s in (3, 22, 95, 5400)] == ["about 5 s", "about 20 s", "about 2 min", "about 1.5 h"]
+    session, host = chat(tmp_path)
+    session.send("what is the drag of a 10 degree wedge at Mach 2.5")
+    plan = last(session, "plan").data
+    assert plan["summary"].startswith("1 run, Euler, usually about") and "min" not in plan["summary"]
+    assert plan["actions"][0]["label"].startswith("Run (about ") and plan["typical_s"] < 120
+    view = card_view(last(session, "plan"), host.project)
+    assert any(d.startswith("At most ") and "if it does not converge" in d for d in view.details)
+    visible = " ".join(view.lines)
+    assert "Triangle mesh" not in visible and "other settings" not in visible               # jargon: in the details
+    assert any("Triangle mesh" in d for d in view.details) and any("other settings" in d for d in view.details)
+
+
+def test_no_check_question_when_the_text_gives_what_matters(tmp_path):
+    """The "please check these" question only for what is truly missing (chat.toml "ask")."""
+    session, host = chat(tmp_path)
+    session.send("what is the drag of a 10 degree wedge at Mach 2.5")
+    assert "question" not in [m.kind for m in session.messages] and last(session, "plan") is not None
+    rows = {r["key"]: r for r in last(session, "plan").data["rows"]}
+    assert rows["gas"]["source"] == "default" and rows["mach"]["source"] == "text"      # defaults stay on the card
+    session2, host2 = chat(tmp_path / "b")
+    session2.send("quick 1D nitrogen nozzle with a 2 mm throat")
+    question = last(session2, "question").data
+    assert [f["key"] for f in question["form"]] == ["p0"] and not question["choices"]   # only the chamber pressure
+
+
+@pytest.mark.parametrize("template, text, name", [
+    ("external_2d", "what is the drag of a 10 degree wedge at Mach 2.5", "Wedge 10°, Mach 2.5"),
+    ("external_2d", "NACA 0012 at Mach 0.7 and 2 degrees angle of attack", "NACA 0012, Mach 0.7, 2°"),
+    ("external_2d", "nose cone at mach 1 and mach 3", "Nose cone, Mach 1 and 3"),
+    ("quasi1d_nozzle", "nitrogen nozzle from 5 to 30 bar in 6 steps", "Quasi-1D nozzle, N2, 5 to 30 bar"),
+    ("external_2d", "hello there", "hello there"),                                  # nothing to read: the words
+])
+def test_projects_are_named_from_the_plan(template, text, name):
+    from aeroflowsim.chat.session import plan_name
+    t = cat.templates()[template]
+    assert plan_name(t.case, text, t.title) == name
+
+
+def test_a_series_reads_mach_1_and_mach_3_without_a_spurious_note(tmp_path):
+    """A model proposed Mach twice for "Mach 1 and 3": the series takes both values, so no "Not used" note; and
+    dimensionless values have no "-" unit."""
+    answer = {"intent": "new_case", "template": "external_2d",
+              "proposals": [{"field": "shape", "value": "Nose cone (ogive, Haack, power series)", "unit": "",
+                             "reason": "nose cone"},
+                            {"field": "mach", "value": 1, "unit": "-", "reason": "Mach 1"},
+                            {"field": "mach", "value": 3, "unit": "-", "reason": "Mach 3"}],
+              "result_request": {"kind": None, "field": None},
+              "series": {"field": "mach", "values": [1, 3], "unit": "-", "from": None, "to": None, "steps": None}}
+    session, host = chat(tmp_path, brain=FixedBrain([answer]))
+    session.send("nose cone at Mach 1 and Mach 3")
+    texts = " ".join(m.data.get("text", "") for m in session.messages if m.kind == "text")
+    assert "proposed twice" not in texts and "Not used" not in texts
+    plan = last(session, "plan").data
+    assert plan["series"]["texts"] == ["1", "3"] and "Mach 1, Mach 3" in plan["series_text"]
+    assert " -" not in plan["series_text"]
+
+
+@pytest.mark.parametrize("text", ["bell nozzle, nitrogen, 20 bar chamber pressure, 300 K, 5 mm throat, thrust and Isp?",
+                                  "cubesat cold gas thruster, 3 bar nitrogen, 1 mm throat, how much thrust?"])
+def test_nozzle_requests_start_the_axisymmetric_nozzle_with_a_1d_chip(tmp_path, text):
+    choice = cat.choose_template(text, cat.templates())
+    assert choice.chosen == "nozzle_axi" and choice.alternatives == ["quasi1d_nozzle"]        # never the body template
+    session, host = chat(tmp_path)
+    session.send(text)
+    assert host.project.case.name == "nozzle_axi"
+    start = next(m for m in session.messages if m.kind == "text" and m.data.get("text", "").startswith("New simulation"))
+    chip = start.data["actions"][0]
+    assert chip["label"] == "Quick 1D estimate instead" and chip["action"] == "new_chat"
+    assert cat.choose_template(chip["args"]["text"], cat.templates()).chosen == "quasi1d_nozzle"
+
+
+def test_the_mesh_check_is_one_line_and_the_answer_is_run_1(tmp_path):
+    from aeroflowsim.gui.chat_logic import card_view
+    session, host = chat(tmp_path)
+    session.send("quick 1D nitrogen nozzle at 5 bar")
+    press(session, "plan", "Run")
+    shown = [m for m in session.messages if m.kind == "result" and not m.data.get("check")]
+    assert len(shown) == 1 and shown[0].data["record"]["run"] == 1
+    assert shown[0].data["record"]["snapshot"] == "Chat run 1"
+    assert card_view(shown[0], host.project).title.startswith("Run 1: ")
+    line = last(session, "text").data
+    assert line["text"].startswith("Mesh check: ") and "on a coarser mesh" in line["text"] and len(line["text"]) < 120
+    why = line["actions"][0]
+    assert why["label"] == "Why?"
+    session.act(why["action"], why["args"], why["label"])
+    assert "conservative estimate" in last(session, "text").data["text"]
+    assert last(session, "text").data["actions"][0]["label"] == "Turn off automatic mesh checks"

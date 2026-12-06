@@ -2760,6 +2760,14 @@ The kernel build runs in a separate process with a 30 s limit (`_build`), so a d
 instead of hanging the program. Three forms per request
 (simple / detailed / another interpretation); a refinement sends the chosen form back with the words.
 
+**13. The time on the plan card** (`chat/plan.estimate`, 6 Dec 2026). The card shows the usual time
+$t \approx t_0 + N_\text{cells}\, \min(N_\text{max}, \bar N_\text{it})\, c_d$ ($\times 2.5$ for a viscous model,
+$\times 1.5$ with the automatic mesh check, whose coarser run has about half the cells), with $t_0$ = 4 s for meshing
+and start-up, $\bar N_\text{it}$ = 2,200 iterations and $c_2 = 4.1\times10^{-7}$ s per cell-iteration: the medians of the
+50 converged runs of the external_2d mesh study (implicit LU-SGS, Numba). 1D and 3D keep the earlier rough costs
+($c_1 = 1.5\times10^{-6}$, $c_3 = 8\times10^{-6}$ s). The upper bound $N_\text{cells} N_\text{max} c$ with the rough cost
+(every iteration, a run that never converges) is in the card's details and still decides the cost confirmation.
+
 Where: `aeroflowsim/chat/` (session.py = the conversation and its Host interface; intent.py, brains.py, plan.py,
 answers.py, trust.py, catalogue.py, store.py, hardware.py, post_commands.py), `gui/chat_logic.py` (cards, no Qt),
 `gui/chat_window.py` (with the Results panel), `gui/local_ai_dialog.py`, `assistant/local_setup.py`. User side: user

@@ -164,7 +164,8 @@ def review_series(raw_series, text, context, from_model=False):
             return None, notes
         if new not in values:
             values.append(new)
-            texts.append(f"{number:g} {unit}".strip() if isinstance(number, (int, float)) else str(number))
+            shown_unit = "" if str(unit).strip() in ("-", "1") else unit       # Mach 1, never "Mach 1 -"
+            texts.append(f"{number:g} {shown_unit}".strip() if isinstance(number, (int, float)) else str(number))
     if len(values) < 2:
         return None, notes
     return {"field": name, "label": p.label, "values": values, "texts": texts}, notes
@@ -233,5 +234,6 @@ def _review_range(raw, p, text, context, from_model):
     if p.is_integer:
         values = [int(round(v)) for v in values]
     shown_a, shown_b = float(raw["from"]), float(raw["to"])
-    texts = [f"{shown_a + k * (shown_b - shown_a) / (steps - 1):.4g} {unit}".strip() for k in range(steps)]
+    shown_unit = "" if str(unit).strip() in ("-", "1") else unit
+    texts = [f"{shown_a + k * (shown_b - shown_a) / (steps - 1):.4g} {shown_unit}".strip() for k in range(steps)]
     return {"field": p.name, "label": p.label, "values": values, "texts": texts, "ranged": True}, []

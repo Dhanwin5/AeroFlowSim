@@ -3,4 +3,5 @@
 # The chat asks for the file first (Attach or drop it); see chat/attach.py.
 [chat]
 words = ["my mesh", "my own mesh", "mesh file", "existing mesh", "su2", "cgns", "fluent mesh", "gmsh file"]
+ask = ["mach"]
 note = "A mesh you already have (Gmsh, Fluent ASCII, SU2, CGNS): attach the file; the chat asks each boundary's type"

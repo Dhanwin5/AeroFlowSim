@@ -4,4 +4,5 @@
 [chat]
 words = ["my geometry", "my own geometry", "my drawing", "my cad", "dxf", "iges", "igs", "my contour", "my profile",
          "own shape", "my shape", "coordinates file"]
+ask = ["flow_type", "p0", "mach"]
 note = "Your own 2D drawing or CAD (DXF, STEP, IGES, coordinates): attach the file; internal or external flow"

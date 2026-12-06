@@ -72,6 +72,23 @@ def changed_inputs(case, values, listed) -> list:
 ROUGH_S_PER_CELL_ITERATION = {1: 1.5e-6, 2: 3e-6, 3: 8e-6}      # [s] the AI connector's numbers (api.py)
 VISCOUS_FACTOR = 2.5
 LONG_RUN_MINUTES = 10.0                                         # longer: the Run button says so
+# The REALISTIC time shown first ("usually about 20 s"): measured, not the upper bound. 2D Euler: the mesh study of
+# 6 Dec 2026 (validation/results/mesh_study_external_2d.json, 50 converged runs, implicit LU-SGS with Numba): median
+# 4.1e-7 s per cell-iteration and a median of 2,190 iterations to convergence. 1D and 3D keep the rough cost above
+# (no measured set yet), with the same typical iteration count. Plus meshing and start-up.
+TYPICAL_S_PER_CELL_ITERATION = {1: 1.5e-6, 2: 4.1e-7, 3: 8e-6}  # [s]
+TYPICAL_ITERATIONS = 2200
+START_SECONDS = 4.0                                             # [s] meshing, start-up, writing the result
+
+
+def duration_text(seconds) -> str:
+    """'about 20 s', 'about 3 min', 'about 1.5 h' (rounded so it reads as an estimate)."""
+    seconds = float(seconds)
+    if seconds < 60:
+        return f"about {max(5, int(5 * round(seconds / 5)))} s"
+    if seconds < 3600:
+        return f"about {max(1, round(seconds / 60)):.0f} min"
+    return f"about {seconds / 3600:.1f} h"
 
 
 def cost_limits():
@@ -122,9 +139,11 @@ def estimate(project) -> dict:
         minutes = cells * int(iterations) * per / 60.0
         out["minutes_at_most"] = minutes
         out["long"] = minutes > LONG_RUN_MINUTES
-        when = "under a minute" if minutes < 1 else f"up to about {minutes:.0f} min"
-        out["text"] = (f"about {cells:,} cells; {when} at most (rough upper bound: maximum iterations x cells x "
-                       "measured cost; converged runs stop earlier)")
+        typical = TYPICAL_S_PER_CELL_ITERATION.get(dim, 3e-6) * (VISCOUS_FACTOR if values.get("flow_model", "Euler")
+                                                                != "Euler" else 1.0)
+        out["typical_s"] = START_SECONDS + cells * min(int(iterations), TYPICAL_ITERATIONS) * typical
+        out["text"] = (f"about {cells:,} cells; usually {duration_text(out['typical_s'])} a run (the measured cost "
+                       f"of converged runs; the maximum is {int(iterations):,} iterations)")
     elif cells:
         out["text"] = f"about {cells:,} cells"
     else:
