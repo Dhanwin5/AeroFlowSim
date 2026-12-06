@@ -1598,8 +1598,8 @@ class ChatSession:
         self._add(Message("app", "sketches", {
             "text": (f"{len(candidates)} drawing{'s' if len(candidates) > 1 else ''} from your words"
                      + (" (changed as asked)" if refine else "") + ". Pick one, or say what to change (\"like the "
-                     "second but a lower roof\"). These are rough shapes from a language model: for a real design "
-                     "attach your CAD file."),
+                     "second but a lower roof\"). Drawing from words is experimental: these are rough shapes from "
+                     "a language model, and many are not usable yet. For a real design attach your CAD file."),
             "candidates": candidates, "rejected": rejected, "actions": actions}))
 
     def _use_sketch(self, k):

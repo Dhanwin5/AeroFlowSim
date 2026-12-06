@@ -304,7 +304,10 @@ def _explanation(data, _project, _prefs):
 def _sketches(data, _project, _prefs):
     """Drawings from words: the candidates side by side (one picture), each with its main sizes; Use 1 / 2 / 3."""
     cands = data.get("candidates", [])
-    view = CardView("app", "sketches", title=f"{len(cands)} drawings to choose from", lines=[data.get("text", "")])
+    # "Experimental" (the user's decision, 6 Dec 2026): measured, only 2-3 of 15 drawings of the 4B model and 5 of 15
+    # of the 8B model were usable, so the card says so in its title.
+    view = CardView("app", "sketches", title=f"Experimental: {len(cands)} drawings to choose from",
+                    lines=[data.get("text", "")])
     for k, c in enumerate(cands):
         view.lines.append(f"{k + 1}. {c['name']}: {c['length']:.3g} m long, {c['height']:.3g} m high"
                           + (f" (repaired: {'; '.join(c['repaired'])})" if c.get("repaired") else ""))

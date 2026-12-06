@@ -1453,6 +1453,9 @@ def test_draw_from_words_shows_three_candidates_then_the_pick_becomes_the_geomet
     assert [c["name"] for c in card["candidates"]] == ["car side profile", "rounded wedge"]
     assert "Candidate 2: The outline is open" in card["rejected"][0] and host.project is None   # nothing made yet
     assert [a["label"] for a in card["actions"]][:3] == ["Use 1", "Use 2", "Try again"]
+    assert "experimental" in card["text"]                    # the user's decision (6 Dec 2026): labelled experimental
+    from aeroflowsim.gui.chat_logic import card_view
+    assert card_view(last(session, "sketches"), host.project, None).title.startswith("Experimental:")
     session.act("use_sketch", {"k": 0}, "Use 1")
     p = host.project
     assert p.case.name == "geometry_2d"
