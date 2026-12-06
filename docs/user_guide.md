@@ -198,7 +198,8 @@ more (**Run anyway**). The pictures are a slice through the body and the walls c
   your message for an axisymmetric geometry.
 Nothing comes in without your click or drop; text in a file (boundary or layer names) is only used as names.
 
-**Draw from words** (needs a local or online AI). `draw a car side profile, 4.5 m long`: the AI fills three
+**Draw from words** (experimental; needs a local or online AI). Many drawings are not usable yet (measured: 2-3 of
+15 with the Standard model, 5 of 15 with the Large one); for a real design attach your CAD or coordinates file. `draw a car side profile, 4.5 m long`: the AI fills three
 drawings (lists of drawing steps: lines, arcs, splines, fillets, a mirror for symmetric bodies), AeroFlowSim checks each
 one (closed, not crossing itself, a sensible size, the length you asked for) and builds it with the geometry kernel,
 then shows them side by side with their sizes. **Use 1 / 2 / 3** makes the chosen one your geometry (editable in the
