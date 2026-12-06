@@ -273,7 +273,35 @@ def test_temperature_range_check():
     assert checks.temperature_range(Q1D, params, None, result).level == "info"
     params, result = states([293.0, 103.0], [5e5, 4.6e3], gas="CO2")
     check = checks.temperature_range(Q1D, params, None, result)
-    assert check.level == "warning" and check.value == pytest.approx(103.0)
+    assert check.level == "warning" and check.unit == "%" and check.value == pytest.approx(50.0)   # half the cells
+
+
+def _body(T, volumes, mach=2.5, T_inf=288.15):
+    """A made-up body in a free stream of air: a case with a gas but no reservoir, a mesh with cell volumes."""
+    case = SimpleNamespace(gas=lambda params: load_case("quasi1d_nozzle").gas({"gas": "air"}))
+    mesh = SimpleNamespace(cell_volumes=np.asarray(volumes, float))
+    result = Result(residuals=[], fields={"T": Field(np.asarray(T, float), "K", "T"),
+                                          "p": Field(np.full(len(T), 1e5), "Pa", "p")})
+    return case, {"gas": "air", "mach": mach, "T_inf": T_inf}, mesh, result
+
+
+def test_temperature_range_is_measured_by_the_share_of_the_flow():
+    # Mach 2.5 in air: T0 = 648 K, above the 474 K limit of the constant cp. A small hot region near the body
+    # (1 % of the volume) is information (the chat's blue tip), not a warning (the user's decision, 6 Dec 2026).
+    T = [288.0] * 97 + [600.0, 640.0, 300.0]
+    check = checks.temperature_range(*_body(T, [1.0] * 97 + [0.5, 0.5, 1.0]))
+    assert check.level == "info" and check.value == pytest.approx(100 * 1.0 / 99.0) and "1 % of the flow" in check.message
+    assert "hotter than the total temperature" not in check.message
+    # a large share (10 % of the volume) warns
+    check = checks.temperature_range(*_body([288.0] * 90 + [600.0] * 10, [1.0] * 100))
+    assert check.level == "warning" and check.value == pytest.approx(10.0)
+    # cells hotter than the total temperature (899 K at Mach 2.5, measured on the default wedge) are named
+    check = checks.temperature_range(*_body([288.0] * 99 + [899.0], [1.0] * 100))
+    assert check.level == "info" and "hotter than the total temperature" in check.message
+    assert "648" in check.message
+    # inside the range: info, share 0
+    check = checks.temperature_range(*_body([288.0] * 10, [1.0] * 10, mach=0.5))
+    assert check.level == "info" and check.value == 0.0
 
 
 def test_gas_checks_do_not_apply_without_a_gas_model():

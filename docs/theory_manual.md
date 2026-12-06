@@ -608,9 +608,26 @@ liquid region: the check warns.
 
 ### 11.5 Temperature range
 
-The third check compares the smallest and largest temperature in the solution (and the reservoir)
-with the thermodynamic range of the gas (11.1). Inviscid solvers use only that range; viscous solvers
-will also check the transport range (11.2).
+The third check compares the temperatures in the solution (and the reservoir) with the thermodynamic
+range of the gas (11.1). Inviscid solvers use only that range; viscous solvers will also check the
+transport range (11.2).
+
+**Measured, not all-or-nothing (6 Dec 2026).** The check reports the share of the flow VOLUME outside the
+range,
+
+$$s = 100\,\frac{\sum_{i \in \text{out}} V_i}{\sum_i V_i}\ \%,$$
+
+and warns only when $s \ge 5\ \%$; a smaller share is information with its numbers (the chat shows it as an
+optional-improvement tip). The reason: for a body in air the stagnation temperature
+$T_0 = T_\infty\,(1 + \tfrac{\gamma-1}{2} M_\infty^2)$ passes the 474 K limit of the constant $c_p$ above
+$M_\infty \approx 2.4$ at 288 K, so a few hot cells near the nose appear in every supersonic run: a local
+$c_p$ error, not a reason to doubt the whole result. Measured on the default meshes (Mach 2.5 wedge, Mach 1
+and 3 nose cone): 0.003-0.06 % of the volume.
+
+The check also names cells hotter than $1.02\,T_0$. In adiabatic inviscid flow the total enthalpy is constant,
+so no cell can be hotter than $T_0$: such cells mark a numerical overshoot. On the default Mach 2.5 wedge they
+are all just behind the flat base (x = 1.000-1.164 L, |y| below the base half-height), in the near-vacuum wake
+where $T = p/(\rho R)$ divides by a tiny density; up to 899 K against $T_0 = 648$ K, 0.0014 % of the volume.
 
 **In the code:** `aeroflowsim/gases/model.py` (`GasModel`, `CaloricallyPerfectGas`, `TransportLaw`),
 `aeroflowsim/gases/data.py` (file format, `VapourPressure.p_sat` / `T_sat`), `aeroflowsim/gases/real_gas.py`
