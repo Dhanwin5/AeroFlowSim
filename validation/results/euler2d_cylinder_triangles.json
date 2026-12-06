@@ -2,7 +2,7 @@
  "name": "euler2d_cylinder_triangles",
  "title": "Cylinder at Mach 3 on triangles (2D Euler, node-value gradients) vs Billig",
  "case": "cases/external_2d",
- "date": "2026-12-05",
+ "date": "2026-12-06",
  "comparisons": [
   {
    "reference": {
@@ -14,7 +14,7 @@
     "source": "Billig, F. S. (1967), J. Spacecraft Rockets 4(6): Delta/R = 0.386 exp(4.67/M^2) for cylinders",
     "tolerance_percent_quick": null,
     "pending": "",
-    "shortfall": "The reference, not the solver (diagnosed 30 Nov 2026 by controlled runs, recorded before re-scoring): the converged INVISCID stand-off at Mach 3 is 0.698 R, 7.6 % above Billig's correlation of wind-tunnel data (real air). Shock-aligned structured polar grids, refined twice (4,800 / 19,200 / 76,800 cells, all converged to 1e-6): 0.7013 / 0.6987 / 0.6980 R, changes 0.0026 then 0.0007 (about second order). This triangle mesh gives 0.7028 R, 0.7 % from that converged inviscid value. The ruler was tested on a pressure step at a known position on this mesh: 0.7000 R read as 0.7012 R (within 0.2 %). Billig is kept as the reference; an inviscid reference (literature) would make this a direct comparison."
+    "shortfall": "The reference, not the solver (diagnosed 30 Nov 2026 by controlled runs, recorded before re-scoring): the converged INVISCID stand-off at Mach 3 is 0.698 R, 7.6 % above Billig's correlation of wind-tunnel data (real air). Shock-aligned structured polar grids, refined twice (4,800 / 19,200 / 76,800 cells, all converged to 1e-6): 0.7013 / 0.6987 / 0.6980 R, changes 0.0026 then 0.0007 (about second order). This triangle mesh gives 0.7028 R, 0.7 % from that converged inviscid value. The ruler was tested on a pressure step at a known position on this mesh: 0.7000 R read as 0.7012 R (within 0.2 %). Billig is kept as the reference; an inviscid reference (literature) would make this a direct comparison. 5 Dec 2026: with the new external_2d default sizes (surface 0.0025 L, far field 1 L; this case uses the template default mesh) the stand-off reads 0.7044 R (8.610 % from Billig, was 0.7028 R, 8.363 %): 0.9 % from the converged inviscid 0.698 R, the same explanation."
    },
    "measured": 0.7043833997791827
   }
@@ -39,7 +39,7 @@
     "11,648",
     "converged",
     "1.0e-06",
-    "81",
+    "111",
     "0.7044",
     "0.6485",
     "1.3435",

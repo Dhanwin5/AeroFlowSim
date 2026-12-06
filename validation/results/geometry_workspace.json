@@ -2,7 +2,7 @@
  "name": "geometry_workspace",
  "title": "Geometry workspace: sketched, enclosed and plume geometries",
  "case": "cases/geometry_2d",
- "date": "2026-12-05",
+ "date": "2026-12-06",
  "comparisons": [
   {
    "reference": {

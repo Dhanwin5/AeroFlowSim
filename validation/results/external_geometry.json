@@ -2,7 +2,7 @@
  "name": "external_geometry",
  "title": "Gmsh mesh geometry: external domains and rounded-throat nozzle",
  "case": "cases/external_2d",
- "date": "2026-12-05",
+ "date": "2026-12-06",
  "comparisons": [
   {
    "reference": {
