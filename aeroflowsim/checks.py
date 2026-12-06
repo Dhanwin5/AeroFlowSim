@@ -273,9 +273,45 @@ def condensation_risk(case, params, mesh, result):
                        f"saturation temperature; {exit_text}{estimate}.", float(margin[i]), "K", n.quantities)
 
 
+TEMPERATURE_SHARE_WARNING = 5.0   # [% of the flow volume] outside the gas data's range from which the check warns
+TOTAL_T_MARGIN = 0.02              # cells more than 2 % hotter than the total temperature count as an overshoot
+
+
+def _total_temperature(gas, params, reservoir):
+    """The flow's total temperature [K]: the reservoir's (nozzles) or the free stream's (bodies: T0 = T (1 +
+    (gamma - 1) / 2 M^2)), or None when the case gives neither."""
+    if reservoir is not None:
+        return float(reservoir[1])
+    try:
+        M, T_inf = float(params["mach"]), float(params["T_inf"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    return T_inf * (1.0 + 0.5 * (float(gas.gamma(T_inf)) - 1.0) * M * M)
+
+
+def _volume_share(mask, mesh) -> float:
+    """Share [%] of the flow volume in the cells of `mask` (the cell count when the mesh has no matching volumes)."""
+    volumes = getattr(mesh, "cell_volumes", None)
+    if volumes is not None and len(volumes) == len(mask):
+        volumes = np.abs(np.asarray(volumes, dtype=float))
+        if volumes.sum() > 0.0:
+            return 100.0 * float(volumes[mask].sum() / volumes.sum())
+    return 100.0 * float(np.count_nonzero(mask)) / max(len(mask), 1)
+
+
 def temperature_range(case, params, mesh, result):
-    """Do all temperatures stay inside the range where the gas data are valid (constant cp and gamma for
-    this calorically perfect gas)? Inviscid cases: thermodynamic range only."""
+    """Do the temperatures stay inside the range where the gas data are valid (constant cp and gamma for
+    this calorically perfect gas)? Inviscid cases: thermodynamic range only.
+
+    Measured, not all-or-nothing (the user's decision, 6 Dec 2026): the check reports the share of the flow volume
+    outside the range. It warns only when that share reaches TEMPERATURE_SHARE_WARNING (5 %); a smaller share is
+    reported as information with its numbers (the chat shows it as an optional-improvement tip). Above about Mach 2.4
+    in air the stagnation region passes the 474 K limit in every run, which is a small, local cp error, not a reason
+    to doubt the whole result. value = the share [%] (0 inside the range).
+
+    Also reported: cells HOTTER than the flow's total temperature, which an adiabatic inviscid flow cannot reach (total
+    enthalpy is constant). They mark a numerical overshoot, usually in a near-vacuum wake where T = p / (rho R) divides
+    by a tiny density."""
     states = _gas_states(case, params, result)
     if states is None:
         return None
@@ -290,13 +326,35 @@ def temperature_range(case, params, mesh, result):
         return CheckResult("Temperature range", "info", f"No valid temperature range stored for {name} "
                            f"(temperatures {temperatures}).", None, "", n.quantities)
     limits = f"{n.q(lo, 'K')} to {n.q(hi, 'K')}"
-    if T_min < lo or T_max > hi:
+    outside = (T < lo) | (T > hi)
+    reservoir_outside = reservoir is not None and not (lo <= reservoir[1] <= hi)
+    if not outside.any() and not reservoir_outside:
+        return CheckResult("Temperature range", "info", f"Temperatures {temperatures} are inside the valid range of "
+                           f"the gas data ({limits}).", 0.0, "%", n.quantities)
+    share = _volume_share(outside, mesh)
+    if reservoir_outside:
+        share = 100.0                                      # the whole flow starts from an out-of-range state
+    side = (" (too cold)" if not (T > hi).any() and not (reservoir_outside and reservoir[1] > hi) else
+            " (too hot)" if not (T < lo).any() and not (reservoir_outside and reservoir[1] < lo) else "")
+    text = (f"Temperatures {temperatures} leave the range {limits} of the gas data of {name} (where its constant cp "
+            f"is within 2 % of the real cp; the lower end is often the triple point) in "
+            f"{int(np.count_nonzero(outside))} cell(s){side}, {share:.2g} % of the flow volume")
+    T0 = _total_temperature(gas, params, reservoir)
+    if T0 is not None and T0 > 0.0:
+        hot = T > T0 * (1.0 + TOTAL_T_MARGIN)
+        if hot.any():
+            text += (f". {int(np.count_nonzero(hot))} cell(s) ({_volume_share(hot, mesh):.2g} % of the volume) are "
+                     f"hotter than the total temperature {n.q(T0, 'K')}, which this adiabatic inviscid flow cannot "
+                     "reach: a numerical overshoot, usually in a near-vacuum wake")
+    if share >= TEMPERATURE_SHARE_WARNING:
         return CheckResult("Temperature range", "warning",
-                           f"Temperatures {temperatures} leave the range {limits} of the gas data of {name} (where "
-                           "its constant cp is within 2 % of the real cp; the lower end is often the triple point, "
-                           "below which the source has no gas data).", T_min, "K", n.quantities)
-    return CheckResult("Temperature range", "info", f"Temperatures {temperatures} are inside the valid range of "
-                       f"the gas data ({limits}).", T_min, "K", n.quantities)
+                           text + ": a large part of the flow, so the constant-cp gas model may change the results.",
+                           share, "%", n.quantities)
+    return CheckResult("Temperature range", "info",
+                       text + f": a small local region (below {TEMPERATURE_SHARE_WARNING:g} % of the flow) where the "
+                       "constant cp differs from the real one by more than 2 %; an exact answer there needs a gas model "
+                       "with cp(T), which this version does not have.",
+                       share, "%", n.quantities)
 
 
 GAS_CHECKS = [ideal_gas_validity, condensation_risk, temperature_range]

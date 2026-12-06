@@ -263,6 +263,13 @@ def trust_panel(project, payload, records, asked=(), prefs=None, report_path=Non
         else:
             rows.append(_row(lv, c.name, c.text(prefs), action=_explain(c.name), affects={"all": lv},
                              why=f"the check \"{c.name}\" {'failed' if lv == RED else 'warns'}"))
+    # a small region outside the gas data's temperature range (checks.temperature_range, info with a share > 0): a
+    # blue tip, not amber - above about Mach 2.4 in air the stagnation region always passes 474 K (6 Dec 2026)
+    for c in checks:
+        if c.name == "Temperature range" and c.level == "info" and c.unit == "%" and (c.value or 0.0) > 0.0:
+            rows.append(_row(TIP, "Gas model range", f"{c.value:.2g} % of the flow is outside the gas data's "
+                             "temperature range (constant cp more than 2 % off there): a small local region.",
+                             c.text(prefs), _explain(c.name)))
     if status == "converged" and not any(r["level"] in (AMBER, RED) for r in rows):
         rows.append(_row(GREEN, "Checks", f"All {len(checks)} validity checks pass (physics, gas, mesh quality)."))
     # 3. what to try (a diverged or unfinished run): tips with their own button

@@ -29,6 +29,13 @@
   straight "arc", a step to nowhere, a half outline off the axis) are repaired and listed. The pick becomes the
   geometry, editable in the sketcher; nothing is meshed before. Measured with small local models (gap register).
 - **New shapes:** *Rocket body (nose, body, boat-tail)* and *Nozzle with plenum*, in the shape library and the chat.
+- **The "Temperature range" check is measured** (6 Dec 2026): it reports the share of the flow volume outside the gas
+  data's range and warns only from 5 %; a smaller share is information, a blue tip in the chat. Before, every
+  supersonic run in air above about Mach 2.4 was amber in the chat because a few cells near the nose passed 474 K. The
+  check also names cells hotter than the total temperature (a numerical overshoot, found in near-vacuum base wakes).
+  Validation compares no check levels: no validated number changed.
+- **Draw from words is labelled experimental** in the chat (measured: 2-3 of 15 drawings usable with the Standard
+  model, 5 of 15 with the Large one).
 - Found: the NACA 0012 Mach 0.8 lift plateaus 2.8-3.3 % below its reference on every mesh (transonic shock capturing on
   triangles; gap register, P1); no reference or tolerance changed.
 

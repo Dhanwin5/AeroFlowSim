@@ -854,7 +854,7 @@ def test_mesh_independence_compares_a_number_that_is_not_zero():
 
 
 def _trust_case(tmp_path, friction=14.0, flow_model="Spalart-Allmaras", y_plus=192.95, cds=(), status="converged",
-                report=None):
+                report=None, extra_checks=()):
     """A trust card of an external_2d project with a made-up result (the colour rule is tested, not the solver)."""
     from types import SimpleNamespace
     from aeroflowsim.checks import CheckResult
@@ -871,6 +871,7 @@ def _trust_case(tmp_path, friction=14.0, flow_model="Spalart-Allmaras", y_plus=1
     checks = [CheckResult("Convergence", "info", "The residual dropped 9 orders.")]
     if y_plus > 2:
         checks.append(CheckResult("Wall y+", "warning", f"y+ of the first cell reaches {y_plus:.3g}.", y_plus, "-"))
+    checks += list(extra_checks)
     params = {**project.params(), "flow_model": flow_model}
     records = [{"run": k + 1, "status": "converged", "cells": 1000 * (k + 1), "mesh_inputs": ["surface_size"],
                 "dim": 2, "inputs": {"mach": 1.0, "surface_size": 0.01 / (k + 1)},
@@ -905,6 +906,25 @@ def test_trust_blue_tips_do_not_touch_the_asked_number(tmp_path, all_pass_report
     assert panel["marks"]["Cd"] == "ok" and panel["marks"]["drag_friction"] == "warning"
     one = _trust_case(tmp_path, friction=0.0, flow_model="Euler", y_plus=0.0, report=all_pass_report)
     assert one["headline"] == "Ready to use: one optional improvement."
+
+
+def test_trust_a_small_gas_range_region_is_a_tip_and_a_large_one_amber(tmp_path, all_pass_report):
+    """Mach 2.5 in air passes the 474 K limit of the constant cp near the body in every run: measured by the share of
+    the flow (checks.temperature_range), a small share is a blue tip, a large one amber (the user's decision)."""
+    from aeroflowsim.checks import CheckResult
+    small = CheckResult("Temperature range", "info", "Temperatures leave the range in 1 % of the flow volume.", 1.0, "%")
+    panel = _trust_case(tmp_path, friction=0.0, flow_model="Euler", y_plus=0.0, cds=(0.1482, 0.1472),
+                        report=all_pass_report, extra_checks=[small])
+    tip = next(r for r in panel["rows"] if r["title"] == "Gas model range")
+    assert tip["level"] == "info" and panel["level"] == "info" and panel["marks"]["Cd"] == "ok"
+    inside = CheckResult("Temperature range", "info", "Inside the range.", 0.0, "%")
+    panel = _trust_case(tmp_path, friction=0.0, flow_model="Euler", y_plus=0.0, cds=(0.1482, 0.1472),
+                        report=all_pass_report, extra_checks=[inside])
+    assert panel["level"] == "ok" and not any(r["title"] == "Gas model range" for r in panel["rows"])
+    large = CheckResult("Temperature range", "warning", "Temperatures leave the range in 12 % of the flow.", 12.0, "%")
+    panel = _trust_case(tmp_path, friction=0.0, flow_model="Euler", y_plus=0.0, cds=(0.1482, 0.1472),
+                        report=all_pass_report, extra_checks=[large])
+    assert panel["level"] == "warning" and panel["headline"].startswith("Use with care")
 
 
 def test_trust_amber_names_the_affected_number_and_why(tmp_path, all_pass_report):
