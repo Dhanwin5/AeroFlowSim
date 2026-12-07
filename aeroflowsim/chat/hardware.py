@@ -26,11 +26,12 @@ CARD_GB_FOR_LARGE = 4.0         # [GB] graphics-card memory from which the Large
 RAM_GB_FOR_STANDARD = 16.0      # [GB] memory from which the Standard brain is suggested without a card
 RAM_SLACK = 0.92                # a "16 GB" laptop reports about 15.6 GB: count it as 16
 
-# Brains the setup offers (labels are what users see; the technical model id only under Advanced).
+# Brains the setup offers (labels are what users see; the technical model id also under Advanced). The model names
+# (Qwen3) and the server's name (Ollama) are shown: the user's decision of 7 Dec 2026, so users can look them up.
 BRAINS = {
-    "standard": {"label": "Standard (fast, 2.5 GB download)", "model": "qwen3:4b", "download_gb": 2.5,
+    "standard": {"label": "Standard: Qwen3 4B (fast, 2.5 GB download)", "model": "qwen3:4b", "download_gb": 2.5,
                  "memory_gb": 3.5},
-    "large": {"label": "Large (more reliable, 5 GB download)", "model": "qwen3:8b", "download_gb": 5.2,
+    "large": {"label": "Large: Qwen3 8B (more reliable, 5 GB download)", "model": "qwen3:8b", "download_gb": 5.2,
               "memory_gb": 6.0},
 }
 GUIDED_LABEL = "Guided (no AI)"

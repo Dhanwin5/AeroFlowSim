@@ -340,7 +340,7 @@ def test_set_up_local_ai_with_clicks_only(qtbot, window, monkeypatch):
     dialog = local_ai_dialog.LocalAIDialog(window.settings, window, hardware=Hardware(15.6, 8, 8.0))
     qtbot.addWidget(dialog)
     assert dialog.suggestion.brain == "large" and dialog.radios["large"].isChecked()
-    assert "suggested" in dialog.radios["large"].text() and "qwen" not in dialog.radios["large"].text().lower()
+    assert "suggested" in dialog.radios["large"].text() and "Qwen3 8B" in dialog.radios["large"].text()   # names shown: the user's decision, 7 Dec 2026
     qtbot.waitUntil(lambda: dialog.busy is None)
     assert "Not found" in dialog.server_status.text() and not dialog.use_button.isEnabled()
     dialog.radios["standard"].setChecked(True)                                   # the faster one

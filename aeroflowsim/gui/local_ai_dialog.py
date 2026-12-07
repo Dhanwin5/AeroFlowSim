@@ -85,7 +85,7 @@ class LocalAIDialog(QDialog):
         self.radios[current].setChecked(True)
 
         # the server
-        self.server_box = QGroupBox("Local AI server")
+        self.server_box = QGroupBox("Local AI server (Ollama)")
         sv = QVBoxLayout(self.server_box)
         self.server_status = QLabel()
         self.server_status.setWordWrap(True)
@@ -213,7 +213,8 @@ class LocalAIDialog(QDialog):
             from aeroflowsim.assistant.local_setup import installer
             found = installer()
             self.server_status.setText(
-                "Not found on this computer. The local AI runs in a separate free program, the local AI server. "
+                "Not found on this computer. The local AI runs in a separate free program, the local AI server "
+                "(Ollama). "
                 + (f"Download its official installer (about {found[2]:.1f} GB), run it, then press Check again."
                    if found else "Install it as the user guide says (Set up local AI), then press Check again."))
             self.download_button.setVisible(found is not None)
