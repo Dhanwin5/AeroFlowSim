@@ -474,3 +474,44 @@ def test_the_car_pick_shows_three_pictures_and_the_pick_becomes_the_shape(qtbot,
     assert page.card_of("question").view.lines[0].startswith("How fast does it go?")
     click(page, "text", "Longer")
     assert window.project.values["car_profile.length"] == pytest.approx(4.73)       # +130 mm (DrivAerNet++)
+
+
+def test_the_input_is_centred_on_a_new_chat_and_docked_in_a_conversation(qtbot, window):
+    """Layout (the user's specification, 7 Dec 2026): a new, empty chat shows the welcome card, its examples and the
+    input together in the middle (one column of at most 800 px); after the first message the input is docked at the
+    bottom; New chat brings the centred state back. The same input widget moves: its text and focus are kept."""
+    page = chat(window)
+    page.new_chat()
+    qtbot.waitUntil(lambda: page.centred is True)
+    assert page.input_bar.parent() is page.input_slot and page.input_slot.isVisible() and not page.dock.isVisible()
+    assert page.column.maximumWidth() == chat_window.COLUMN_WIDTH
+    qtbot.wait(300)                                                         # let the layout settle
+    welcome = page.cards[0][1].holder
+    assert page.column_layout.indexOf(welcome) < page.column_layout.indexOf(page.input_slot)   # input under the card
+    gap = page.input_slot.geometry().top() - welcome.geometry().bottom()
+    assert 0 < gap <= 24                                                    # ~16 px, no big empty space
+    middle = page.scroll.viewport().height() / 2
+    group = (welcome.geometry().top() + page.input_slot.geometry().bottom()) / 2
+    assert abs(group - middle) < 40                                         # centred vertically
+    page.input.setPlainText("draft text")
+    page.input.setFocus()
+    page.set_centred(False)                                                 # moving keeps the text and the focus
+    assert page.input.toPlainText() == "draft text" and page.input.hasFocus()
+    page.set_centred(True)
+    # the input box grows with the text up to 8 lines, then scrolls
+    h3 = page.input.height()
+    page.input.setPlainText("\n".join(["line"] * 5))
+    h5 = page.input.height()
+    page.input.setPlainText("\n".join(["line"] * 20))
+    h20 = page.input.height()
+    assert h3 < h5 < h20 and h20 == page.input.height()
+    page.input.setPlainText("\n".join(["line"] * 30))
+    assert page.input.height() == h20                                       # at most 8 lines: then it scrolls
+    page.input.clear()
+    type_message(qtbot, page, "quick 1D nitrogen nozzle at 5 bar")
+    qtbot.waitUntil(lambda: page.centred is False)
+    assert page.input_bar.parent() is page.dock_inner and page.dock.isVisible() and not page.input_slot.isVisible()
+    assert page.dock_inner.maximumWidth() == chat_window.COLUMN_WIDTH
+    page.new_chat()
+    qtbot.waitUntil(lambda: page.centred is True)
+    assert page.input_bar.parent() is page.input_slot

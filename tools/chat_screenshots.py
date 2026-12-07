@@ -65,6 +65,12 @@ def main():
         print("Screenshots in", out)
         return
 
+    if "layout" in sys.argv[1:]:                # only the two layouts: centred empty chat, docked conversation
+        layout_shots(window, page, out, settle, wait_run)
+        window.runner.shutdown()
+        print("Screenshots in", out)
+        return
+
     if "settled" in sys.argv[1:]:               # only the trust card judged by the settled answer (green / amber)
         trust_states(window, page, out, settle, only=("settled", "drifting"))
         window.runner.shutdown()
@@ -211,6 +217,25 @@ def family_shots(window, page, out, settle):
         page.scroll.verticalScrollBar().setValue(page.scroll.verticalScrollBar().maximum())
         settle(300)
         window.grab().save(str(out / f"chat_car_picked_{theme}.png"))
+
+
+def layout_shots(window, page, out, settle, wait_run):
+    """The chat's two layouts (light and dark): a new, empty chat with the welcome card, its examples and the input
+    centred (chat_layout_empty_*), and a conversation with the input docked at the bottom (chat_layout_docked_*)."""
+    window.resize(1500, 950)
+    for dark in (False, True):
+        theme = "dark" if dark else "light"
+        window.set_dark(dark, save=False)
+        page.new_chat()
+        settle(500)
+        window.grab().save(str(out / f"chat_layout_empty_{theme}.png"))
+        page.input.setPlainText("quick 1D nitrogen nozzle at 5 bar")
+        page.send_typed()
+        settle(500)
+        page.input.setPlainText("now at 10 bar")               # text in the docked input, as while typing
+        settle(300)
+        window.grab().save(str(out / f"chat_layout_docked_{theme}.png"))
+        page.input.clear()
 
 
 def trust_states(window, page, out, settle, only=None):

@@ -519,14 +519,32 @@ class ChatPage(QWidget):
         header.addWidget(self.brain_label)
         header.addWidget(self.results_button)
         header.addWidget(self.workbench_button)
+        # The message column: centred, at most COLUMN_WIDTH wide (like the big chat apps). Its layout is
+        #   [top stretch] [cards ...] [input slot] [bottom stretch]
+        # A new, empty chat: both stretches 1 and the input row in the slot, so the welcome card, its example chips
+        # and the input sit together in the middle. A conversation: top stretch 0 (cards from the top) and the input
+        # row docked under the scroll area (set_centred).
         self.column = QWidget()
+        self.column.setObjectName("chatcolumn")
+        self.column.setMaximumWidth(COLUMN_WIDTH)
         self.column_layout = QVBoxLayout(self.column)
         self.column_layout.setContentsMargins(16, 12, 16, 12)
         self.column_layout.setSpacing(10)
-        self.column_layout.addStretch(1)
+        self.column_layout.addStretch(0)                # top stretch (1 in the centred empty state)
+        self.input_slot = QWidget()                     # holds the input row in the centred empty state
+        self.input_slot_layout = QVBoxLayout(self.input_slot)
+        self.input_slot_layout.setContentsMargins(0, 6, 0, 0)      # ~16 px under the chips with the spacing
+        self.column_layout.addWidget(self.input_slot)
+        self.column_layout.addStretch(1)                # bottom stretch
+        outer = QWidget()
+        ov = QHBoxLayout(outer)
+        ov.setContentsMargins(SIDE_MARGIN, 0, SIDE_MARGIN, 0)
+        ov.addStretch(1)
+        ov.addWidget(self.column, 100)
+        ov.addStretch(1)
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(True)
-        self.scroll.setWidget(self.column)
+        self.scroll.setWidget(outer)
         self.scroll.setFrameShape(QFrame.NoFrame)
         self.scroll.verticalScrollBar().rangeChanged.connect(self._scroll_down)
         self.thinking_label = QLabel()
@@ -550,11 +568,26 @@ class ChatPage(QWidget):
                                       "SU2, CGNS); you can also drop a file on the chat")
         self.attach_button.clicked.connect(self.pick_file)
         self.setAcceptDrops(True)
-        row = QHBoxLayout()
-        row.setContentsMargins(16, 4, 16, 12)
+        # the input row (Attach + input + Send): ONE widget, moved between the centre of an empty chat and the dock at
+        # the bottom of a conversation, so its signals are connected once and its text and focus stay
+        self.input_bar = QWidget()
+        self.input_bar.setObjectName("chatinputbar")
+        row = QHBoxLayout(self.input_bar)
+        row.setContentsMargins(0, 0, 0, 0)
         row.addWidget(self.attach_button, 0, Qt.AlignBottom)
         row.addWidget(self.input, 1)
         row.addWidget(self.send_button, 0, Qt.AlignBottom)
+        self.dock = QWidget()                           # the bottom dock: centred, as wide as the message column
+        dock_row = QHBoxLayout(self.dock)
+        dock_row.setContentsMargins(SIDE_MARGIN, 4, SIDE_MARGIN, 12)
+        self.dock_inner = QWidget()
+        self.dock_inner.setMaximumWidth(COLUMN_WIDTH)
+        self.dock_layout = QVBoxLayout(self.dock_inner)
+        self.dock_layout.setContentsMargins(16, 0, 16, 0)
+        dock_row.addStretch(1)
+        dock_row.addWidget(self.dock_inner, 100)
+        dock_row.addStretch(1)
+        self.centred = None                             # set_centred decides on the first sync_cards
         talk = QWidget()
         tv = QVBoxLayout(talk)
         tv.setContentsMargins(0, 6, 0, 0)
@@ -564,7 +597,7 @@ class ChatPage(QWidget):
         tv.addWidget(hv)
         tv.addWidget(self.scroll, 1)
         tv.addWidget(self.thinking_bar)
-        tv.addLayout(row)
+        tv.addWidget(self.dock)
 
         # the Results panel (made when first needed: it holds VTK views)
         self.results_page = None
@@ -976,13 +1009,39 @@ class ChatPage(QWidget):
             card.holder = holder
             if m.kind == "result" and (m.data.get("check") or (m.data.get("record") or {}).get("check")):
                 holder.hide()           # the automatic mesh check's run: one line under the answer, not a card
-            self.column_layout.insertWidget(self.column_layout.count() - 1, holder)
+            self.column_layout.insertWidget(self.column_layout.indexOf(self.input_slot), holder)
             self.cards.append((m, card))
             card.fit(self.available_width())
+        self.set_centred(self.is_empty_chat())
+
+    def is_empty_chat(self) -> bool:
+        """A new chat, or one with no message of the user yet (only the welcome or project card)."""
+        return self.session is None or not any(m.role == "user" for m in self.session.messages)
+
+    def set_centred(self, on):
+        """The centred empty state (input under the welcome card, all in the middle) or the conversation (input docked
+        at the bottom). The same input widget moves: its text and the keyboard focus are kept."""
+        on = bool(on)
+        if on == self.centred:
+            return
+        focused = self.input.hasFocus()
+        self.centred = on
+        if on:
+            self.dock_layout.removeWidget(self.input_bar)
+            self.input_slot_layout.addWidget(self.input_bar)
+        else:
+            self.input_slot_layout.removeWidget(self.input_bar)
+            self.dock_layout.addWidget(self.input_bar)
+        self.input_slot.setVisible(on)
+        self.dock.setVisible(not on)
+        self.column_layout.setStretch(0, 1 if on else 0)          # the top stretch: centred vertically or from the top
+        self.input_bar.show()
+        if focused:
+            self.input.setFocus()
 
     def available_width(self) -> int:
-        """[px] width a card may use: the scroll area minus the column's margins."""
-        return max(320, self.scroll.viewport().width() - 40)
+        """[px] width a card may use: the centred column (at most COLUMN_WIDTH) minus its margins."""
+        return max(320, min(COLUMN_WIDTH, self.scroll.viewport().width() - 2 * SIDE_MARGIN) - 40)
 
     def refit(self):
         width = self.available_width()
@@ -1165,16 +1224,35 @@ class ChatInput(QPlainTextEdit):
 
     send = Signal()
 
+    MIN_LINES, MAX_LINES = 3, 8                  # starts 3 lines tall, grows with the text, then scrolls
+
     def __init__(self):
         super().__init__()
-        self.setMaximumHeight(64)
         self.setTabChangesFocus(True)
+        self.textChanged.connect(self.fit_height)
+        self.fit_height()
+
+    def fit_height(self):
+        """Height for the text's lines (wrapped lines count), between MIN_LINES and MAX_LINES."""
+        lines = max(1, int(round(self.document().size().height())))   # QPlainTextDocumentLayout: in lines
+        shown = min(max(lines, self.MIN_LINES), self.MAX_LINES)
+        margins = self.contentsMargins()
+        frame = 2 * self.frameWidth() + margins.top() + margins.bottom() + 2 * int(self.document().documentMargin())
+        self.setFixedHeight(shown * self.fontMetrics().lineSpacing() + frame)
+
+    def resizeEvent(self, event):                # noqa: N802 - Qt name
+        super().resizeEvent(event)               # a new width wraps the text differently
+        self.fit_height()
 
     def keyPressEvent(self, event):              # noqa: N802 - Qt name
         if event.key() in (Qt.Key_Return, Qt.Key_Enter) and not event.modifiers() & Qt.ShiftModifier:
             self.send.emit()
             return
         super().keyPressEvent(event)
+
+
+COLUMN_WIDTH = 800      # [px] the chat column and the input row are at most this wide, centred
+SIDE_MARGIN = 24        # [px] at least this much space left and right of the column
 
 
 def chat_stylesheet(dark: bool) -> str:
