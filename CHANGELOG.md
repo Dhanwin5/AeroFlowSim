@@ -1,10 +1,14 @@
 # Changelog
 
-## 0.5.0 - The AI chat (8 December 2026)
+## 0.5.0 - The AI chat (7 December 2026)
 
 Type what you want to simulate in plain words, approve a plan, and get the numbers, pictures and a plain verdict on whether to trust them, without the workbench. Release notes: docs/release_notes_next.md.
 
 ### fixes from the user's test (7 December 2026)
+
+- The chat's input sits in the middle with the welcome card on a new chat (like the big chat apps) and is docked at
+  the bottom once the conversation starts; messages and input share one centred column (at most 800 px); the input
+  grows with the text up to 8 lines.
 
 - "Continue the run" after Stop carries on from the stopped iteration on the same mesh (as the workbench's Run), never
   re-runs the automatic mesh check, and says "Continued from iteration 300 of run 1"; the stopped run's own mesh check

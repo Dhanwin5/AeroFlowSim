@@ -22,7 +22,10 @@ AeroFlowSim then:
 4. **Answers with the numbers, pictures and "Can you trust it?"**: a plain verdict first ("Ready to use: the drag
    coefficient Cd is reliable on this mesh"), a tick next to every number, the automatic mesh check ("Cd 0.1472; on a
    coarser mesh 0.1482 (0.7 %)"), and every warning with one button that fixes it. Amber or red only when a
-   problem touches a number you asked for.
+   problem touches a number you asked for. Convergence is judged as engineers judge it, by your number: *"Cd settled
+   (0.02 % over the last 600 iterations); the residual stopped at 1e-5, which is usual for this flow"* is green, a
+   steady oscillation shows its band (*"Cd = 0.921 ± 0.004"*), and amber means the number is still moving.
+   *Continue the run* after Stop carries on from where it stopped.
 5. **Lets you look closer without the workbench**: contours, streamlines, Cp along the wall, zoom on the nose,
    exports (PNG, CSV, VTU, Tecplot), a report, and a full Results panel next to the chat. *Open in workbench* is
    always there, never needed.
