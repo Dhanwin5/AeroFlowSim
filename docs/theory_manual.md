@@ -2794,6 +2794,23 @@ with the weak oblique-shock angle $\beta$ from the $\theta$-$\beta$-$M$ relation
 $T_0 = T (1 + \tfrac{\gamma - 1}{2} M^2)$ is an upper bound of the real nose temperature, because dissociation of the air
 absorbs energy (Anderson, Hypersonic and High-Temperature Gas Dynamics, 2006, ch. 14); this version models none of it.
 
+**15. Shape families** (`chat/families.py`, `shapes/car_profile.py`, `ahmed_body.py`, `airship.py`, 6 Dec 2026).
+The words (or a model choosing one name from the list) pick a family; its shapes are the shape library's exact
+profiles. A car side profile (kinds: the DrivAer car's notchback, fastback and
+estateback, Heft, Indinger & Adams, SAE 2012-01-0168; plus SUV and van) is a polygon of key points $(x/L, y/H)$ with rounded corners: a fillet of radius $r$ at a
+corner of inner angle $\alpha$ has its centre on the bisector at $r/\sin(\alpha/2)$ and touches each side at
+$r/\tan(\alpha/2)$ from the corner (reduced to fit half the shorter side), and the outline is stretched back to exactly
+$L \times H$. The Ahmed body (Ahmed, Ramm & Faltin, SAE 840300, 1984): $L$ = 1044 mm, $H$ = 288 mm, front radius
+100 mm, a rear slant of 222 mm at $\varphi$ (25 deg by default) from $(L - 222\cos\varphi, H)$ to
+$(L, H - 222\sin\varphi)$; width, legs and ground clearance are not part of the 2D body. The airship hull: an ellipse
+$r = R\sqrt{1 - ((x_m - x)/x_m)^2}$ to the widest point $x_m = mL$ and a parabola $r = R(1 - ((x - x_m)/(L - x_m))^2)$
+behind it (zero slope at $x_m$), $R = L/(2f)$, $f$ the fineness ratio. A car on the road is the body template's half domain with the car
+wholly above y = 0 at its ride height: the body is meshed as a closed hole and y = 0 is one symmetry line, which in
+inviscid flow is a slip wall, the same as a road moving with the air. A length in the text scales every length input
+of a shape by $L_\text{asked}/L$ (proportions kept). Measured (5 earlier prompts + "air flow around my car", qwen3:4b
+and qwen3:8b, judged from the pictures): 5 of 6 show the asked thing with either model (cars, rockets, wing sections,
+the ramp intake from the library); the kidney bean has no family and the free drawing was refused (honestly) for both.
+
 Where: `aeroflowsim/chat/` (session.py = the conversation and its Host interface; intent.py, brains.py, plan.py,
 answers.py, trust.py, catalogue.py, store.py, hardware.py, post_commands.py), `gui/chat_logic.py` (cards, no Qt),
 `gui/chat_window.py` (with the Results panel), `gui/local_ai_dialog.py`, `assistant/local_setup.py`. User side: user

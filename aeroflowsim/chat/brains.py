@@ -191,6 +191,23 @@ class LocalBrain(Brain):
 
     can_draw = True
 
+    def pick_family(self, text, names) -> str | None:
+        """ONE family name of the list for the user's words, or None ("none"): the model only chooses, AeroFlowSim
+        draws the family's shapes exactly (chat/families.py)."""
+        layout = {"type": "object", "properties": {"family": {"type": "string", "enum": list(names) + ["none"]}},
+                  "required": ["family"]}
+        meaning = {"car": "a road vehicle (car, van, lorry)", "airship": "an airship, blimp or balloon-like hull",
+                   "wing": "a wing or airfoil section (aircraft, glider, bird)",
+                   "missile": "a rocket, missile, bullet or projectile"}
+        listing = "; ".join(f"{n} = {meaning.get(n, n)}" for n in names)
+        messages = [{"role": "system", "content": "Is the user's object one of these families? " + listing
+                     + ". Answer the family's name ONLY if the object really is one of them; for anything else (food, "
+                     "animals, buildings, everyday things, other machines) answer \"none\"."},
+                    {"role": "user", "content": str(text)[:500]}]
+        answer = json.loads(self.provider.ask(messages, layout))
+        name = answer.get("family") if isinstance(answer, dict) else None
+        return name if name in names else None
+
     def draw(self, text, k=0, previous=None):
         from aeroflowsim.chat.sketch_form import layout as sketch_layout
         return self.provider.ask(self.draw_messages(text, k, previous), sketch_layout(), answer_tokens=DRAW_TOKENS)
@@ -233,6 +250,15 @@ class FixedBrain(Brain):
         return parse(answer if isinstance(answer, str) else json.dumps(answer))
 
     can_draw = True
+
+    def pick_family(self, text, names):
+        """Tests: the next answer if it is a family name (or "none"); a sketch form is left for draw()."""
+        answer = self.answers[0]
+        if not isinstance(answer, str) or answer not in list(names) + ["none"]:
+            return None
+        if len(self.answers) > 1:
+            self.answers.pop(0)
+        return answer if answer in names else None
 
     def draw(self, text, k=0, previous=None):
         """Tests: the next answer is a sketch form (a dict or its JSON text)."""

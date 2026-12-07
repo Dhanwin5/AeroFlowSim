@@ -310,9 +310,12 @@ def _sketches(data, _project, _prefs):
     cands = data.get("candidates", [])
     # "Experimental" (the user's decision, 6 Dec 2026): measured, only 2-3 of 15 drawings of the 4B model and 5 of 15
     # of the 8B model were usable, so the card says so in its title.
-    view = CardView("app", "sketches", title=f"Experimental: {len(cands)} drawings to choose from",
-                    lines=[data.get("text", "")])
-    for k, c in enumerate(cands):
+    if data.get("family"):                      # exact shapes of a family (chat/families.py): not experimental
+        title = "Your shape" if data.get("single") else f"Pick a shape: {len(cands)} to choose from"
+    else:
+        title = f"Experimental: {len(cands)} drawings to choose from"
+    view = CardView("app", "sketches", title=title, lines=[data.get("text", "")])
+    for k, c in enumerate(cands if not data.get("single") else []):
         view.lines.append(f"{k + 1}. {c['name']}: {c['length']:.3g} m long, {c['height']:.3g} m high"
                           + (f" (repaired: {'; '.join(c['repaired'])})" if c.get("repaired") else ""))
     if data.get("rejected"):
@@ -321,7 +324,7 @@ def _sketches(data, _project, _prefs):
                     "scene": {"candidates": [{k: c[k] for k in ("name", "length", "height", "outline")} for c in cands]}}
     view.buttons = list(data.get("actions", []))
     view.main_button = False
-    view.feedback, view.about = True, "drawing from words"
+    view.feedback, view.about = True, ("shape families" if data.get("family") else "drawing from words")
     return view
 
 

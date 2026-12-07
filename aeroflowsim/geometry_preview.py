@@ -57,7 +57,9 @@ def _nozzle(profile: WallProfile) -> GeometryPreview:
 def _body(profile, domain) -> GeometryPreview:
     """A ShapeProfile, with the far-field boundary when the case defines one (case.domain)."""
     half = domain is not None and (domain.half or profile.axisymmetric)
-    if half:
+    # a planar body wholly above y = 0 in a half domain (a car on the road): the whole body, y = 0 is the road
+    floating = half and not profile.axisymmetric and profile.bbox[1] > 1e-9 * profile.reference_length
+    if half and not floating:
         chain = profile.upper_half()[0]               # right end on y = 0 ... left end on y = 0
         body = Curve("wall", "wall", chain)
     else:
@@ -75,7 +77,9 @@ def _body(profile, domain) -> GeometryPreview:
             far = np.array([[right, 0.0], [right, h], [left, h], [left, 0.0]]) if half else \
                 np.array([[right, -h], [right, h], [left, h], [left, -h], [right, -h]])
         curves.append(Curve("farfield", "farfield", far))
-        if half:
+        if floating:
+            curves.append(Curve("symmetry", "symmetry", np.array([[left, 0.0], [right, 0.0]])))
+        elif half:
             kind = "axis" if profile.axisymmetric else "symmetry"
             curves.append(Curve(kind, kind, np.array([[left, 0.0], [chain[-1, 0], 0.0]])))
             curves.append(Curve(kind, kind, np.array([[chain[0, 0], 0.0], [right, 0.0]])))

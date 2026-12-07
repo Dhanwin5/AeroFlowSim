@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased - shape families for "draw" and plain sentences (6 December 2026)
+
+- "air flow around my car", "draw a car / model rocket / bird wing / airship": three exact shapes of the family side by
+  side at their usual size (no AI needed; a length in the words scales them); Use 1/2/3, Longer / Shorter / Taller /
+  Lower, "a bit longer", "more like a van", Show the sizes. A model only picks the family for other words.
+- A car is on the road by default: the body template's half domain with the car at its ride height above y = 0
+  (the road, a slip wall; the mesher now meshes a body wholly above the cut as a closed hole); "In free air" is
+  one click; the plan card says which.
+- New shapes (rule 17, tested): car side profile (the DrivAer notchback, fastback and estateback; SUV, van; typical
+  size and ride height per kind), the Ahmed body (published dimensions,
+  25 deg slant) and an airship hull; new shape group "Road vehicles". Free drawing stays for other shapes, labelled
+  experimental.
+- Measured with qwen3:4b and qwen3:8b on 6 prompts, judged from the pictures: 5 of 6 show the asked thing (free
+  drawing before: 2-3 and 5 usable of 15).
+
 ## Unreleased - plain language in the chat (6 December 2026)
 
 - Speeds in words ("the speed of sound", "twice the speed of sound") and with units (km/h, m/s, mph, knots) become the

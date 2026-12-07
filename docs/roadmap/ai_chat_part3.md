@@ -55,7 +55,10 @@ important feature: people in industry test it and will not read the manual.
 2. **Grids of runs** (Decision 2).
 3. **Measure the brains** on Part 2's intents (series, ranges, explanations): the Standard and Large local models, card
    and processor, as in ai_chat.md ledger entry 4; every wrong answer gets a test and a review rule.
-4. **Draw from words, more usable drawings:** measure again (the 5 prompts x 3, both models) after each change; try a
+4. **Shape families, more of them** (Draw from words now picks a family for cars, airships, wings, rockets: 5 of 6
+   prompts right, 6 Dec 2026): a flat plate, a lorry, a train nose, a sailplane; free drawing only outside them. Old
+   item, kept for the free drawing:
+   **Draw from words, more usable drawings:** measure again (the 5 prompts x 3, both models) after each change; try a
    step-by-step form (the model names the parts - nose, body, tail - and AeroFlowSim joins them) and examples in the
    prompt; repairs only where they are mechanical and shown; goal at least 8/15 with the Large model.
 5. **Docs and finish:** user guide, theory 15c, developer guide, gap register, CHANGELOG, roadmap README, the next stage

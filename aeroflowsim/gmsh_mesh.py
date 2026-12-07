@@ -145,7 +145,11 @@ def external_mesh(profile, domain: Domain, settings: GmshSettings) -> Mesh:
         raise ValueError(f"This mesh would have about {estimate:,.0f} cells (limit {MAX_CELLS:,}). Use a larger "
                          "surface cell size or growth rate.")
     symmetry_patch = ("axis" if profile.axisymmetric else "symmetry") if half else None
-    if half:
+    # a planar body wholly above y = 0 in a half domain (a car on the road): the body is a closed hole and the whole
+    # line y = 0 is the symmetry patch, which in inviscid flow is a slip wall - the road
+    floating = half and not profile.axisymmetric and y0 > 1e-9 * profile.reference_length
+    closed = not half or floating
+    if half and not floating:
         chain, corners, refine = profile.upper_half()             # right end on y = 0 ... left end on y = 0
     else:
         chain, corners, refine = profile.points, profile.corners, profile.refine
@@ -155,9 +159,9 @@ def external_mesh(profile, domain: Domain, settings: GmshSettings) -> Mesh:
         """Body (or, with inflation, the top of the layers), far-field boundary and the fluid surface."""
         geo = gmsh.model.geo
         if top is None:
-            body = _add_chain(geo, chain, corners | refine, closed=not half)
+            body = _add_chain(geo, chain, corners | refine, closed=closed)
         else:
-            body = _add_polyline(geo, top, closed=not half)
+            body = _add_polyline(geo, top, closed=closed)
         left, right = body.point_tags[-1], body.point_tags[0]       # half domain: the body's ends on y = 0
         patches = {"wall": ("wall", list(body.curves))}
         if domain.shape == "Circle":
@@ -180,7 +184,13 @@ def external_mesh(profile, domain: Domain, settings: GmshSettings) -> Mesh:
             far_curves = [geo.addLine(a, b) for a, b in pairs]
             far_size = settings.max_size
         patches["farfield"] = ("farfield", far_curves)
-        if half:
+        if floating:                                             # the road: y = 0 from the far field's left
+            road = geo.addLine(outer[-1], outer[0])                  # end to its right end, under the body
+            patches[symmetry_patch] = (symmetry_patch, [road])
+            outer_loop = geo.addCurveLoop(far_curves + [road])
+            body_loop = geo.addCurveLoop(body.curves)
+            surface = geo.addPlaneSurface([outer_loop, body_loop])
+        elif half:
             sym_right = geo.addLine(right, outer[0])                 # body back -> far field (on y = 0)
             sym_left = geo.addLine(outer[-1], left)                  # far field -> body front
             patches[symmetry_patch] = (symmetry_patch, [sym_right, sym_left])
@@ -198,12 +208,12 @@ def external_mesh(profile, domain: Domain, settings: GmshSettings) -> Mesh:
         "generator": "gmsh_external", "shape": profile.name, "axisymmetric": bool(profile.axisymmetric),
         "reference_length": float(profile.reference_length), "reference_area": float(profile.reference_area),
         "body_bbox": [float(x0), float(y0), float(x1), float(y1)], "domain": domain.shape,
-        "half_domain": bool(half),
+        "half_domain": bool(half), "ground": bool(floating),
     }
     # With inflation the layers end on the symmetry line / axis: at the body's back (chain start)
     # they run along +x, at its front (chain end) along -x.
-    ends = ((symmetry_patch, (1.0, 0.0)), (symmetry_patch, (-1.0, 0.0))) if half else None
-    return _run_gmsh(build, settings, profile.axisymmetric, info, closed=not half, ends=ends)
+    ends = ((symmetry_patch, (1.0, 0.0)), (symmetry_patch, (-1.0, 0.0))) if half and not floating else None
+    return _run_gmsh(build, settings, profile.axisymmetric, info, closed=closed, ends=ends)
 
 
 def nozzle_mesh(wall, settings: GmshSettings) -> Mesh:
@@ -318,17 +328,18 @@ def _inflation_cells(settings, wall_length):
 def estimate_external_cells(profile, domain: Domain, settings: GmshSettings) -> int:
     """Rough number of cells (usually within about 30 %) of external_mesh(), without running Gmsh."""
     half = domain.half or profile.axisymmetric
+    floating = half and not profile.axisymmetric and profile.bbox[1] > 1e-9 * profile.reference_length
     share = 0.5 if half else 1.0
     if domain.shape == "Circle":
         area = math.pi * domain.radius**2
     else:
         x0, _, x1, _ = profile.bbox
         area = (x1 - x0 + domain.upstream + domain.downstream) * 2.0 * domain.height
-    area = share * (area - profile.area)
-    perimeter = share * profile.perimeter
+    area = share * area - (profile.area if floating else share * profile.area)
+    perimeter = profile.perimeter if floating else share * profile.perimeter   # a car on the road: all of it
     cells = _band_cells(settings, lambda d: perimeter + share * 2.0 * math.pi * d, area)
     n_refine = int(np.count_nonzero(profile.refine))
-    if half:
+    if half and not floating:
         n_refine = int(np.count_nonzero(profile.upper_half()[2]))
     cells += _refinement_cells(settings, n_refine)
     cells += _inflation_cells(settings, perimeter)

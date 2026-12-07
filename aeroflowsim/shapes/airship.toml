@@ -1,0 +1,51 @@
+# Airship hull: a parametric streamlined body of revolution (elliptic nose, parabolic tail).
+# Source: the profile is this program's own two-piece parametrisation; the fineness ratios (3.5 to 6) and the
+# position of the widest point (0.35 to 0.45 L) are typical airship values for which no published reference was
+# read for this version (gap register).
+# Format of the inputs: see aeroflowsim/schema.py. Lengths in m.
+
+[shape]
+name = "Airship hull"
+group = "Nose cones"
+symmetry = "axisymmetric"
+description = "A streamlined body of revolution: an elliptic nose to the maximum diameter and a parabolic tail to a point. Fineness ratio and the position of the maximum diameter set its shape."
+
+[[input]]
+key = "length"
+label = "Hull length"
+unit = "m"
+type = "float"
+default = 60.0
+min = 0.01
+max = 1000.0
+help = "Nose to tail (a mid-size airship: about 60 m; the reference length)."
+
+[[input]]
+key = "fineness_ratio"
+label = "Fineness ratio L/D"
+unit = "-"
+type = "float"
+default = 4.0
+min = 1.5
+max = 15.0
+help = "Length over the maximum diameter (airships: about 3.5 to 6)."
+
+[[input]]
+key = "max_position"
+label = "Position of the maximum diameter x/L"
+unit = "-"
+type = "float"
+default = 0.4
+min = 0.1
+max = 0.9
+help = "Where the hull is widest, as a fraction of the length from the nose (about 0.35 to 0.45)."
+
+[[input]]
+key = "points"
+label = "Points on the outline"
+unit = "-"
+type = "int"
+default = 120
+min = 20
+max = 2000
+help = "Points describing the hull."

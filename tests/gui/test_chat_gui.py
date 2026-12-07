@@ -449,7 +449,7 @@ def test_draw_from_words_shows_the_three_candidates_and_the_pick_in_the_window(q
     from tests.test_chat import CAR, OGIVE
     page = chat(window)
     page.brain = page.session.brain = FixedBrain([CAR, OGIVE, CAR])
-    type_message(qtbot, page, "draw a car side profile, 4.5 m long")
+    type_message(qtbot, page, "draw a tent outline, 4.5 m long")          # no family: the free drawing
     card = page.card_of("sketches")
     assert card is not None and [b.text() for b in card.buttons][:4] == ["Use 1", "Use 2", "Use 3", "Try again"]
     picture = card.findChild(QLabel, "chatpicture")
@@ -458,3 +458,19 @@ def test_draw_from_words_shows_the_three_candidates_and_the_pick_in_the_window(q
     click(page, "sketches", "Use 2")
     assert window.project.case.name == "geometry_2d"
     assert page.card_of("question").view.lines[0].startswith('"rounded wedge"')
+
+
+def test_the_car_pick_shows_three_pictures_and_the_pick_becomes_the_shape(qtbot, window):
+    """"air flow around my car": three exact car shapes in one picture, Use 3, then the plain speed question."""
+    from PySide6.QtWidgets import QLabel
+    page = chat(window)
+    type_message(qtbot, page, "air flow around my car")
+    card = page.card_of("sketches")
+    assert card.view.title.startswith("Pick a shape") and window.project is None
+    label = card.findChild(QLabel, "chatpicture")
+    assert label is not None and label.pixmap() is not None and not label.pixmap().isNull()
+    click(page, "sketches", "Use 3")
+    assert window.project.values["car_profile.kind"] == "Estateback"
+    assert page.card_of("question").view.lines[0].startswith("How fast does it go?")
+    click(page, "text", "Longer")
+    assert window.project.values["car_profile.length"] == pytest.approx(4.73)       # +130 mm (DrivAerNet++)

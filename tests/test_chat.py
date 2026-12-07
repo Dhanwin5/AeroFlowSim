@@ -1483,7 +1483,7 @@ def test_a_drawing_the_kernel_cannot_finish_is_refused_within_the_time_limit(mon
 def test_draw_from_words_shows_three_candidates_then_the_pick_becomes_the_geometry(tmp_path):
     brain = FixedBrain([CAR, OPEN, OGIVE])
     session, host = chat(tmp_path, brain=brain)
-    session.send("draw a car side profile, 4.5 m long, at Mach 0.3")
+    session.send("draw a tent outline, 4.5 m long, at Mach 0.3")      # no family: the free drawing
     card = last(session, "sketches").data
     assert [c["name"] for c in card["candidates"]] == ["car side profile", "rounded wedge"]
     assert "Candidate 2: The outline is open" in card["rejected"][0] and host.project is None   # nothing made yet
@@ -1498,7 +1498,7 @@ def test_draw_from_words_shows_three_candidates_then_the_pick_becomes_the_geomet
     assert ops[-1].type == "sketch_group" and ops[-1].params["points"] == card["candidates"][0]["params"]["points"]
     session.act("enclosure", {"kind": "circle"}, "Circle around it")
     assert p.values["flow_type"].startswith("External")
-    assert any(m.kind == "question" and "please check them" in m.data.get("text", "") for m in session.messages)
+    assert last(session, "plan") is not None                 # the text gave the speed: straight to the plan
 
 
 def test_like_the_second_but_sends_that_form_back_to_the_brain(tmp_path):
@@ -1509,7 +1509,7 @@ def test_like_the_second_but_sends_that_form_back_to_the_brain(tmp_path):
             seen.append((text, previous))
             return super().draw(text, k, previous)
     session, host = chat(tmp_path, brain=Recording([CAR, OGIVE, CAR]))
-    session.send("draw a car side profile, 4.5 m long")
+    session.send("draw a tent outline, 4.5 m long")
     session.send("like the second but a lower roof")
     assert seen[-1][0] == "like the second but a lower roof" and seen[-1][1]["name"] == "rounded wedge"
     assert "changed as asked" in last(session, "sketches").data["text"]
@@ -1517,7 +1517,7 @@ def test_like_the_second_but_sends_that_form_back_to_the_brain(tmp_path):
 
 def test_guided_mode_says_drawing_needs_an_ai_and_offers_the_alternatives(tmp_path):
     session, host = chat(tmp_path)
-    out = session.send("draw a car side profile, 4.5 m long")
+    out = session.send("draw a tent outline, 4.5 m long")
     assert "needs an AI brain" in out[-1].data["text"] and host.project is None
     assert [a["action"] for a in out[-1].data["actions"]] == ["attach_pick", "setup_ai", "workbench_template"]
     session.send("draw a nose cone at Mach 2")                       # a library shape: the exact one, no drawing
@@ -1675,9 +1675,80 @@ def test_supersonic_and_hypersonic_offer_a_speed_first():
     assert typed_speed("fast") is None
 
 
-def test_a_car_gets_a_plain_answer_not_the_docs(tmp_path):
+# ---------------------------------------------------------------------------------- shape families, 6 Dec 2026
+
+def test_air_around_my_car_shows_three_exact_car_shapes_to_pick(tmp_path):
+    """No AI needed: the words pick the car family, AeroFlowSim draws its shapes exactly at their usual size."""
+    from aeroflowsim.gui.chat_logic import card_view
     session, host = chat(tmp_path)
     session.send("air flow around my car")
-    text = last(session, "text").data
-    assert host.project is None and "car" in text["text"].lower()
-    assert [a["label"] for a in text["actions"]][:1] in (["Attach a file"], ["Use 1"])
+    card = last(session, "sketches")
+    assert card.data["family"] and host.project is None                           # nothing made before the pick
+    assert [c["name"] for c in card.data["candidates"]] == ["A saloon (notchback)", "A fastback (sloping roof)",
+                                                           "An estate car (estateback)"]       # the DrivAer three
+    assert [round(c["length"], 2) for c in card.data["candidates"]] == [4.6, 4.6, 4.6]
+    assert card_view(card, None, None).title.startswith("Pick a shape")          # not "Experimental"
+    assert "Show more" in [a["label"] for a in card.data["actions"]]
+    session.act("family_more", {}, "Show more")
+    assert [c["name"] for c in last(session, "sketches").data["candidates"]][:2] == ["An SUV", "A van"]
+    session.act("use_family", {"k": 0}, "Use 1")
+    p = host.project
+    assert p.values["shape"] == "Car side profile" and p.values["car_profile.kind"] == "SUV"
+    assert p.values["car_profile.height"] == 1.7 and session.sources["shape"][0] == "chosen"
+    q = last(session, "question").data                                            # only the speed is missing
+    assert q["text"].startswith("How fast does it go?")
+    assert [c["label"] for c in q["chips"]][:3] == ["Motorway speed (130 km/h)", "Town speed (50 km/h)",
+                                                     "Racing car (300 km/h)"]
+
+
+def test_a_picked_shape_is_adjusted_in_plain_words(tmp_path):
+    session, host = chat(tmp_path)
+    session.send("air flow around my car")
+    session.act("use_family", {"k": 0}, "Use 1")
+    p = host.project
+    session.send("a bit longer")                                  # one DrivAerNet++ step: +130 mm
+    assert p.values["car_profile.length"] == pytest.approx(4.73)
+    assert last(session, "sketches").data["single"]                               # the shape as it is now
+    session.act("family_adjust", {"what": "height", "factor": 1 / 1.1}, "Lower")
+    assert p.values["car_profile.height"] == pytest.approx(1.36)              # -60 mm
+    assert "In free air" in last(session, "plan").data["note"] if any(m.kind == "plan" for m in session.messages)         else True
+    session.send("more like a van")
+    assert p.values["car_profile.kind"] == "Van" and p.values["car_profile.length"] == 5.0
+    session.act("family_sizes", {}, "Show the sizes")
+    assert [f["key"] for f in last(session, "question").data["form"]] == ["car_profile.length", "car_profile.height",
+                                                                         "car_profile.ride_height"]
+
+
+@pytest.mark.parametrize("text, first, length", [
+    ("draw a car side profile, 4.5 m long", "A saloon (notchback)", 4.5),
+    ("draw a model rocket body, 1.2 m long", "A model rocket (ogive nose, body, boat-tail)", 1.2),
+    ("draw a bird wing cross-section (an airfoil), 0.3 m chord", "A bird-like wing (thin, strongly curved: NACA 6409)",
+     0.3),
+    ("draw an airship", "A typical airship", 60.0),
+])
+def test_draw_requests_pick_a_family_scaled_to_the_asked_length(tmp_path, text, first, length):
+    session, host = chat(tmp_path)
+    session.send(text)
+    cands = last(session, "sketches").data["candidates"]
+    assert cands[0]["name"] == first and cands[0]["length"] == pytest.approx(length, rel=1e-3)
+    if "long" in text or "chord" in text:                       # the asked length: every variant has it
+        assert all(c["length"] == pytest.approx(length, rel=1e-3) for c in cands)
+
+
+def test_a_model_only_picks_a_family_and_unknown_things_keep_the_free_drawing(tmp_path):
+    session, host = chat(tmp_path, brain=FixedBrain(["airship"]))
+    session.send("draw a big floating balloon thing")
+    assert last(session, "sketches").data["family"]                               # the model chose the family
+    session2, host2 = chat(tmp_path / "b", brain=FixedBrain(["none", CAR, OGIVE, CAR]))
+    session2.send("draw a kidney bean")
+    assert not last(session2, "sketches").data.get("family")                      # the free drawing (experimental)
+
+
+def test_a_car_is_on_the_road_by_default_and_in_free_air_on_a_click(tmp_path):
+    session, host = chat(tmp_path)
+    session.send("air flow around my car at 130 km/h")
+    session.act("use_family", {"k": 0}, "Use 1")
+    p = host.project
+    assert p.values["half_domain"] and last(session, "plan").data["note"].startswith("On the road")
+    session.act("road", {"on": False}, "In free air instead")
+    assert not p.values["half_domain"] and last(session, "plan").data["note"].startswith("In free air")

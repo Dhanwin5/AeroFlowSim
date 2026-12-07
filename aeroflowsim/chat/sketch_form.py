@@ -435,10 +435,10 @@ def _build_here(params):
 
 
 def wanted_length(text) -> float | None:
-    """A length the user wrote with "long" / "length" ("4.5 m long", "length 300 mm") [m], or None."""
+    """A length the user wrote with "long" / "length" / "chord" ("4.5 m long", "length 300 mm", "0.3 m chord") [m], or None."""
     import re
     low = " ".join(str(text).lower().split())
-    m = re.search(r"(\d+(?:\.\d+)?)\s*(mm|cm|m)\b(?=[^.]{0,20}\blong\b)|(?:length|long)\D{0,12}(\d+(?:\.\d+)?)\s*(mm|cm|m)\b",
+    m = re.search(r"(\d+(?:\.\d+)?)\s*(mm|cm|m)\b(?=[^.]{0,20}\b(?:long|chord)\b)|(?:length|long|chord)\D{0,12}(\d+(?:\.\d+)?)\s*(mm|cm|m)\b",
                   low)
     if m is None:
         return None

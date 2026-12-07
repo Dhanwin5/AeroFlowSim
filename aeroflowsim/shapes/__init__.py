@@ -36,7 +36,7 @@ from aeroflowsim.shapes.profile import ShapeProfile
 SHAPES_DIR = Path(__file__).resolve().parent
 SHAPE_KEY = "shape"          # key of the Shape dropdown in a case's inputs
 SHAPE_GROUP = "Shape"        # heading of the shape inputs in the GUI
-GROUPS = ("Supersonic airfoils", "Subsonic airfoils", "Nose cones", "Blunt bodies", "Nozzles", "Intakes",
+GROUPS = ("Supersonic airfoils", "Subsonic airfoils", "Nose cones", "Blunt bodies", "Road vehicles", "Nozzles", "Intakes",
           "Custom")          # dropdown order
 SYMMETRIES = ("planar", "axisymmetric", "either")
 NOT_SHAPES = {"profile"}     # .py files here that are helpers, not shapes

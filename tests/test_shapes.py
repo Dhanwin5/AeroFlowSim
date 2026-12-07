@@ -26,11 +26,12 @@ def profile(shape, **changes):
     return make_profile({**DEFAULTS, SHAPE_KEY: shape, **{f"{key}.{k}": v for k, v in changes.items()}})
 
 
-NOT_SYMMETRIC = {"Custom coordinates file", "NACA 5-digit airfoil", "Ramp intake (planar)"}
+NOT_SYMMETRIC = {"Custom coordinates file", "NACA 5-digit airfoil", "Ramp intake (planar)", "Car side profile",
+                 "Ahmed body (simplified car)"}          # side views: a roof, not a mirror image
 
 
 def test_registry_finds_every_shape_in_group_order():
-    assert len(SHAPES) == 19                              # + rocket body, nozzle with plenum (5 Dec 2026)
+    assert len(SHAPES) == 22                              # + car side profile, Ahmed body, airship (6 Dec 2026)
     assert {"Wedge", "Diamond airfoil", "NACA 4-digit airfoil", "Circular cylinder", "Conical nose cone",
             "Custom coordinates file"} <= set(SHAPES)       # the first six (the desktop GUI and geometry workspace stages)
     assert SHAPES[-1] == "Custom coordinates file"        # group "Custom" comes last
@@ -215,3 +216,72 @@ def test_the_composite_shapes_are_reached_from_the_chat(tmp_path, text, shape):
     host = HeadlessHost(tmp_path)
     ChatSession(host).send(text)
     assert host.project.case.name == "external_2d" and host.project.values["shape"] == shape
+
+
+# ---- shape families (6 Dec 2026): cars, the Ahmed body, an airship -------------------------------------------------
+
+def test_a_car_kind_brings_its_typical_size_unless_one_is_typed():
+    assert np.ptp(profile("Car side profile", kind="SUV").points, axis=0)[1] == pytest.approx(1.70)
+    assert np.ptp(profile("Car side profile", kind="Van").points, axis=0) == pytest.approx([5.0, 1.95])
+    assert np.ptp(profile("Car side profile", kind="Van", height=2.4).points, axis=0)[1] == pytest.approx(2.4)
+
+
+@pytest.mark.parametrize("kind", ["Notchback", "Fastback", "Estateback", "SUV", "Van"])
+def test_car_side_profiles_are_closed_counter_clockwise_and_sized(kind):
+    p = profile("Car side profile", kind=kind, length=4.5, height=1.5)
+    size = np.ptp(p.points, axis=0)
+    assert size[0] == pytest.approx(4.5, rel=1e-6) and size[1] == pytest.approx(1.5, rel=1e-6)
+    assert signed_area(p.points) > 0 and count_self_intersections(p.points) == 0
+    assert p.reference_length == 4.5 and p.reference_area == pytest.approx(1.5) and "free air" in p.warnings[0]
+    with pytest.raises(ValueError, match="longer than it is tall"):
+        profile("Car side profile", kind=kind, length=1.0, height=2.0)
+
+
+def test_the_ahmed_body_has_its_published_dimensions():
+    """Ahmed, Ramm & Faltin 1984: 1044 x 288 mm, front radius 100 mm, 222 mm slant at 25 deg."""
+    p = profile("Ahmed body (simplified car)")
+    size = np.ptp(p.points, axis=0)
+    assert size[0] == pytest.approx(1.044) and size[1] == pytest.approx(0.288)
+    slant_end = (1.044, 0.288 - 0.222 * math.sin(math.radians(25)))
+    slant_start = (1.044 - 0.222 * math.cos(math.radians(25)), 0.288)
+    for corner in (slant_end, slant_start):
+        assert np.min(np.hypot(*(p.points - corner).T)) < 1e-9          # sharp corners at the slant's ends
+    front = p.points[p.points[:, 0] < 0.1]
+    assert front[:, 0].min() == pytest.approx(0.0) and np.all(np.hypot(*(front - (0.1, 0.188)).T)[front[:, 1] > 0.188]
+                                                                <= 0.1 + 1e-9)     # the rounded nose (R = 100 mm)
+    half = profile("Ahmed body (simplified car)", scale=0.5)
+    assert np.ptp(half.points, axis=0)[0] == pytest.approx(0.522)
+
+
+def test_the_airship_hull_is_widest_where_asked():
+    p = profile("Airship hull", length=60.0, fineness_ratio=4.0, max_position=0.4)
+    upper = p.points[p.points[:, 1] >= 0]
+    assert upper[:, 1].max() == pytest.approx(7.5, rel=1e-3)                    # D = L / 4
+    assert upper[np.argmax(upper[:, 1]), 0] == pytest.approx(24.0, abs=0.6)    # at 0.4 L
+    assert p.reference_area == pytest.approx(math.pi * 7.5**2) and p.axisymmetric
+
+
+def test_a_rounded_corner_is_tangent_to_both_sides():
+    from aeroflowsim.shapes.rounding import rounded_polygon
+    square = [(0, 0), (1, 0), (1, 1), (0, 1)]
+    pts, corners = rounded_polygon(square, [0.0, 0.2, 0.0, 0.0])
+    arc = pts[1:-2]                                                          # the rounded corner at (1, 0)
+    assert np.allclose(np.hypot(*(arc - (0.8, 0.2)).T), 0.2)                # on the circle of radius 0.2
+    assert arc[0] == pytest.approx((0.8, 0.0)) and arc[-1] == pytest.approx((1.0, 0.2))
+    assert corners[0] and not corners[1]
+
+
+def test_a_car_on_the_road_is_meshed_with_the_gap_under_it(tmp_path):
+    """Half domain + a body wholly above y = 0: the body is a closed hole, y = 0 the road (symmetry = slip wall)."""
+    from aeroflowsim.project import Project
+    p = Project.create("cases/external_2d", tmp_path / "car.afsproj")
+    p.set_value("shape", "Car side profile")
+    p.set_value("half_domain", True)
+    p.set_value("surface_size", 0.01)
+    mesh = p.case.build_mesh(p.params())
+    names = [getattr(x, "name", x) for x in mesh.patches]
+    assert sorted(names) == ["farfield", "symmetry", "wall"]
+    c = mesh.cell_centres[:, :2] if hasattr(mesh, "cell_centres") else mesh.cell_centers[:, :2]
+    under = (c[:, 0] > 1.0) & (c[:, 0] < 3.5) & (c[:, 1] > 0.0) & (c[:, 1] < 0.15)
+    assert under.sum() > 20                                            # the 0.15 m gap is meshed
+    assert profile("Car side profile", kind="SUV").points[:, 1].min() == pytest.approx(0.20)   # SUV ride height

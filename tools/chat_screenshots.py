@@ -59,6 +59,12 @@ def main():
         while page.session.running:
             settle(200)
 
+    if "families" in sys.argv[1:]:              # only the shape-family screenshots (the car pick)
+        family_shots(window, page, out, settle)
+        window.runner.shutdown()
+        print("Screenshots in", out)
+        return
+
     if "draw" in sys.argv[1:]:                  # only the Draw-from-words screenshots
         draw_shots(window, page, out, settle)
         window.runner.shutdown()
@@ -172,7 +178,7 @@ def draw_shots(window, page, out, settle):
         window.set_dark(dark, save=False)
         page.new_chat()
         page.brain = page.session.brain = FixedBrain([CAR, hatch, OGIVE])
-        page.send("draw a car side profile, 4.5 m long")
+        page.send("draw a tent outline, 4.5 m long")         # no family: the free drawing (experimental)
         settle(600)
         page.scroll.ensureWidgetVisible(page.card_of("sketches").holder, 0, 20)
         settle(300)
@@ -180,6 +186,25 @@ def draw_shots(window, page, out, settle):
         page.press("use_sketch", {"k": 0}, "Use 1")
         settle(600)
         window.grab().save(str(out / f"chat_draw_picked_{theme}.png"))
+
+
+def family_shots(window, page, out, settle):
+    """The car pick: "air flow around my car" -> three exact car shapes (no AI needed), then the picked one with its
+    Longer / Shorter / Taller / Lower buttons and the plain speed question - light and dark."""
+    for dark in (False, True):
+        theme = "dark" if dark else "light"
+        window.set_dark(dark, save=False)
+        page.new_chat()
+        page.send("air flow around my car")
+        settle(700)
+        page.scroll.ensureWidgetVisible(page.card_of("sketches").holder, 0, 20)
+        settle(300)
+        window.grab().save(str(out / f"chat_car_pick_{theme}.png"))
+        page.press("use_family", {"k": 2}, "Use 3")
+        settle(700)
+        page.scroll.verticalScrollBar().setValue(page.scroll.verticalScrollBar().maximum())
+        settle(300)
+        window.grab().save(str(out / f"chat_car_picked_{theme}.png"))
 
 
 def trust_states(window, page, out, settle):

@@ -52,7 +52,7 @@ def check(brain_name=None):
         if last is not None and last.kind == "question":
             nxt = "question: " + str(last.data.get("text", ""))[:40]
         elif last is not None and last.kind == "sketches":
-            nxt = "pick a drawing"
+            nxt = ("pick a shape: " + ", ".join(c["name"] for c in last.data["candidates"])) if last.data.get("family")                 else "pick a drawing (experimental)"
         else:
             nxt = last.kind if last is not None else "-"
         source = session.sources.get("mach", ("default", ""))[0] if p is not None else "-"

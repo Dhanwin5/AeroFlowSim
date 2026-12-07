@@ -264,6 +264,7 @@ class ChatSession:
         self.topic_note = ""            # a plain topic's honest note on the plan card (plain_words.topic)
         self.topic_after = ""           # said once after the first result ("the shock wave is ...")
         self.first_text = ""            # the chat's first message (its plain speed words choose the speed buttons)
+        self.family = None              # {"name", "text", "candidates", "picked"}: a shape family's pick (families.py)
         self.drawing = None             # {"text", "candidates": [...]} while the user picks a drawn sketch
         self.repair = None              # the fix of the retry that is running (None: no retry going)
 
@@ -349,6 +350,8 @@ class ChatSession:
         self._add(Message("user", "text", {"text": text}))
         if self.drawing is not None and refines_drawing(text) and not self.running:
             self._draw(self.drawing["text"], refine=text)   # "like the second but a lower roof"
+        elif self.family is not None and not self.running and self._family_words(text):
+            pass                                            # "a bit longer", "more like a van": done
         elif self.project is None:
             self._first(text)
         elif self.running:
@@ -361,13 +364,14 @@ class ChatSession:
     def _first(self, text):
         """The first message of a new chat: choose the template, make the project, read the message."""
         self.first_text = text
-        from aeroflowsim.assistant.plain_words import CAR_WORDS
-        if CAR_WORDS.search(text) and not wants_drawing(text, self.catalogue) and                 cat.choose_template(text, self.catalogue).chosen is None:
-            self.pending_text = text
-            self.say("Car shapes (saloon, hatchback, SUV, van) are not in the shape library yet. For now: attach a "
-                     "drawing or CAD file of your car's side, or pick a shape of the library.",
-                     actions=[action("Attach a file", "attach_pick", template="geometry_2d"),
-                              action("Pick a shape", "template", name="external_2d")])
+        from aeroflowsim.chat import families as fam
+        family = fam.match(text)
+        low = " ".join(text.lower().split())
+        drawing = any(re.search(rf"\b{w}\b", low) for w in DRAW_WORDS)          # "draw ...", "sketch ..."
+        if family is None and wants_drawing(text, self.catalogue):  # unknown words: the brain may pick a family
+            family = self._brain_family(text)
+        if family is not None and (drawing or family.name in ("car", "airship")):   # a car: always pick its shape
+            self._family(text, family)
             return
         if wants_drawing(text, self.catalogue):
             self._draw(text)
@@ -472,6 +476,8 @@ class ChatSession:
                            "ranged": bool(intent.series.get("ranged"))}
             self.sources[intent.series["field"]] = ("text", "series: " + ", ".join(intent.series["texts"]))
         if rows:
+            if self.family is not None and self.family.get("picked") is not None:
+                rows = [r for r in rows if r.name != "shape" and "." not in r.name]   # the picked shape stays
             values = {r.name: r.new for r in rows}
             for r in rows:
                 self.sources[r.name] = ("text", r.reason if (not brain.from_model or r.name in rescued)
@@ -607,6 +613,12 @@ class ChatSession:
                 f"{beta:.0f} deg to the flow (oblique-shock theory for a {angle:g} deg wedge at Mach {mach:g}); ask "
                 "\"show me the pressure\" after the run to see it.")
 
+    def _moves(self) -> str:
+        """"go" for a car (it drives), "fly" for everything else."""
+        from aeroflowsim.assistant.plain_words import CAR_WORDS
+        car = (self.family or {}).get("name") == "car" or bool(CAR_WORDS.search(self.first_text or ""))
+        return "go" if car else "fly"
+
     def _speed_choices(self):
         """The plain speed buttons: the text's own hint first ("Model rocket (about 100 m/s)"), then Mach 1 and 2."""
         from aeroflowsim.assistant.plain_words import SPEED_OPTIONS, sound_speed, speed_hint
@@ -615,7 +627,13 @@ class ChatSession:
         T = p.values.get("T_inf") if isinstance(p.values.get("T_inf"), (int, float)) else 288.15
         options = []
         hint = speed_hint(self.first_text or "")
-        for label, mach, speed in ([hint] if hint else []) + SPEED_OPTIONS:
+        offered = SPEED_OPTIONS
+        if self.family is not None:
+            from aeroflowsim.chat.families import by_name
+            family = by_name(self.family["name"])
+            hint = family.speed or hint
+            offered = family.speeds or SPEED_OPTIONS        # a car: road speeds, never "the speed of sound"
+        for label, mach, speed in ([hint] if hint else []) + list(offered):
             value = mach if mach is not None else round(speed / sound_speed(gas, T), 4)
             if all(abs(o[1] - value) > 1e-9 for o in options):
                 options.append((label, value))
@@ -625,7 +643,8 @@ class ChatSession:
         """Ask the key inputs the first message did not give (buttons for gases and choices, a form for numbers). A
         missing speed is asked in plain words: "How fast does it fly?" with buttons and a box for "300 km/h"."""
         p = self.project
-        keys = [q for q in cat.key_inputs(p.case, p.values) if q.name not in given]
+        keys = [q for q in cat.key_inputs(p.case, p.values) if q.name not in given
+                and self.sources.get(q.name, ("",))[0] not in ("chosen", "rule")]   # a pick or a rule: decided
         asked = self.catalogue[p.case.name].ask if p.case.name in self.catalogue else None
         if asked is not None:       # only what is truly missing (chat.toml "ask"); the rest: defaults on the plan card
             keys = [q for q in keys if q.name in asked]
@@ -636,13 +655,13 @@ class ChatSession:
         keys = [q for q in keys if q.name != "mach"]
         if speed and not keys:                          # only the speed is missing: one plain question
             self._add(Message("app", "question", {
-                "text": "How fast does it fly? (or type a speed: 300 km/h, 90 m/s, 200 mph, Mach 1.5)",
+                "text": f"How fast does it {self._moves()}? (or type a speed: 300 km/h, 90 m/s, 200 mph, Mach 1.5)",
                 "choices": [], "form": [{"key": "speed", "label": "Type a speed", "unit": "", "value": ""}],
                 "chips": self._speed_choices() + [action("Use this speed", "fill", form=True)]}))
             return
         chips, form = [], []
         if speed:
-            chips.append({"key": "mach", "label": "How fast does it fly?", "current": "",
+            chips.append({"key": "mach", "label": f"How fast does it {self._moves()}?", "current": "",
                           "options": self._speed_choices()})
             form.append({"key": "speed", "label": "Or type a speed", "unit": "", "value": ""})
         for q in keys:
@@ -727,6 +746,18 @@ class ChatSession:
             self._edge_type(args.get("edge"), args.get("type"))
         elif name == "edges_done":
             self._edges_done()
+        elif name == "use_family":
+            self._use_family(int(args.get("k", 0)))
+        elif name == "family_more":
+            self._family(self.family["text"], None, more=True)
+        elif name == "family_adjust":
+            self._family_adjust(args.get("what"), float(args.get("factor", 1.0)))
+        elif name == "road":
+            self._road(bool(args.get("on")))
+        elif name == "family_sizes":
+            self._family_sizes()
+        elif name == "draw_free":
+            self._draw(args.get("text") or (self.family or {}).get("text") or self.pending_text or "")
         elif name == "use_sketch":
             self._use_sketch(int(args.get("k", 0)))
         elif name == "draw_again":
@@ -1811,6 +1842,195 @@ class ChatSession:
                      "second but a lower roof\"). Drawing from words is experimental: these are rough shapes from "
                      "a language model, and many are not usable yet. For a real design attach your CAD file."),
             "candidates": candidates, "rejected": rejected, "actions": actions}))
+
+    # ------------------------------------------------------------------------------ shape families (families.py)
+
+    def _brain_family(self, text):
+        """A model picks ONE family name for words the table does not know ("a zeppelin-like thing"), or none."""
+        from aeroflowsim.chat import families as fam
+        pick = getattr(self.brain, "pick_family", None)
+        if pick is None or not getattr(self.brain, "can_draw", False):
+            return None
+        try:
+            name = self.host.run_brain(lambda: pick(text, [f.name for f in fam.FAMILIES]))
+        except Exception:           # noqa: BLE001 - no answer: the free drawing as before
+            return None
+        return fam.by_name(name)
+
+    def _family(self, text, family, more=False):
+        """Three exact shapes of the family side by side, labelled in plain words, at their usual size."""
+        from aeroflowsim.chat import families as fam
+        if family is None:
+            family = fam.by_name(self.family["name"])
+        variants = fam.ordered(family, text)
+        if more:
+            shown = [c["name"] for c in self.family["candidates"]]
+            variants = [v for v in family.variants if v.label not in shown][:3] or variants
+        from aeroflowsim.chat.sketch_form import wanted_length
+        candidates = fam.card_candidates(variants, wanted_length(text))       # "4.5 m long": every shape that long
+        self.family = {"name": family.name, "text": text, "candidates": candidates, "picked": None}
+        actions = [action(f"Use {k + 1}", "use_family", k=k) for k in range(len(candidates))]
+        if len(family.variants) > 3:
+            actions.append(action("Show more", "family_more"))
+        actions += [action("Draw it freely instead (experimental)", "draw_free", text=text),
+                    action("Attach a file instead", "attach_pick", template="geometry_2d")]
+        self._add(Message("app", "sketches", {
+            "family": True,
+            "text": (f"{len(candidates)} {family.name} shapes to choose from, drawn exactly by AeroFlowSim at their "
+                     "usual size (you never need a number). Pick one; then say \"a bit longer\", \"more like a "
+                     "van\" or use the buttons." + (f" {family.note}" if family.note else "")),
+            "candidates": candidates, "rejected": [], "actions": actions}))
+
+    def _use_family(self, k):
+        """The picked variant becomes the body template's shape (its inputs from the shape library), then the text is
+        read for the rest (the speed is asked if it is not given)."""
+        if self.family is None or not 0 <= k < len(self.family["candidates"]):
+            self.say("That shape is no longer here: describe it again.", level="warning")
+            return
+        chosen = self.family["candidates"][k]
+        text = self.family["text"]
+        if self.project is not None:
+            self.say("A new shape starts a new simulation: one chat holds one.",
+                     actions=[action("New chat", "new_chat", text=text)])
+            return
+        t = self.catalogue["external_2d"]
+        label = re.sub(r"^(?:a|an|the)\s+", "", chosen["name"], flags=re.I)
+        project = self.host.create_project(str(t.case.folder), project_name(label[:1].upper() + label[1:], t.title))
+        self.log = ChatLog(project.folder)
+        for m in self.messages:
+            if m.kind != "progress":
+                self.log.append(m)
+        values = {k2: v for k2, v in chosen["values"].items() if k2 in project.values}
+        self.host.apply_inputs(values, f"Chat: {chosen['name']}")
+        for key in values:
+            self.sources[key] = ("chosen", chosen["name"])
+        self.family["picked"] = k
+        from aeroflowsim.chat.families import by_name
+        self.topic_note = by_name(self.family["name"]).note        # on the plan card: free air, no road
+        if values.get("shape") == "Car side profile" and "half_domain" in project.values:
+            self._road(True, say=False)                            # a car: on the road by default
+        self.say(f"{chosen['name']} is the shape now ({chosen['length']:.3g} m x {chosen['height']:.3g} m), saved as "
+                 f"the project \"{project.name}\". Change it with the buttons or in words (\"a bit longer\").",
+                 actions=self._family_chips())
+        self._read(text, first=True)
+
+    ROAD_NOTE = ("On the road: the road is the line y = 0 under the car, a slip wall (in inviscid flow the same as a "
+                 "road moving with the air, as in a wind tunnel's moving belt); the gap under the car is its ride "
+                 "height. No wheels.")
+    FREE_NOTE = ("In free air: no road and no wheels, so it shows the flow around the shape, not the drag of a car on "
+                 "a road.")
+
+    def _road(self, on, say=True):
+        """A car on the road (the body template's half domain: its cut at y = 0 is the road) or in free air."""
+        p = self.project
+        if p is None or "half_domain" not in p.values:
+            return
+        if p.values.get("half_domain") != on:
+            self.host.apply_inputs({"half_domain": bool(on)}, "Chat: " + ("on the road" if on else "in free air"))
+        self.sources["half_domain"] = ("chosen", "on the road" if on else "in free air")
+        self.topic_note = self.ROAD_NOTE if on else self.FREE_NOTE
+        if say:
+            self.say(self.topic_note, actions=[action("In free air instead" if on else "On the road instead", "road",
+                                                      on=not on)])
+            kinds = [m.kind for m in self.messages]
+            if max((i for i, k2 in enumerate(kinds) if k2 == "plan"), default=-1) >                     max((i for i, k2 in enumerate(kinds) if k2 == "question"), default=-1):
+                self._plan()
+
+    def _family_chips(self):
+        from aeroflowsim.chat import families as fam
+        family = fam.by_name(self.family["name"])
+        chips = []
+        for label in fam.CHIPS:
+            what, factor = fam.ADJUST[label.lower()]
+            if getattr(family, what):
+                chips.append(action(label, "family_adjust", what=what, factor=factor))
+        if self.project is not None and self.project.values.get("shape") == "Car side profile":
+            on = bool(self.project.values.get("half_domain"))
+            chips.append(action("In free air instead" if on else "On the road instead", "road", on=not on))
+        return chips + [action("Show the sizes", "family_sizes")]
+
+    def _family_words(self, text) -> bool:
+        """"a bit longer", "make it lower", "more like a van": applied to the picked shape. True when done."""
+        from aeroflowsim.chat import families as fam
+        if self.family.get("picked") is None or self.project is None:
+            return False
+        family = fam.by_name(self.family["name"])
+        other = fam.variant_named(family, text) if re.search(r"\b(?:like|instead|rather)\b", text, re.I) else None
+        if other is not None:
+            values = {k: v for k, v in fam.values_of(other).items() if k in self.project.values}
+            self.host.apply_inputs(values, f"Chat: {other.label}")
+            for key in values:
+                self.sources[key] = ("chosen", other.label)
+            self._family_shown(f"{other.label} now.")
+            return True
+        found = fam.adjustment(text)
+        if found is None:
+            return False
+        self._family_adjust(*found)
+        return True
+
+    def _family_adjust(self, what, factor):
+        """Longer / Shorter / Taller / Lower: the family's length or height input times the factor (10 % a step)."""
+        from aeroflowsim.chat import families as fam
+        if self.family is None or self.project is None:
+            return
+        family = fam.by_name(self.family["name"])
+        key = getattr(family, what or "", "")
+        if not key or key not in self.project.values:
+            self.say("This shape has no such size to change; Show the sizes lists what it has.",
+                     actions=[action("Show the sizes", "family_sizes")])
+            return
+        if what == "height" and family.height_inverse:
+            factor = 1.0 / factor                       # a fineness ratio: taller = smaller L / D
+        q = next(p for p in self.project.case.parameters() if p.name == key)
+        old = float(self.project.values[key])
+        if what in family.steps and old > 0:            # absolute steps (a car: the DrivAerNet++ bounds)
+            up, down = family.steps[what]
+            twice = abs(factor - 1.0) > 0.15            # "a lot longer"
+            new = old + (up if factor > 1 else down) * (2 if twice else 1)
+        else:
+            new = old * factor
+        if q.max is not None:
+            new = min(new, q.max)
+        if q.min is not None:
+            new = max(new, q.min)
+        self.host.apply_inputs({key: round(new, 6)}, f"Chat: {what} x {factor:.3g}")
+        self.sources[key] = ("chosen", f"{what} x {factor:.3g}")
+        self._family_shown(f"{'Longer' if what == 'length' and factor > 1 else 'Shorter' if what == 'length' else 'Taller' if factor > 1 else 'Lower'}: "
+                           f"{q.label} {value_text(q, new, self.host.units)[0]} {value_text(q, new, self.host.units)[1]}.")
+
+    def _family_shown(self, text):
+        """The picked shape as it is now (one exact picture), then the plan if one was shown already."""
+        from aeroflowsim.chat import families as fam
+        p = self.project
+        shape = p.values.get("shape")
+        pts, length, height = fam.outline(shape, {k: v for k, v in p.values.items()})
+        self._add(Message("app", "sketches", {
+            "family": True, "single": True, "text": text,
+            "candidates": [{"name": shape, "length": length, "height": height, "outline": pts.round(6).tolist()}],
+            "rejected": [], "actions": self._family_chips()}))
+        kinds = [m.kind for m in self.messages]
+        last_plan = max((i for i, k2 in enumerate(kinds) if k2 == "plan"), default=-1)
+        last_question = max((i for i, k2 in enumerate(kinds) if k2 == "question"), default=-1)
+        if last_plan > last_question:
+            self._plan()
+
+    def _family_sizes(self):
+        """The picked shape's sizes as a form (edit them, then Use these values)."""
+        p = self.project
+        if p is None:
+            return
+        shape = p.values.get("shape")
+        from aeroflowsim.shapes import find_shapes
+        prefix = next((stem for stem, s in find_shapes().items() if getattr(s, "name", None) == shape), "")
+        form = []
+        for q in p.case.parameters():
+            if q.name.startswith(prefix + ".") and q.is_number and q.type == "float":
+                text, unit = value_text(q, p.values.get(q.name), self.host.units)
+                form.append({"key": q.name, "label": q.label, "unit": unit, "value": text})
+        self._add(Message("app", "question", {"text": f"The sizes of the {shape.lower()} (change any, then Use these "
+                                                      "values):", "choices": [], "form": form,
+                                              "chips": [action("Use these values", "fill", form=True)]}))
 
     def _use_sketch(self, k):
         """The picked candidate becomes the geometry of a geometry_2d project (one sketch operation: editable in the

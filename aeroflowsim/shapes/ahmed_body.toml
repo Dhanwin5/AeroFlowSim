@@ -1,0 +1,28 @@
+# Ahmed body (Ahmed, Ramm & Faltin, SAE 840300, 1984): the standard simplified car, 2D side view.
+# Format of the inputs: see aeroflowsim/schema.py. Angles in degrees.
+
+[shape]
+name = "Ahmed body (simplified car)"
+group = "Road vehicles"
+symmetry = "planar"
+description = "The Ahmed body of road-vehicle aerodynamics (published dimensions: 1044 x 288 mm, front radius 100 mm, 222 mm rear slant), side view. A 2D body in a free stream: no width, legs or ground."
+
+[[input]]
+key = "slant_angle"
+label = "Rear slant angle"
+unit = "deg"
+type = "float"
+default = 25.0
+min = 0.0
+max = 40.0
+help = "Angle of the rear slant to the roof (Ahmed et al. measured 0 to 40 deg; 25 deg is the classic case)."
+
+[[input]]
+key = "scale"
+label = "Scale"
+unit = "-"
+type = "float"
+default = 1.0
+min = 0.01
+max = 100.0
+help = "Multiplies every length (1 = the published size, 1044 mm long)."

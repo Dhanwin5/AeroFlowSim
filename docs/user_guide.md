@@ -215,7 +215,20 @@ more (**Run anyway**). The pictures are a slice through the body and the walls c
   your message for an axisymmetric geometry.
 Nothing comes in without your click or drop; text in a file (boundary or layer names) is only used as names.
 
-**Draw from words** (experimental; needs a local or online AI). Many drawings are not usable yet (measured: 2-3 of
+**Shapes from plain words.** `air flow around my car`, `draw a car`, `draw a model rocket`, `draw a bird wing`,
+`draw an airship`: the chat shows three shapes of that family side by side, drawn exactly by AeroFlowSim at their usual
+size: the three rear shapes of the DrivAer generic car, the reference of car aerodynamics (*A saloon (notchback)*,
+*A fastback*, *An estate car*); more with **Show more**: an SUV, a van and the Ahmed body (the simple test car). No AI is needed and you never need a number; a length in your words (`4.5 m long`, `0.3 m chord`) scales them.
+**Use 1 / 2 / 3** makes it the shape; then **Longer**, **Shorter**, **Taller**, **Lower** (a car: one step
+is the range of the DrivAerNet++ variants, +130 / -60 mm in length, +90 / -60 mm in roof height), or in words `a bit longer`,
+`a lot lower`, `more like a van`; **Show the sizes** lists its numbers to edit. A car is asked "How fast does it go?"
+with road speeds (motorway 130 km/h, town 50 km/h, racing 300 km/h). The car shapes are 2D side views in a free stream
+(no wheels; on the road by default: the road is the line under the car, a slip wall, the car at its ride height above it; **In free air instead** is one click; the plan card says which): they show the flow around the shape, not the drag of a car on a road. Families: cars (notchback,
+fastback, estateback, SUV, van, Ahmed body), airships, wing sections (NACA 6409 bird-like, 4412 glider, 0012 symmetric), rockets
+and bullets. With a local or online AI, other words for these ("a big floating balloon thing") are matched by the AI,
+which only chooses the family, never draws.
+
+**Draw from words, freely** (experimental; needs a local or online AI), for a shape outside the families (`draw a kidney bean`). Many drawings are not usable yet (measured: 2-3 of
 15 with the Standard model, 5 of 15 with the Large one); for a real design attach your CAD or coordinates file. `draw a car side profile, 4.5 m long`: the AI fills three
 drawings (lists of drawing steps: lines, arcs, splines, fillets, a mirror for symmetric bodies), AeroFlowSim checks each
 one (closed, not crossing itself, a sensible size, the length you asked for) and builds it with the geometry kernel,

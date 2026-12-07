@@ -304,3 +304,20 @@ Experiments: scratchpad script exp.py (one Project per run via run_project, 4,00
   "rocket" added to external_2d's chat.toml), "nozzle with a plenum" (article-free and "body"-free name variants in
   the Rules reader). A shape library that names a body with several of its shapes counts once when choosing the
   template (the rocket body otherwise outscored "nose cone in 3D").
+
+### Ledger entry 13 (6 Dec 2026): chat polish after the real-AI walk-through (commit 88f30e0)
+* Realistic times on the plan card (measured cost of converged runs), details folded, the mesh check as one line,
+  projects named from the plan, the nozzle default with a 1D chip, questions only for what is missing.
+
+### Ledger entry 14 (6 Dec 2026): plain language (commit df651fa) and shape families
+* Plain words (assistant/plain_words.py): speeds in words and units, plain shape words, topics (shock wave, re-entry),
+  the speed question. tools/plain_language_check.py: 10 sentences read as meant in guided mode and with qwen3:4b.
+* Shape families (chat/families.py): cars (saloon, hatchback, SUV, van, Ahmed body), airship, wing sections, rockets,
+  drawn exactly from the shape library; a model only picks a family (it chose "car" for a kidney bean until its
+  prompt said what each family is and to answer "none" otherwise: then 12 of 12 test words right with both models).
+  Measured on 6 prompts with both models, judged from the pictures: 5 of 6 show the asked thing.
+* Status (7 Dec 2026): both jobs committed on claude/peaceful-swanson-e39f14 (plain language df651fa; shape families,
+  DrivAer car kinds, per-kind size and ride height, on the road / in free air: the commit after it). Chat, GUI chat,
+  shape and assistant tests pass (262); the full fast suite is to be run after the merge into wip/wing-cgrid (the last
+  full run before the DrivAer and road changes: 1775 passed, 4 old free-drawing tests failing, fixed since).
+

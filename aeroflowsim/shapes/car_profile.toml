@@ -1,0 +1,51 @@
+# Car side profile: a simplified 2D side view of a car in free air (no road, no wheels).
+# Sources: the DrivAer generic car's three rear shapes (Heft, Indinger & Adams, SAE 2012-01-0168, 2012; DrivAerNet++,
+# Elrefaie et al. 2024, arXiv 2406.09624, section 3; DrivAerML, Ashton et al. 2024, arXiv 2408.11969; DrivAerStar,
+# arXiv 2510.16857, section 3.1); its 2.786 m wheelbase (DrivAerML) and the DrivAerNet++ car lengths, 4344 to 5210 mm
+# (appendix E.3.1). SUV and van: typical class sizes, no published reference read (AeroSUV, Warner & Emory 2025, is
+# the lead for a later version). Read from the papers' text only; no dataset downloaded.
+# Format of the inputs: see aeroflowsim/schema.py. Lengths in m.
+
+[shape]
+name = "Car side profile"
+group = "Road vehicles"
+symmetry = "planar"
+description = "A simplified 2D side view of a car: the DrivAer generic car's notchback, fastback and estateback rear shapes, an SUV or a van, at the usual size of each. A 2D body in free air: no wheels and no road, so it shows the flow around the shape, not a car on a road."
+
+[[input]]
+key = "kind"
+label = "Car kind"
+type = "choice"
+default = "Notchback"
+options = ["Notchback", "Fastback", "Estateback", "SUV", "Van"]
+help = "Notchback: a saloon with a boot; fastback: the roof slopes to the tail; estateback: an estate car; SUV: tall with a long roof; van: short nose, roof to the rear."
+
+[[input]]
+key = "length"
+label = "Overall length (0 = typical)"
+unit = "m"
+type = "float"
+default = 0.0
+min = 0.0
+max = 100.0
+help = "Front bumper to rear bumper; 0 = typical for the kind (4.6 m; a van 5.0 m). The reference length."
+
+[[input]]
+key = "height"
+label = "Overall height (0 = typical)"
+unit = "m"
+type = "float"
+default = 0.0
+min = 0.0
+max = 50.0
+help = "Underbody to roof; 0 = typical for the kind (1.42 m; estate 1.45 m; SUV 1.70 m; van 1.95 m)."
+
+[[input]]
+key = "ride_height"
+label = "Ride height (0 = typical)"
+unit = "m"
+type = "float"
+default = 0.0
+min = 0.0
+max = 10.0
+help = "Underbody above the road (y = 0); 0 = typical for the kind (0.15 m; SUV 0.20 m; van 0.17 m). Used when the car is on the road (the body template's 'Half domain': its cut at y = 0 is the road)."
