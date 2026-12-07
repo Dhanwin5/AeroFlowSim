@@ -1,7 +1,7 @@
 {
   "name": "aeroflowsim",
   "displayName": "AeroFlowSim",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "description": "Set up, mesh, run and report CFD simulations of nozzles, rocket and CubeSat thrusters and external aerodynamics with the free AeroFlowSim program on your own computer: a skill with the workflow and honesty rules, and the local AeroFlowSim server (no network).",
   "author": {
     "name": "Dhanwin Mehta",
