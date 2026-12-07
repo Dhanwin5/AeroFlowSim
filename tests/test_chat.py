@@ -1803,3 +1803,28 @@ def test_continue_carries_on_from_the_stopped_iteration_without_a_new_check(stop
     assert any("Continued from iteration 300 of run 1" in line for line in card.lines)
     # the stopped run's own check is compared once the continued run has converged
     assert any(t.startswith("Mesh check: ") for t in said)
+
+
+def test_the_mesh_check_skips_a_coefficient_at_noise_level():
+    """Bug 2 (the user's test): a symmetric wedge at alpha 0 gave "Cl -6.677e-05; on a coarser mesh -0.0001572
+    (1.4e+02 %)". Below 1e-3 of the largest coefficient a number is noise: the study uses Cd (the wedge's numbers)."""
+    def record(run, cells, cd, cl, cm, surface):
+        return {"run": run, "status": "converged", "cells": cells, "mesh_inputs": ["surface_size"], "dim": 2,
+                "inputs": {"mach": 2.0, "surface_size": surface},
+                "key_numbers": {"Cd": [cd, "-"], "Cl": [cl, "-"], "Cm": [cm, "-"], "drag": [cd * 283710, "N/m"],
+                                "lift": [cl * 283710, "N/m"]}}
+    runs = [record(1001, 11781, 0.20637749, -0.00015716882, 5.4789975e-05, 0.02),
+            record(1, 18223, 0.20590473, -6.6766061e-05, 0.00010689947, 0.014)]
+    study = mesh_study(runs)
+    assert study["key"] == "Cd" and study["change_percent"] == pytest.approx(0.2296, rel=1e-3)
+    assert mesh_study(runs, asked=["Cl"])["key"] == "Cd"          # asked, but zero: the first number that is not
+    assert mesh_study(runs, asked=["lift"])["key"] == "Cd"         # the same rule for numbers with a unit
+    lifting = [dict(r, key_numbers={**r["key_numbers"], "Cl": [0.25 + i * 1e-3, "-"]}) for i, r in enumerate(runs)]
+    assert mesh_study(lifting, asked=["Cl"])["key"] == "Cl"        # a real lift coefficient is still used
+
+
+def test_the_wedges_mesh_check_line_uses_cd(stopped_wedge):
+    session, _host, n = stopped_wedge
+    line = next(m.data["text"] for m in session.messages[n:] if m.kind == "text"
+                and m.data.get("text", "").startswith("Mesh check: "))
+    assert line.startswith("Mesh check: Drag coefficient Cd ") and "Cl" not in line

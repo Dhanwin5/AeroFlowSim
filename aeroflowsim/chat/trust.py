@@ -63,6 +63,9 @@ def validation_rows(template, report_path=None) -> list:
     return out
 
 
+NOISE = 1e-3    # a number below 1e-3 of the largest of its kind is zero for the mesh study (round-off, not a value)
+
+
 def mesh_study(records, asked=()) -> dict:
     """Mesh independence from the chat's runs: the runs whose inputs differ only in mesh inputs and cell count.
 
@@ -97,11 +100,16 @@ def mesh_study(records, asked=()) -> dict:
         big = max(abs(v) for v in values)
         if big == 0.0:
             return False
-        if numbers[k][1] in ("", "-"):              # a coefficient: zero next to the others (Cl = 1e-17, Cd = 0.9)
-            others = [abs(numbers[o][0]) for o, _t in KEY_RESULTS if o in numbers and numbers[o][0] is not None
-                      and numbers[o][1] in ("", "-")]
-            if others and big < 1e-6 * max(others):
-                return False
+        # Zero next to the numbers of the same kind (coefficients with coefficients, N/m with N/m): below NOISE x the
+        # largest of them it is the solver's round-off and discretisation noise, not a value (7 Dec 2026 user test:
+        # a symmetric wedge at alpha 0 gave Cl -6.7e-5 and -1.6e-4 next to Cd 0.206, "1.4e+02 %").
+        unit = numbers[k][1] if numbers[k][1] not in ("", "-") else "-"
+        same_kind = [o for o, _t in KEY_RESULTS if o in numbers] if unit == "-" else list(numbers)
+        others = [abs(v) for r in runs for o in same_kind
+                  for v in [((r.get("key_numbers") or {}).get(o) or [None, None])[0]]
+                  if v is not None and ((numbers[o][1] if numbers[o][1] not in ("", "-") else "-") == unit)]
+        if others and big < NOISE * max(others):
+            return False
         return True
 
     candidates = ([k for k in numbers if matches(k, asked)] + [k for k, _t in KEY_RESULTS if k in numbers]

@@ -9,6 +9,8 @@ Type what you want to simulate in plain words, approve a plan, and get the numbe
 - "Continue the run" after Stop carries on from the stopped iteration on the same mesh (as the workbench's Run), never
   re-runs the automatic mesh check, and says "Continued from iteration 300 of run 1"; the stopped run's own mesh check
   is compared once the continued run has converged.
+- The mesh check (and the trust card's mesh study) treats a number below 1e-3 of the largest of its kind as zero: a
+  symmetric wedge at alpha 0 is checked on Cd, not on a noise-level Cl ("1.4e+02 %" before).
 
 ### shape families for "draw" and plain sentences (6 December 2026)
 
