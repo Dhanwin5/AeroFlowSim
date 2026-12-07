@@ -330,6 +330,7 @@ Commands (from the project folder):
 - **Optional AI assistant plugin:** **AI assistant stage, done (v1: natural-language setup)**; result explanation is later. It
   works only through the schema inputs (fills them, never runs its own code), so every new feature
   becomes available to it automatically; opt-in, with a local-model option for confidential designs.
+  The AI may also fill a geometry form (sketch steps) that AeroFlowSim checks and shows before use; it never runs its own code (the user's decision, 7 Dec 2026).
 - **Surrogate models and shape optimisation** (nozzle contour for maximum thrust/Isp, nose cone for
   minimum drag): **Phase 5** headline feature.
 
