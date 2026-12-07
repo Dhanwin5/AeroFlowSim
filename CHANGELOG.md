@@ -4,6 +4,12 @@
 
 Type what you want to simulate in plain words, approve a plan, and get the numbers, pictures and a plain verdict on whether to trust them, without the workbench. Release notes: docs/release_notes_next.md.
 
+### fixes from the user's test (7 December 2026)
+
+- "Continue the run" after Stop carries on from the stopped iteration on the same mesh (as the workbench's Run), never
+  re-runs the automatic mesh check, and says "Continued from iteration 300 of run 1"; the stopped run's own mesh check
+  is compared once the continued run has converged.
+
 ### shape families for "draw" and plain sentences (6 December 2026)
 
 - "air flow around my car", "draw a car / model rocket / bird wing / airship": three exact shapes of the family side by

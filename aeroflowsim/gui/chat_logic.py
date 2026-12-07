@@ -172,8 +172,12 @@ def _result(data, project, prefs):
         view.lines.append(f"The first try diverged at iteration {r['iteration']:,}; re-ran with {r['title'].lower()} "
                           f"({r['text']}) - {r['reason']}")
     facts = []
+    if record.get("continued_from"):                    # "Continue the run": where this run carried on from
+        c = record["continued_from"]
+        of = f" of run {c['run']}" if c.get("run") else ""
+        view.lines.append(f"Continued from iteration {c['from']:,}{of} (the same mesh; not started again).")
     if record.get("iterations"):
-        facts.append(f"{record['iterations']:,} iterations")
+        facts.append(f"{record['iterations']:,} iterations" + (" in all" if record.get("continued_from") else ""))
     if record.get("run_s"):
         facts.append(f"{record['run_s']:.3g} s")
     if record.get("cells"):

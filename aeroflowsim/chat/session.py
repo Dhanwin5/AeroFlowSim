@@ -261,6 +261,8 @@ class ChatSession:
         self.auto_check = True          # quick runs are checked against a coarser mesh by themselves
         self.checking = None            # {"of": run number, "before": mesh inputs} while that check runs
         self.finer_pending = False      # the plan is "Run a finer mesh" (its run gets no automatic check)
+        self.check_waiting = None       # the mesh check of a run that was stopped: its note comes after "Continue"
+        self.continuing = None          # {"from": iterations, "run": number} while a stopped run is carried on
         self.topic_note = ""            # a plain topic's honest note on the plan card (plain_words.topic)
         self.topic_after = ""           # said once after the first result ("the shock wave is ...")
         self.first_text = ""            # the chat's first message (its plain speed words choose the speed buttons)
@@ -971,8 +973,35 @@ class ChatSession:
             fresh = True
         finer, self.finer_pending = self.finer_pending, False
         in_series = self.series is not None and self.series.get("active")
+        self.continuing = None if fresh else self._continuation(payload)
+        if self.continuing is not None:
+            # "Continue the run": carry on from the stopped flow on the same mesh, as the workbench's Run does. Never a
+            # new mesh check (the stopped run's own check, if it had one, is compared when this run has converged).
+            self.checking, self.check_waiting = self.check_waiting, None
+            c = self.continuing
+            self.say(f"Continuing run {c['run']} from iteration {c['from']:,} (the same mesh and inputs; no new mesh "
+                     "check).")
+            self._launch(False, check=False)
+            return
+        self.check_waiting = None
         self._launch(fresh, check=not finer and not in_series)          # (with the automatic mesh check: a coarser mesh first; not for
                                                       # "Run a finer mesh", which is a mesh study of its own)
+
+    def _continuation(self, payload):
+        """{"from": iterations done, "run": its number} when Run carries on from a stopped (or maximum-iterations)
+        result on the current mesh, else None (then Run starts from the free stream)."""
+        p = self.project
+        if payload is None or (payload["result"].info or {}).get("status") not in ("stopped", "max_iterations"):
+            return None
+        try:
+            path, done = p.continuation(p.load_mesh(), payload)
+        except (OSError, ValueError, KeyError):
+            return None
+        if path is None or not done:
+            return None
+        last = next((r for r in reversed(self.runs) if not r.get("check")), None)
+        number = last["run"] if last is not None and last.get("status") in ("stopped", "max_iterations")             and int(last.get("iterations") or 0) == int(done) else None
+        return {"from": int(done), "run": number}
 
     def _start_progress(self):
         self.running = True
@@ -1170,6 +1199,9 @@ class ChatSession:
         record["mesh_inputs"] = [q.name for q in p.case.parameters() if q.step == "mesh"]
         if record.get("run_s") is None and getattr(self, "last_elapsed", 0.0):
             record["run_s"] = round(self.last_elapsed, 3)
+        if self.continuing is not None and not coarse_check:
+            record["continued_from"] = dict(self.continuing)    # "continued from iteration 300 of run 1"
+            self.continuing = None
         if self.checking is not None and self.checking.get("stage") == "coarse":
             return self._coarse_done(payload, record)   # the automatic mesh check's coarser run
         if self.repair is not None:                     # this run is the self-repair's retry
@@ -1239,8 +1271,10 @@ class ChatSession:
         if error:
             self._end_progress()
             if self.checking is not None:
-                self.host.apply_inputs(self.checking["before"], "Chat: back to the plan's mesh")
+                if self.checking.get("stage") == "coarse":
+                    self.host.apply_inputs(self.checking["before"], "Chat: back to the plan's mesh")
                 self.checking = None
+            self.continuing = None
             if self.series is not None and self.series.get("active"):
                 self.series["active"] = False           # a series stops here; the user can carry it on
                 self.say(error, level="error", actions=[action("Continue the series", "series_continue")])
@@ -1284,6 +1318,9 @@ class ChatSession:
         check = self.checking
         self.checking = None
         coarse = next((r for r in self.runs if r["run"] == check.get("coarse")), None)
+        if coarse is not None and record.get("status") in ("stopped", "max_iterations"):
+            self.check_waiting = check                  # compared once "Continue the run" has converged
+            return
         if coarse is None or record.get("status") != "converged":
             return
         study = mesh_study([coarse, record], check["asked"])

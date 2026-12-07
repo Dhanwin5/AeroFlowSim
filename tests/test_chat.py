@@ -1752,3 +1752,54 @@ def test_a_car_is_on_the_road_by_default_and_in_free_air_on_a_click(tmp_path):
     assert p.values["half_domain"] and last(session, "plan").data["note"].startswith("On the road")
     session.act("road", {"on": False}, "In free air instead")
     assert not p.values["half_domain"] and last(session, "plan").data["note"].startswith("In free air")
+
+
+# ---------------------------------------------------------------------------------- Stop, then Continue (7 Dec 2026)
+
+class _StopMainHost(HeadlessHost):
+    """Stops only the plan's own run at `stop_main` (the automatic check's coarser run goes through)."""
+    stop_main = None
+    starts = []
+
+    def start_run(self, fresh=False):
+        stage = (self.session.checking or {}).get("stage")
+        self.stop_after = None if stage == "coarse" else self.stop_main
+        self.starts.append((stage, bool(fresh)))
+        return super().start_run(fresh)
+
+
+@pytest.fixture(scope="module")
+def stopped_wedge(tmp_path_factory):
+    """The tester's chat: a 10 degree wedge at Mach 2 (alpha 0), its own run stopped at iteration 300, then Continue."""
+    host = _StopMainHost(tmp_path_factory.mktemp("wedge") / "ws")
+    host.starts = []
+    session = ChatSession(host)
+    host.session = session
+    host.stop_main = 300
+    session.send("10 degree wedge at Mach 2")
+    press(session, "question", "Use these values")
+    press(session, "plan", "Run")
+    n = len(session.messages)
+    host.stop_main = None
+    press(session, "result", "Continue the run")
+    return session, host, n
+
+
+def test_continue_carries_on_from_the_stopped_iteration_without_a_new_check(stopped_wedge):
+    """Bug 1 (the user's test): "Continue the run" re-ran the mesh check and started again from iteration 1."""
+    from aeroflowsim.gui.chat_logic import card_view
+    session, host, n = stopped_wedge
+    results = [m for m in session.messages if m.kind == "result"]
+    checks = [m.data["record"] for m in results if m.data.get("check")]
+    mains = [m.data["record"] for m in results if not m.data.get("check")]
+    assert len(checks) == 1                                             # no second coarser run
+    assert [r["status"] for r in mains] == ["stopped", "converged"] and mains[0]["iterations"] == 300
+    assert host.starts[-1] == ("main", False)                           # carried on, not from the free stream
+    assert mains[1]["continued_from"] == {"from": 300, "run": 1} and mains[1]["iterations"] > 300
+    assert mains[1]["cells"] == mains[0]["cells"]                       # the same mesh
+    said = [m.data["text"] for m in session.messages[n:] if m.kind == "text"]
+    assert any(t.startswith("Continuing run 1 from iteration 300") for t in said)
+    card = card_view(results[-1], host.project)
+    assert any("Continued from iteration 300 of run 1" in line for line in card.lines)
+    # the stopped run's own check is compared once the continued run has converged
+    assert any(t.startswith("Mesh check: ") for t in said)
