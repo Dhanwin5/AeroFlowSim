@@ -171,6 +171,14 @@ key numbers), in plain words and one colour:
 | amber | *Use with care: the drag coefficient Cd is affected because y+ is 193 at the wall (friction is 10 % of it).* | something touches your number |
 | red | *Not usable yet: the run diverged, press "Apply: Lower CFL".* | no result to use; the button tries the fix |
 
+The trust card judges convergence as engineers do: by whether **your number has settled**, from its own history,
+not by the residual alone. *Cd settled (0.02 % over the last 600 iterations); the residual stopped at 1e-5, which is
+usual for this flow (shocks and wakes)* is green and ready to use. *Cd = 0.921 ± 0.004 (oscillating)* is green when the
+band is within 1 % (use the mean). Amber only when the number is still drifting (*Not converged: Cd is still changing*,
+with **Continue the run**) or oscillates more than that; red when the run diverged. Runs without such a history (1D)
+are judged by the residual, as before. **Continue the run** after Stop carries on from the iteration where it stopped, on the same mesh
+(*Continued from iteration 300 of run 1*); it does not run the mesh check again.
+
 Amber and red only appear when a problem touches a number you asked for or a key number; anything else is a blue
 tip. The fixes are buttons right under the answer (**Re-mesh for y+ ≈ 1**, **Run a finer mesh**, **Continue the
 run**, **Apply: ...**), each giving a plan card first. **Show the N checks** unfolds one short line per check (hover

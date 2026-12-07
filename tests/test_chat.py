@@ -854,8 +854,9 @@ def test_mesh_independence_compares_a_number_that_is_not_zero():
 
 
 def _trust_case(tmp_path, friction=14.0, flow_model="Spalart-Allmaras", y_plus=192.95, cds=(), status="converged",
-                report=None, extra_checks=()):
-    """A trust card of an external_2d project with a made-up result (the colour rule is tested, not the solver)."""
+                report=None, extra_checks=(), history=None, residual=1e-9):
+    """A trust card of an external_2d project with a made-up result (the colour rule is tested, not the solver).
+    history: Cd per iteration (the monitor the solver records); residual: where the residual ended."""
     from types import SimpleNamespace
     from aeroflowsim.checks import CheckResult
     from aeroflowsim.project import Project
@@ -869,6 +870,20 @@ def _trust_case(tmp_path, friction=14.0, flow_model="Spalart-Allmaras", y_plus=1
     result = SimpleNamespace(key_numbers=numbers, info={"status": status}, converged=status == "converged",
                              fields={})
     checks = [CheckResult("Convergence", "info", "The residual dropped 9 orders.")]
+    if history is not None:
+        import numpy as np
+        history = np.asarray(history, dtype=float)
+        result.series = {"monitor_Cd": history, "monitor_Cl": 0.0 * history}
+        result.info.update(all_monitors=["Cd", "Cl"], converge_on=["Cd", "Cl"], monitor_window=500, monitor_tol=1e-4,
+                           monitor_labels={"Cd": ["Drag coefficient Cd", "-"], "Cl": ["Lift coefficient Cl", "-"]})
+        result.residuals = list(np.geomspace(1.0, residual, len(history)))
+        result.iterations = len(history)
+        orders = -float(np.log10(residual))
+        checks = [CheckResult("Convergence", "info" if orders >= 3 else "warning", f"dropped {orders:.1f} orders",
+                              orders, "orders")]
+        if status != "converged":
+            checks.append(CheckResult("Run status", "warning", "not converged"))
+            checks.append(CheckResult("Monitors settled", "warning", "Cd still changed"))
     if y_plus > 2:
         checks.append(CheckResult("Wall y+", "warning", f"y+ of the first cell reaches {y_plus:.3g}.", y_plus, "-"))
     checks += list(extra_checks)
@@ -944,7 +959,7 @@ def test_trust_red_says_what_happened_and_what_to_press(tmp_path):
     panel = _trust_case(tmp_path, status="max_iterations")
     assert panel["headline"].startswith("Use with care: the drag coefficient Cd is affected because the run has not "
                                         "converged yet")
-    stopped = next(r for r in panel["rows"] if r["title"] == "Not converged")
+    stopped = next(r for r in panel["rows"] if r["title"].startswith("Not converged: "))   # never alone
     assert stopped["action"]["label"] == "Continue the run"
 
 
@@ -1828,3 +1843,110 @@ def test_the_wedges_mesh_check_line_uses_cd(stopped_wedge):
     line = next(m.data["text"] for m in session.messages[n:] if m.kind == "text"
                 and m.data.get("text", "").startswith("Mesh check: "))
     assert line.startswith("Mesh check: Drag coefficient Cd ") and "Cl" not in line
+
+
+# ---------------------------------------------------------------------------------- has the answer settled? (7 Dec 2026)
+
+def _monitored(cd, cl=None, window=500, tol=1e-4):
+    """A result with monitor histories only (settling() reads result.series and result.info)."""
+    import numpy as np
+    from types import SimpleNamespace
+    series = {"monitor_Cd": np.asarray(cd, dtype=float)}
+    if cl is not None:
+        series["monitor_Cl"] = np.asarray(cl, dtype=float)
+    return SimpleNamespace(series=series, info={"all_monitors": ["Cd", "Cl"], "converge_on": ["Cd", "Cl"],
+                                                "monitor_window": window, "monitor_tol": tol,
+                                                "monitor_labels": {"Cd": ["Drag coefficient Cd", "-"],
+                                                                   "Cl": ["Lift coefficient Cl", "-"]}})
+
+
+def test_the_answer_settles_oscillates_or_still_changes():
+    """Change 3 (the user's request): judge the answer by the key number's history, not only by the residual."""
+    import numpy as np
+    from aeroflowsim.chat.trust import settling, settling_text
+    it = np.arange(3000)
+    steady = settling(_monitored(0.921 + 0.05 * np.exp(-it / 150.0), cl=1e-6 * np.sin(it)))
+    assert steady["key"] == "Cd" and steady["state"] == "settled" and steady["window"] == 600   # Cl is noise: Cd
+    assert settling_text(steady) .startswith("Cd settled (") and "over the last 600 iterations" in settling_text(steady)
+    wobble = settling(_monitored(0.921 + 0.004 * np.sin(2 * np.pi * it / 80.0)))
+    assert wobble["state"] == "oscillating" and wobble["mean"] == pytest.approx(0.921, abs=2e-4)
+    assert re.match(r"Cd = 0\.921\d* ± 0\.004 \(oscillating, ±0\.4\d* % over the last 600 iterations; use the mean\)",
+                    settling_text(wobble))
+    drifting = settling(_monitored(0.9 + 1e-5 * it))
+    assert drifting["state"] == "changing" and settling_text(drifting).startswith("Cd still changing (")
+    lifting = settling(_monitored(0.02 + 0 * it, cl=0.3 + 0 * it), asked=["Cl"])
+    assert lifting["key"] == "Cl" and lifting["state"] == "settled"                 # the asked number first
+    assert settling(_monitored(0.9 + 0 * it[:10])) is None                          # too short to judge
+
+
+def test_the_cards_lead_with_the_settled_answer(stopped_wedge):
+    from aeroflowsim.gui.chat_logic import card_view
+    session, host, _n = stopped_wedge
+    result = [m for m in session.messages if m.kind == "result" and not m.data.get("check")][-1]
+    record = result.data["record"]
+    assert record["settling"]["key"] == "Cd" and record["settling"]["state"] == "settled"
+    card = card_view(result, host.project)
+    first = next(line for line in card.lines if not line.startswith("Continued"))
+    assert first.startswith("Cd settled (")
+    assert any("residual down " in line for line in card.lines)                   # the residual: a second line
+    trust = last(session, "trust").data
+    run_row = trust["rows"][0]
+    assert run_row["title"] == "Converged" and run_row["short"].startswith("Cd settled (")
+    assert "the residual dropped " in run_row["short"] and run_row["level"] == "ok"
+    stopped = [m for m in session.messages if m.kind == "result" and not m.data.get("check")][0].data["record"]
+    assert stopped["settling"]["state"] in ("changing", "oscillating", "settled")  # judged at the stop, too
+
+
+
+# the trust verdict follows engineering convergence (the user, 7 Dec 2026: "every time we show that amber box and not
+# converged message they feel the software cannot be fully trusted")
+
+def _cd_history(kind, n=3000):
+    import numpy as np
+    it = np.arange(n)
+    if kind == "settled":
+        return 0.921 + 0.05 * np.exp(-it / 150.0)
+    if kind == "oscillating":
+        return 0.921 + 0.05 * np.exp(-it / 150.0) + 0.004 * np.sin(2 * np.pi * it / 80.0)
+    if kind == "wide":
+        return 0.921 + 0.03 * np.sin(2 * np.pi * it / 80.0)
+    return 0.9 + 1e-5 * it                          # drifting
+
+
+def test_a_stalled_residual_with_a_settled_cd_is_green(tmp_path, all_pass_report):
+    panel = _trust_case(tmp_path, friction=0.0, flow_model="Euler", y_plus=0.0, cds=(0.9205, 0.9207),
+                        status="max_iterations", report=all_pass_report, history=_cd_history("settled"), residual=1e-5)
+    assert panel["level"] == "ok" and panel["headline"].startswith("Ready to use: ")
+    row = panel["rows"][0]
+    assert row["title"] == "Cd settled" and row["level"] == "ok"
+    assert re.match(r"Cd settled \(\d.* % over the last 600 iterations\); the residual stopped at 1e-05, which is usual "
+                    r"for this flow \(shocks and wakes\)\.", row["short"])
+    assert not any(r["level"] in ("warning", "error") for r in panel["rows"])         # no amber "Not converged"
+    assert panel["marks"]["Cd"] == "ok"
+
+
+def test_a_settled_oscillation_is_green_with_its_band(tmp_path, all_pass_report):
+    panel = _trust_case(tmp_path, friction=0.0, flow_model="Euler", y_plus=0.0, cds=(0.9205, 0.9207),
+                        status="max_iterations", report=all_pass_report, history=_cd_history("oscillating"),
+                        residual=1e-4)
+    assert panel["level"] in ("ok", "info") and panel["headline"].startswith("Ready to use: ")
+    assert re.match(r"Cd = 0\.92\d* ± 0\.004 \(oscillating, ", panel["rows"][0]["short"])
+    wide = _trust_case(tmp_path, friction=0.0, flow_model="Euler", y_plus=0.0, status="max_iterations",
+                       report=all_pass_report, history=_cd_history("wide"), residual=1e-3)
+    assert wide["level"] == "warning" and wide["rows"][0]["title"] == "Not converged: Cd oscillates too much"
+
+
+def test_a_drifting_cd_is_amber_and_says_what_it_means(tmp_path, all_pass_report):
+    panel = _trust_case(tmp_path, friction=0.0, flow_model="Euler", y_plus=0.0, status="max_iterations",
+                        report=all_pass_report, history=_cd_history("drifting"), residual=1e-3)
+    row = panel["rows"][0]
+    assert panel["level"] == "warning" and row["title"] == "Not converged: Cd is still changing"
+    assert row["short"].startswith("Cd still changing (") and "its value may still move" in row["short"]
+    assert row["action"]["label"] == "Continue the run" and panel["marks"]["Cd"] == "warning"
+    assert panel["headline"].endswith("because Cd is still changing.")
+
+
+def test_a_diverged_run_stays_red(tmp_path, all_pass_report):
+    panel = _trust_case(tmp_path, friction=0.0, flow_model="Euler", y_plus=0.0, status="diverged",
+                        report=all_pass_report, history=_cd_history("settled"), residual=1e-5)
+    assert panel["level"] == "error" and panel["rows"][0]["title"] == "Diverged"

@@ -197,6 +197,127 @@ def _row(level, title, short, text="", action=None, affects=None, why=""):
     return out
 
 
+SETTLED = 1e-3                  # the answer has settled: it changed less than 0.1 % over the window
+OSCILLATION_BAND = 0.01         # an oscillation is fine when its band is within 1 % of its mean (amber above)
+WINDOW_SHARE, MIN_WINDOW = 0.2, 300   # the window: the last 20 % of the iterations, at least 300
+OSCILLATION_TURNS = 6           # at least this many turning points in the window: an oscillation (three periods)
+RANK = {"settled": 0, "oscillating": 1, "oscillating_wide": 2, "changing": 3}
+
+
+def _judge(values, coefficient):
+    """One monitor's history -> {"state", "change_percent", "window", "mean", "band", "band_percent", "level"} or None
+    (the run is shorter than the window)."""
+    import numpy as np
+    n = max(MIN_WINDOW, int(WINDOW_SHARE * len(values)))
+    if len(values) < n:
+        return None
+    last = values[-n:]
+    mean = float(last.mean())
+    band = float(last.max() - last.min())
+    size = max(abs(mean), 0.01) if coefficient else max(abs(mean), 1e-300)
+    change = band / size
+    state = "settled"
+    if change > SETTLED:
+        steps = np.diff(last)
+        steps = steps[steps != 0.0]
+        turns = int(np.sum(np.sign(steps[1:]) != np.sign(steps[:-1]))) if len(steps) > 1 else 0
+        half = len(last) // 2
+        drift = abs(float(last[half:].mean() - last[:half].mean()))
+        if turns >= OSCILLATION_TURNS and drift < 0.1 * band:
+            state = "oscillating" if change <= 2.0 * OSCILLATION_BAND else "oscillating_wide"   # +- half the band
+        else:
+            state = "changing"
+    return {"state": state, "change_percent": 100.0 * change, "band_percent": 50.0 * change, "window": int(n),
+            "mean": mean, "band": band, "level": GREEN if RANK[state] <= 1 else AMBER}
+
+
+def settling(result, asked=()) -> dict | None:
+    """Has the ANSWER settled? The chat's engineering judgement of convergence, as users of the big commercial codes
+    judge it: from the history of the asked number (else of the key numbers that are not zero) that the solver records
+    every iteration (result.series["monitor_<name>"]), not from the residual alone - many flows reach a steady answer
+    while the residual stalls (shocks, wakes), and an oscillating flow has a steady mean but no steady value. Over the
+    last 20 % of the iterations (at least 300), with c = (max - min) / max(|mean|, 0.01 for coefficients):
+        "settled"           c <= 0.1 %                                                     green
+        "oscillating"       turns up and down >= 6 times, the two half-window means differ by less than a tenth of
+                            the band, and the band is within +-1 % of the mean: mean +- half the band     green
+        "oscillating_wide"  the same with a wider band                                     amber
+        "changing"          otherwise (a trend: still drifting)                            amber
+    The chat's trust card and result card only: the solver's stopping rule, checks.py, summary.yaml and the validation
+    are unchanged. Returns the worst of the judged numbers {"key", "label", "unit", "state", "level", "change_percent",
+    "band_percent", "window", "mean", "band", "keys"} or None: no history of the asked number (1D runs, other numbers),
+    or a run shorter than the window - then the card judges as before (the residual verdict)."""
+    import numpy as np
+    from aeroflowsim.checks import COEFFICIENTS
+    info = getattr(result, "info", None) or {}
+    series = getattr(result, "series", None) or {}
+    names = [n for n in list(info.get("all_monitors") or []) + list(info.get("converge_on") or [])
+             if f"monitor_{n}" in series]
+    names = list(dict.fromkeys(names))
+    if not names:
+        return None
+    labels = info.get("monitor_labels") or {}
+    histories = {}
+    for n in names:
+        values = np.asarray(series[f"monitor_{n}"], dtype=float)
+        if len(values) and not np.all(np.isfinite(values[-max(MIN_WINDOW, int(WINDOW_SHARE * len(values))):])):
+            return None                             # non-finite numbers: no judgement (the verdict decides)
+        histories[n] = values
+    key_monitors = [n for n in (info.get("all_monitors") or []) if n in histories] or list(histories)
+
+    def unit_of(n):
+        u = (labels.get(n) or [n, ""])[1] if len(labels.get(n) or []) > 1 else ""
+        return "-" if u in ("", "-") or n in COEFFICIENTS else u
+
+    def size_of(n):
+        v = histories[n][-MIN_WINDOW:]
+        return max(abs(float(v.mean())), 1e-300) if len(v) else 0.0
+
+    def zero(n):
+        same = [size_of(o) for o in histories if unit_of(o) == unit_of(n)]
+        return size_of(n) < NOISE * max(same)
+
+    wanted = [n for n in histories if matches(n, asked)] if asked else []
+    if asked and not wanted:
+        return None                                 # the asked number has no history: judged as before
+    chosen = [n for n in wanted if not zero(n)] or [n for n in key_monitors if not zero(n)]
+    if not chosen:
+        return None
+    judged = []
+    for n in chosen:
+        j = _judge(histories[n], n in COEFFICIENTS)
+        if j is None:
+            return None                             # too short to judge
+        label = (labels.get(n) or [None])[0]
+        if not label:
+            from aeroflowsim.chat.answers import label_of
+            label = label_of(n)
+        judged.append({"key": n, "label": label, "unit": unit_of(n), **j})
+    worst = max(judged, key=lambda j: RANK[j["state"]])         # the first of the worst (the asked one first)
+    return {**worst, "keys": [j["key"] for j in judged]}
+
+
+def _short_name(data):
+    return data["key"] if data["key"] in ("Cd", "Cl", "Cm", "Cy") else data["label"]
+
+
+def settling_text(data, prefs=None) -> str:
+    """'Cd settled (0.02 % over the last 600 iterations)', 'Cd = 0.921 +- 0.004 (oscillating, +-0.43 % over the
+    last 600 iterations)' or 'Cd still changing (0.8 % over the last 600 iterations)'."""
+    if not data:
+        return ""
+    from aeroflowsim.chat.answers import readable
+    name, n = _short_name(data), data["window"]
+    if data["state"] == "settled":
+        return f"{name} settled ({data['change_percent']:.2g} % over the last {n:,} iterations)"
+    if data["state"] in ("oscillating", "oscillating_wide"):
+        mean = readable(data["mean"], data["unit"], 4, prefs=prefs)
+        half = readable(0.5 * data["band"], data["unit"], 2, prefs=prefs)
+        unit = "" if mean[1] in ("", "-") else f" {mean[1]}"
+        return (f"{name} = {mean[0]} \u00b1 {half[0]}{unit} (oscillating, \u00b1{data['band_percent']:.2g} % over the "
+                f"last {n:,} iterations{'; use the mean' if data['state'] == 'oscillating' else ''})")
+    return f"{name} still changing ({data['change_percent']:.2g} % over the last {n:,} iterations, a steady trend)"
+
+
 def trust_panel(project, payload, records, asked=(), prefs=None, report_path=None) -> dict:
     """{"level", "headline", "rows", "marks", "targets"} of the trust card (see the module text).
 
@@ -228,27 +349,59 @@ def trust_panel(project, payload, records, asked=(), prefs=None, report_path=Non
                                   "args": {"inputs": dict(s.inputs), "reason": s.reason}}))
     except (ValueError, KeyError, TypeError, AttributeError):
         pass
-    # 1. the run itself
-    if status == "converged":
-        rows.append(_row(GREEN, "Converged", "The run converged (the software's own verdict)."))
-    elif status == "diverged":
+    # 1. the run itself, judged as engineers judge convergence: has the asked (else key) number settled? From its own
+    # history (settling); the residual is the second line. Without such a history: the software's verdict, as before.
+    settled = settling(result, asked) if status != "diverged" else None
+    lead = settling_text(settled, prefs)
+    orders = next((c.value for c in checks if c.name == "Convergence" and c.value is not None), None)
+    residuals = [float(x) for x in list(getattr(result, "residuals", None) or []) if math.isfinite(float(x))]
+    stopped_at = residuals[-1] if residuals else None
+    engineering_ok = settled is not None and settled["level"] == GREEN
+    handled = ("Convergence", "Monitors settled", "Run status") if settled is not None else ()
+    if status == "diverged":
         fix = fixes[0][1] if fixes else _explain("diverged")
         rows.append(_row(RED, "Diverged", "The run diverged: it has no results.", action=fix, affects={"all": RED},
                          why="the run diverged"))
+    elif settled is None:                           # no history of the number: the software's verdict, as before
+        if status == "converged":
+            rows.append(_row(GREEN, "Converged", "The run converged (the software's own verdict)."))
+        else:
+            text = {"stopped": "You stopped the run before it converged: the numbers are those of that moment and may "
+                               "still change.",
+                    "max_iterations": "The run reached its maximum iterations without converging: the numbers may "
+                                      "still change."}.get(status, verdict)
+            rows.append(_row(AMBER, "Not converged: the numbers may still change", text, action=FIX_CONTINUE,
+                             affects={"all": AMBER}, why="the run has not converged yet"))
+    elif engineering_ok:
+        if status == "converged":
+            second = (f"the residual dropped {orders:.1f} orders of magnitude (converged)" if orders is not None
+                      else "the run converged")
+        else:
+            second = (f"the residual stopped at {stopped_at:.0e}, which is usual for this flow (shocks and wakes)"
+                      if stopped_at is not None else "the residual criterion was not reached")
+            if status == "stopped":
+                second += f"; you stopped the run at iteration {int(result.iterations):,}, after it had settled"
+        rows.append(_row(GREEN, "Converged" if status == "converged" else f"{_short_name(settled)} settled",
+                         f"{lead}; {second}."))
     else:
-        text = {"stopped": "You stopped the run before it converged: the numbers are those of that moment.",
-                "max_iterations": "The run reached its maximum iterations without converging."}.get(status, verdict)
-        rows.append(_row(AMBER, "Not converged", text, action=FIX_CONTINUE, affects={"all": AMBER},
-                         why="the run has not converged yet"))
+        name_s = _short_name(settled)
+        moving = "oscillates too much" if settled["state"] == "oscillating_wide" else "is still changing"
+        what = {"stopped": f"You stopped the run while {name_s} {moving}",
+                "max_iterations": f"The run reached its maximum iterations while {name_s} {moving}",
+                "converged": f"The residual converged, but {name_s} {moving}"}.get(status, f"{name_s} {moving}")
+        rows.append(_row(AMBER, f"Not converged: {name_s} {moving}",
+                         f"{lead}. {what}: its value may still move. Continue the run until it settles.",
+                         action=FIX_CONTINUE, affects={"all": AMBER}, why=f"{name_s} {moving}"))
     for c in checks:
-        if c.name in ("Convergence", "Mass balance") and c.level != "info":
+        if c.name in ("Convergence", "Mass balance") and c.level != "info" and c.name not in handled:
             lv = RED if c.level == "error" else AMBER
             rows.append(_row(lv, c.name, c.text(prefs), action=FIX_CONTINUE if c.name == "Convergence"
                              else _explain(c.name), affects={"all": lv},
                              why="the residual has not dropped far enough" if c.name == "Convergence"
                              else "mass is not conserved well enough"))
     # 2. the other checks
-    for c in [c for c in checks if c.level in ("warning", "error") and c.name not in ("Convergence", "Mass balance")]:
+    for c in [c for c in checks if c.level in ("warning", "error") and c.name not in ("Convergence", "Mass balance")
+              and not (c.name in handled and c.level == "warning")]:
         lv = RED if c.level == "error" else AMBER
         if c.name == "Wall y+":
             yp = (numbers.get("y_plus_max") or [None])[0]
@@ -278,11 +431,13 @@ def trust_panel(project, payload, records, asked=(), prefs=None, report_path=Non
             rows.append(_row(TIP, "Gas model range", f"{c.value:.2g} % of the flow is outside the gas data's "
                              "temperature range (constant cp more than 2 % off there): a small local region.",
                              c.text(prefs), _explain(c.name)))
-    if status == "converged" and not any(r["level"] in (AMBER, RED) for r in rows):
-        rows.append(_row(GREEN, "Checks", f"All {len(checks)} validity checks pass (physics, gas, mesh quality)."))
+    if (status == "converged" or engineering_ok) and not any(r["level"] in (AMBER, RED) for r in rows):
+        others = [c for c in checks if not (c.name in handled and c.level == "warning")]   # the residual: row 1
+        rows.append(_row(GREEN, "Checks", f"All {len(others)} {'other ' if len(others) < len(checks) else ''}validity "
+                                          "checks pass (physics, gas, mesh quality)."))
     # 3. what to try (a diverged or unfinished run): tips with their own button
     for s, act in fixes[(1 if status == "diverged" else 0):]:
-        if status != "converged":
+        if status != "converged" and not engineering_ok:
             rows.append(_row(TIP, f"Try: {s.title}", s.text, f"{s.text} - {s.reason}", act))
     # 4. theory
     if status != "diverged":

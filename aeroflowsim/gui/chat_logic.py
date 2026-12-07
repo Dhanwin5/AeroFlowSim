@@ -159,6 +159,13 @@ def _result(data, project, prefs):
     if data.get("check"):
         title = f"Run {record.get('run')}: mesh check on a coarser mesh ({record.get('verdict', status)})"
     view = CardView("app", "result", title=title, level=VERDICT_LEVEL.get(status, "warning"))
+    settled = record.get("settling") if status != "diverged" and not data.get("check") else None
+    if settled and settled.get("level"):            # judged as engineers judge it: has the answer settled?
+        view.level = settled["level"]
+        if status in ("stopped", "max_iterations") and settled["level"] == "ok":
+            from aeroflowsim.chat.trust import _short_name
+            title = f"Run {record.get('run')}: {_short_name(settled)} settled ({record.get('verdict', status)})"
+            view.title = title
     if project is not None:
         state = freshness(project, record)
         if state == "out_of_date":
@@ -172,12 +179,17 @@ def _result(data, project, prefs):
         view.lines.append(f"The first try diverged at iteration {r['iteration']:,}; re-ran with {r['title'].lower()} "
                           f"({r['text']}) - {r['reason']}")
     facts = []
+    if record.get("settling") and status != "diverged":  # the answer first: has the asked number settled?
+        from aeroflowsim.chat.trust import settling_text
+        view.lines.append(settling_text(record["settling"], prefs) + ".")
     if record.get("continued_from"):                    # "Continue the run": where this run carried on from
         c = record["continued_from"]
         of = f" of run {c['run']}" if c.get("run") else ""
         view.lines.append(f"Continued from iteration {c['from']:,}{of} (the same mesh; not started again).")
     if record.get("iterations"):
         facts.append(f"{record['iterations']:,} iterations" + (" in all" if record.get("continued_from") else ""))
+    if record.get("residual_orders") is not None:     # the residual: the second line, after the answer
+        facts.append(f"residual down {record['residual_orders']:.1f} orders")
     if record.get("run_s"):
         facts.append(f"{record['run_s']:.3g} s")
     if record.get("cells"):

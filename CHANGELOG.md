@@ -11,6 +11,12 @@ Type what you want to simulate in plain words, approve a plan, and get the numbe
   is compared once the continued run has converged.
 - The mesh check (and the trust card's mesh study) treats a number below 1e-3 of the largest of its kind as zero: a
   symmetric wedge at alpha 0 is checked on Cd, not on a noise-level Cl ("1.4e+02 %" before).
+- The trust card and the result card judge convergence by the answer, as engineers do: green when the asked (else
+  key) number has settled (less than 0.1 % over the last 20 % of the iterations, at least 300), also with a stalled
+  residual ("Cd settled (0.02 % over the last 600 iterations); the residual stopped at 1e-5, which is usual for this
+  flow"); an oscillation within +-1 % is green with its band ("Cd = 0.921 +- 0.004 (oscillating)"); amber only for a
+  number still drifting or oscillating more, and "Not converged" always says what it means for the number. The
+  solver's stopping rule, the checks, summary.yaml and the validation report are unchanged.
 
 ### shape families for "draw" and plain sentences (6 December 2026)
 

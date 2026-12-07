@@ -2811,6 +2811,32 @@ of a shape by $L_\text{asked}/L$ (proportions kept). Measured (5 earlier prompts
 and qwen3:8b, judged from the pictures): 5 of 6 show the asked thing with either model (cars, rockets, wing sections,
 the ramp intake from the library); the kidney bean has no family and the free drawing was refused (honestly) for both.
 
+**16. Has the answer settled? Continue, and numbers at noise level** (`chat/trust.settling`, 7 Dec 2026, the user's
+test). Many flows reach a steady *answer* while the residual stalls (a limiter limit cycle in a few cells, a wake), and
+an oscillating flow has a steady mean but no steady value; users of the big commercial codes judge convergence by the
+numbers they need. So the chat's trust card and result card judge the run that way. The numbers are the asked one
+(else the key numbers that are not zero), from the history the solver records every iteration. Over the last 20 % of
+the iterations (at least 300), with mean $\bar q$ and band $\Delta q = \max q - \min q$:
+$$c = \frac{\Delta q}{\max(|\bar q|,\ 0.01\ \text{for coefficients})}$$
+- $c \le 0.1\,\%$: *settled*, green: *"Cd settled (0.02 % over the last 600 iterations); the residual stopped at 1e-5,
+  which is usual for this flow (shocks and wakes)"*, also when the residual criterion was not reached.
+- the value turns up and down at least 6 times (three periods) and the means of the window's two halves differ by
+  less than $\Delta q/10$: *oscillating*, $\bar q \pm \Delta q/2$ (*"Cd = 0.921 ± 0.004 (oscillating)"*): green when
+  $\Delta q/2 \le 1\,\%$ of the mean, amber above.
+- otherwise a trend, *still changing*: amber, *"Not converged: Cd is still changing"* with what it means for the
+  number and **Continue the run**. "Not converged" never stands alone.
+
+A diverged run, or non-finite numbers, stay red. A run without a history of the asked number (1D runs, numbers that
+are not monitored) or shorter than the window is judged as before (the residual verdict). This is the chat's trust
+judgement only: when the solver stops, `checks.py`, `summary.yaml` and the validation report are unchanged (the
+solver's own verdict that accepts a settled answer with a stalled residual is the open numerics item in the gap
+register). A number is zero for the mesh check and the mesh study when $|q| < 10^{-3}$ times the largest number
+of its kind (coefficients with coefficients, N/m with N/m) in the compared runs: the symmetric wedge's
+$C_l \approx -7\times10^{-5}$ next to $C_d = 0.206$ is round-off, so the check uses $C_d$. **Continue the run** after
+Stop carries on from the saved flow on the same mesh (the iteration count runs on: a run stopped at 300 and continued
+ends at the same iteration as one never stopped) and never runs the automatic mesh check again; the stopped run's
+own check is compared once the continued run has converged.
+
 Where: `aeroflowsim/chat/` (session.py = the conversation and its Host interface; intent.py, brains.py, plan.py,
 answers.py, trust.py, catalogue.py, store.py, hardware.py, post_commands.py), `gui/chat_logic.py` (cards, no Qt),
 `gui/chat_window.py` (with the Results panel), `gui/local_ai_dialog.py`, `assistant/local_setup.py`. User side: user

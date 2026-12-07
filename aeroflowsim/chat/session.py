@@ -1199,6 +1199,14 @@ class ChatSession:
         record["mesh_inputs"] = [q.name for q in p.case.parameters() if q.step == "mesh"]
         if record.get("run_s") is None and getattr(self, "last_elapsed", 0.0):
             record["run_s"] = round(self.last_elapsed, 3)
+        from aeroflowsim.chat.trust import settling
+        settled = settling(payload["result"], (self.asked or {}).get("numbers") or [])
+        if settled is not None:
+            record["settling"] = settled                # has the answer settled? (the result card's first line)
+        orders = next((c.value for c in payload.get("checks", []) if c.name == "Convergence" and c.value is not None),
+                      None)
+        if orders is not None:
+            record["residual_orders"] = round(float(orders), 2)
         if self.continuing is not None and not coarse_check:
             record["continued_from"] = dict(self.continuing)    # "continued from iteration 300 of run 1"
             self.continuing = None

@@ -65,6 +65,12 @@ def main():
         print("Screenshots in", out)
         return
 
+    if "settled" in sys.argv[1:]:               # only the trust card judged by the settled answer (green / amber)
+        trust_states(window, page, out, settle, only=("settled", "drifting"))
+        window.runner.shutdown()
+        print("Screenshots in", out)
+        return
+
     if "draw" in sys.argv[1:]:                  # only the Draw-from-words screenshots
         draw_shots(window, page, out, settle)
         window.runner.shutdown()
@@ -207,8 +213,11 @@ def family_shots(window, page, out, settle):
         window.grab().save(str(out / f"chat_car_picked_{theme}.png"))
 
 
-def trust_states(window, page, out, settle):
-    """The trust card in its four states (made-up numbers through the real trust_panel; see the module text)."""
+def trust_states(window, page, out, settle, only=None):
+    """The trust card in its four states (made-up numbers through the real trust_panel; see the module text), and
+    judged by the settled answer: a stalled residual with a settled Cd (green, chat_trust_settled_*) and a drifting Cd
+    (amber, chat_trust_drifting_*)."""
+    import numpy as np
     from types import SimpleNamespace
 
     from aeroflowsim.checks import CheckResult
@@ -220,13 +229,24 @@ def trust_states(window, page, out, settle):
     report = Path(tempfile.mkdtemp()) / "report.md"
     report.write_text("## 15 deg cone at Mach 2 (external_2d): PASS\n", encoding="utf-8")
 
-    def state(friction, model, y_plus, cds, status="converged"):
+    def state(friction, model, y_plus, cds, status="converged", history=None, residual=1e-9):
         drag, cd = 51303.9, cds[-1] if cds else 0.9207
         numbers = {"Cd": (cd, "-"), "Cl": (0.0, "-"), "drag": (drag, "N"), "drag_pressure": (drag - friction, "N"),
                    "drag_friction": (friction, "N"), "y_plus_max": (y_plus, "-")}
         result = SimpleNamespace(key_numbers=numbers if status != "diverged" else {}, info={"status": status},
                                  converged=status == "converged", fields={}, residuals=[1.0])
         checks = [CheckResult("Convergence", "info", "The residual dropped 9 orders.")]
+        if history is not None:                 # the monitor history the solver records (made up: the rule is shown)
+            result.series = {"monitor_Cd": history, "monitor_Cl": 0.0 * history}
+            result.info.update(all_monitors=["Cd", "Cl"], converge_on=["Cd", "Cl"], monitor_window=500,
+                               monitor_tol=1e-4, monitor_labels={"Cd": ["Drag coefficient Cd", "-"],
+                                                                 "Cl": ["Lift coefficient Cl", "-"]})
+            result.residuals = list(np.geomspace(1.0, residual, len(history)))
+            result.iterations = len(history)
+            orders = -float(np.log10(residual))
+            checks = [CheckResult("Convergence", "warning", f"The residual dropped only {orders:.1f} orders of "
+                                  "magnitude.", orders, "orders"),
+                      CheckResult("Run status", "warning", "The run reached its maximum iterations.")]
         if y_plus > 2:
             checks.append(CheckResult("Wall y+", "warning", f"y+ of the first cell reaches {y_plus:.3g}.", y_plus, "-"))
         records = [{"run": k + 1, "status": "converged", "cells": 6000 + 2000 * k, "mesh_inputs": ["surface_size"],
@@ -240,6 +260,13 @@ def trust_states(window, page, out, settle):
               "blue": state(10.1, "Spalart-Allmaras", 193.0, ()),
               "amber": state(5130.0, "Spalart-Allmaras", 193.0, (0.9157, 0.9210)),
               "red": state(0.0, "Euler", 0.0, (), status="diverged")}
+    it = np.arange(3000)
+    states["settled"] = state(0.0, "Euler", 0.0, (0.9157, 0.9210), status="max_iterations",
+                              history=0.921 + 0.05 * np.exp(-it / 150.0), residual=1e-5)
+    states["drifting"] = state(0.0, "Euler", 0.0, (0.9157, 0.9210), status="max_iterations",
+                               history=0.9 + 1e-5 * it, residual=1e-3)
+    if only:
+        states = {k: v for k, v in states.items() if k in only}
     for dark in (False, True):
         theme = "dark" if dark else "light"
         window.set_dark(dark, save=False)
