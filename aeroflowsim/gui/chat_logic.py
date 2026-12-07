@@ -114,6 +114,8 @@ def _plan(data, _project, _prefs):
             text = (f"{others['count']} other settings; changed from the defaults: " + ", ".join(changed[:6])
                     + (", ..." if len(changed) > 6 else ""))
         view.details.append(text + " (Edit or Open in workbench).")
+    if data.get("unused"):                              # the local AI's refused proposals: folded, never a warning
+        view.details.append(f"AI suggestions not used ({len(data['unused'])}): " + " ".join(data["unused"]))
     for rule in data.get("numerics_rules", []):
         view.details.append(rule)
     if data.get("cost_warning"):
@@ -156,8 +158,10 @@ def _result(data, project, prefs):
     status = record.get("status", "")
     title = f"Run {record.get('run')}: {record.get('verdict', status)}" if record.get("run") else \
         f"Result: {record.get('verdict', status)}"
-    if data.get("check"):
-        title = f"Run {record.get('run')}: mesh check on a coarser mesh ({record.get('verdict', status)})"
+    if data.get("check") or record.get("check"):        # the automatic mesh check's run: one folded line
+        cells = f", {record['cells']:,} cells" if record.get("cells") else ""
+        return CardView("app", "result", title=f"Mesh check: the same case on a coarser mesh (run {record.get('run')}"
+                                                  f"{cells}, {record.get('verdict', status)})", level="info", folded=True)
     view = CardView("app", "result", title=title, level=VERDICT_LEVEL.get(status, "warning"))
     settled = record.get("settling") if status != "diverged" and not data.get("check") else None
     if settled and settled.get("level"):            # judged as engineers judge it: has the answer settled?
@@ -172,8 +176,8 @@ def _result(data, project, prefs):
             view.lines.append("OUT OF DATE: inputs changed after this run. Run again for current numbers.")
             view.level = "warning"
         elif state == "earlier":
-            view.lines.append(f"An earlier run (kept as \"{record.get('snapshot')}\"); the project now has a newer "
-                              "result.")
+            kept = f" (kept as \"{record['snapshot']}\")" if record.get("snapshot") else ""
+            view.lines.append(f"An earlier run{kept}; the project now has a newer result.")
     if record.get("repair"):
         r = record["repair"]
         view.lines.append(f"The first try diverged at iteration {r['iteration']:,}; re-ran with {r['title'].lower()} "

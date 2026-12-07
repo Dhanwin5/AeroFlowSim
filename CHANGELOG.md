@@ -18,6 +18,15 @@ Type what you want to simulate in plain words, approve a plan, and get the numbe
   number still drifting or oscillating more, and "Not converged" always says what it means for the number. The
   solver's stopping rule, the checks, summary.yaml and the validation report are unchanged.
 
+- From the real-AI walk-through: plain speed words ("twice the speed of sound") also count with the local AI (the
+  model's value was refused and the speed asked again when it equalled the default); the model's refused proposals
+  are no longer shown as "Not used" warnings but folded under the plan card's Details ("AI suggestions not used (n)",
+  only for inputs on the card; all kept in chat.jsonl); the mesh check's coarser run never answers a request and its
+  card is one folded line; "push", "force", "efficiency", "how much gas" name thrust, Isp and mass flow; a near-zero
+  Cl (below 1 % of Cd) is not judged for settling, and a band above +-10 % is "still changing"; a nozzle's
+  total-pressure loss is a blue tip on the trust card when the mesh check shows the asked number changes at most 1 %
+  (checks.py unchanged).
+
 ### shape families for "draw" and plain sentences (6 December 2026)
 
 - "air flow around my car", "draw a car / model rocket / bird wing / airship": three exact shapes of the family side by

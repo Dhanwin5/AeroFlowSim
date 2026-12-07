@@ -262,6 +262,8 @@ class ChatSession:
         self.checking = None            # {"of": run number, "before": mesh inputs} while that check runs
         self.finer_pending = False      # the plan is "Run a finer mesh" (its run gets no automatic check)
         self.check_waiting = None       # the mesh check of a run that was stopped: its note comes after "Continue"
+        self.unused = []                # refused model proposals for the next plan card's Details
+        self.unused_all = []            # every refused model proposal since the last plan card (kept in chat.jsonl)
         self.continuing = None          # {"from": iterations, "run": number} while a stopped run is carried on
         self.topic_note = ""            # a plain topic's honest note on the plan card (plain_words.topic)
         self.topic_after = ""           # said once after the first result ("the shock wave is ...")
@@ -284,6 +286,10 @@ class ChatSession:
             if m.kind == "result" and m.data.get("record") and m.data.get("new"):
                 out.append(m.data["record"])
         return out
+
+    def _last_run(self):
+        """The user's newest run record (the automatic mesh check's coarser runs are not answers), or None."""
+        return next((r for r in reversed(self.runs) if not r.get("check")), None)
 
     def open(self, project=None):
         """Load the conversation of the host's project (after the host opened it)."""
@@ -460,7 +466,12 @@ class ChatSession:
             if second.intent not in ("other", "explain"):
                 brain, intent = rules, second
         rescued = self._rescue(intent, text, state) if brain.from_model else set()
-        notes += list(getattr(brain, "notes", [])) + intent.notes
+        notes += list(getattr(brain, "notes", []))
+        model_notes = []                            # the model's refused proposals: in the plan card's Details only
+        if brain.from_model:
+            model_notes = list(intent.notes)
+        else:
+            notes += intent.notes
         if intent.intent == "new_case" and not first and intent.template and intent.template != state.template:
             t = self.catalogue[intent.template]
             self.say(f"That is a \"{t.title}\" simulation. One chat holds one simulation: start a new chat for it?",
@@ -471,6 +482,7 @@ class ChatSession:
         rows = intent.review.rows if intent.review is not None else []
         if intent.review is not None:                   # a value from the text equal to the current one: still traced
             reasons = {pr.field: pr.reason for pr in raw.proposals} if not brain.from_model else {}
+            reasons.update(getattr(intent, "traced", None) or {})
             for name in intent.review.unchanged:
                 self.sources[name] = ("text", reasons.get(name) or "from your text")
         if intent.series is not None:
@@ -494,6 +506,15 @@ class ChatSession:
         if intent.series is not None:                   # the series takes every value of its input: not "unused"
             twice = f"'{intent.series['label']}' was proposed twice"
             notes = [n for n in notes if twice not in n]
+            model_notes = [n for n in model_notes if twice not in n]
+        if model_notes:
+            # Refused model proposals are noise for the user ("'Cone length': must be a number", walk-through 7 Dec
+            # 2026): those a value from the text, the rules or the series covers are dropped, the rest go to the next
+            # plan card's Details ("AI suggestions not used (n)"); all stay in chat.jsonl with that card.
+            covered = {r.name for r in rows} | set(intent.review.unchanged if intent.review else ()) | rescued                 | set(self.sources) | ({intent.series["field"]} if intent.series else set())
+            field_of = {r.message: r.proposal.field for r in (intent.review.rejected if intent.review else [])}
+            self.unused += [(field_of.get(n), n) for n in model_notes if field_of.get(n) not in covered]
+            self.unused_all += model_notes
         if notes:
             self.say("Not used: " + " ".join(dict.fromkeys(notes)), level="warning",
                      actions=[action("Set up local AI", "setup_ai")] if setup else [])
@@ -550,7 +571,12 @@ class ChatSession:
         if not wanted:
             return set()
         again = review_proposals(state.context, wanted, from_model=False, text=text)
-        rescued = {r.name for r in again.rows}
+        # a traced value equal to the current one counts too ("twice the speed of sound" = the default Mach 2: the
+        # model's Mach 2 was refused and the speed asked again; walk-through 7 Dec 2026)
+        same = [n for n in again.unchanged if n not in checked.unchanged]
+        checked.unchanged = list(checked.unchanged) + same
+        rescued = {r.name for r in again.rows} | set(same)
+        intent.traced = {pr.field: pr.reason for pr in wanted if pr.field in rescued}   # the rules' own trace
         order = [p.name for p in state.context.parameters]
         checked.rows = sorted(checked.rows + again.rows, key=lambda r: order.index(r.name) if r.name in order else 0)
         gone = [r for r in checked.rejected if r.proposal.field in rescued]
@@ -932,6 +958,12 @@ class ChatSession:
             action("Edit", "edit"), action("Open in workbench", "workbench", step="setup")]
         self.last_values = data["values"]
         self.plan_values = data["values"]
+        if self.unused_all:
+            # the model's refused proposals: only those for inputs on this card (or about the template) are listed
+            shown = {r["key"] for r in data.get("rows", [])}
+            data["unused"] = list(dict.fromkeys(n for f, n in self.unused if f is None or f in shown))
+            data["unused_all"] = list(dict.fromkeys(self.unused_all))      # everything, for chat.jsonl
+            self.unused, self.unused_all = [], []
         self._add(Message("app", "plan", data))
 
     def _run(self, fresh=False, confirmed=False):
@@ -1440,7 +1472,7 @@ class ChatSession:
     def _picture(self, kind, name, record=None, scene=None, zoom=None, text=""):
         """A picture card. 2D contours carry the Scene (the Results workspace's own settings) and the zoom, so the
         card, a later "zoom on the nose" or "20 levels", the interactive Results panel and Export all show the same."""
-        record = record or (self.runs[-1] if self.runs else {})
+        record = record or self._last_run() or {}
         data = {"kind": kind, "field": name, "snapshot": record.get("snapshot"), "run": record.get("run"),
                 "actions": [action("Open in workbench", "workbench", step="results")]}
         if kind == "contour" and record.get("dim", 2) > 1:
@@ -1557,7 +1589,7 @@ class ChatSession:
             return
         runs = self.runs
         record = next((r for r in runs if r.get("snapshot") == snapshot), None) if snapshot else None
-        record = record or (runs[-1] if runs else None)
+        record = record or self._last_run()           # the user's last run, never the mesh check's coarser run
         if record is None:                            # a result made in the workbench, before the chat ran anything
             record = answers.run_record(p, payload, 0, None)
         if kind == "numbers":

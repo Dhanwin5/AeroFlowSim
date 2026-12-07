@@ -213,6 +213,13 @@ FIELD_WORDS = (("schlieren", "schlieren"), ("pressure coefficient", "Cp"), ("mac
 # a key number with one of these names is understood without code.
 NUMBER_WORDS = (("specific impulse", ("Isp",)), ("isp", ("Isp",)), ("thrust coefficient", ("Cf",)),
                 ("thrust", ("F_vacuum", "F_at_p_back", "F_", "thrust")),
+                # plain words (the walk-through, 7 Dec 2026: "how much push does a small gas thruster give")
+                ("push", ("F_vacuum", "F_at_p_back", "F_", "thrust")),
+                ("pushes", ("F_vacuum", "F_at_p_back", "F_", "thrust")),
+                ("force", ("F_vacuum", "F_at_p_back", "F_", "thrust")),
+                ("efficiency", ("Isp",)), ("efficient", ("Isp",)),
+                ("how much gas", ("mdot",)), ("gas flow", ("mdot",)), ("gas use", ("mdot",)),
+                ("propellant", ("mdot",)), ("flow rate", ("mdot",)),
                 ("mass flow", ("mdot",)), ("mass-flow", ("mdot",)), ("discharge", ("discharge", "Cd_nozzle")),
                 ("exit mach", ("M_exit",)), ("exit pressure", ("p_exit",)), ("exit temperature", ("T_exit",)),
                 ("exit velocity", ("u_exit",)), ("lift", ("Cl", "lift")), ("drag", ("Cd", "drag")),

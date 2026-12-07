@@ -202,6 +202,9 @@ OSCILLATION_BAND = 0.01         # an oscillation is fine when its band is within
 WINDOW_SHARE, MIN_WINDOW = 0.2, 300   # the window: the last 20 % of the iterations, at least 300
 OSCILLATION_TURNS = 6           # at least this many turning points in the window: an oscillation (three periods)
 RANK = {"settled": 0, "oscillating": 1, "oscillating_wide": 2, "changing": 3}
+NEAR_ZERO = 1e-2                # judging whether the answer settled: a number below 1 % of the largest of its kind is
+                                # near zero (the symmetric wedge's start-up Cl, +-1.5e-3 next to Cd 0.2, 7 Dec 2026)
+OSCILLATION_MAX = 0.10          # a band wider than +-10 % of the mean is not an oscillation but the flow still forming
 
 
 def _judge(values, coefficient):
@@ -223,7 +226,7 @@ def _judge(values, coefficient):
         turns = int(np.sum(np.sign(steps[1:]) != np.sign(steps[:-1]))) if len(steps) > 1 else 0
         half = len(last) // 2
         drift = abs(float(last[half:].mean() - last[:half].mean()))
-        if turns >= OSCILLATION_TURNS and drift < 0.1 * band:
+        if turns >= OSCILLATION_TURNS and drift < 0.1 * band and change <= 2.0 * OSCILLATION_MAX:
             state = "oscillating" if change <= 2.0 * OSCILLATION_BAND else "oscillating_wide"   # +- half the band
         else:
             state = "changing"
@@ -274,7 +277,7 @@ def settling(result, asked=()) -> dict | None:
 
     def zero(n):
         same = [size_of(o) for o in histories if unit_of(o) == unit_of(n)]
-        return size_of(n) < NOISE * max(same)
+        return size_of(n) < NEAR_ZERO * max(same)
 
     wanted = [n for n in histories if matches(n, asked)] if asked else []
     if asked and not wanted:
@@ -316,6 +319,16 @@ def settling_text(data, prefs=None) -> str:
         return (f"{name} = {mean[0]} \u00b1 {half[0]}{unit} (oscillating, \u00b1{data['band_percent']:.2g} % over the "
                 f"last {n:,} iterations{'; use the mean' if data['state'] == 'oscillating' else ''})")
     return f"{name} still changing ({data['change_percent']:.2g} % over the last {n:,} iterations, a steady trend)"
+
+
+def _loss_measured(records, asked, targets) -> bool:
+    """Two meshes compared, on a target number, and it changed less than MESH_CHANGE_GOOD (the total-pressure loss's
+    effect on the answer is measured and small)."""
+    if not records:
+        return False
+    study = mesh_study(records, asked)
+    return (study.get("change_percent") is not None and study.get("key") in targets
+            and study["change_percent"] <= MESH_CHANGE_GOOD)
 
 
 def trust_panel(project, payload, records, asked=(), prefs=None, report_path=None) -> dict:
@@ -392,6 +405,7 @@ def trust_panel(project, payload, records, asked=(), prefs=None, report_path=Non
         rows.append(_row(AMBER, f"Not converged: {name_s} {moving}",
                          f"{lead}. {what}: its value may still move. Continue the run until it settles.",
                          action=FIX_CONTINUE, affects={"all": AMBER}, why=f"{name_s} {moving}"))
+        rows[-1]["about"], rows[-1]["moving"] = settled["key"], moving
     for c in checks:
         if c.name in ("Convergence", "Mass balance") and c.level != "info" and c.name not in handled:
             lv = RED if c.level == "error" else AMBER
@@ -421,6 +435,16 @@ def trust_panel(project, payload, records, asked=(), prefs=None, report_path=Non
                                  "flux are not resolved.", c.text(prefs), FIX_WALL,
                                  affects={**friction, **{t: lv for t in targets}},
                                  why=f"{y_text} at the wall{share}"))
+        elif c.name == "Total-pressure loss" and lv == AMBER and _loss_measured(records, asked, targets):
+            # A nozzle's exit total-pressure loss (numerical at a sharp throat corner, or a weak internal shock) is
+            # in the computed numbers already; what it does to the ASKED number is what the mesh check measures. When
+            # that number changes less than MESH_CHANGE_GOOD between two meshes, the loss does not make it unusable:
+            # a blue tip (like the temperature-range case). One mesh only: amber as before. checks.py is unchanged.
+            study = mesh_study(records, asked)
+            rows.append(_row(TIP, "Total-pressure loss",
+                             f"The exit total pressure is {c.value:.2g} % below the inlet; its effect on "
+                             f"{_plain_name(study['key'])} is small: {study['change_percent']:.2g} % between two "
+                             "meshes. A finer mesh at the throat lowers it.", c.text(prefs), _explain(c.name)))
         else:
             rows.append(_row(lv, c.name, c.text(prefs), action=_explain(c.name), affects={"all": lv},
                              why=f"the check \"{c.name}\" {'failed' if lv == RED else 'warns'}"))
@@ -520,6 +544,8 @@ def trust_panel(project, payload, records, asked=(), prefs=None, report_path=Non
         affected = [k for k in targets if (first.get("affects") or {}).get(k) or "all" in (first.get("affects") or {})]
         who = _plain_name(affected[0]) if affected else name
         headline = f"Use with care: {who} is affected because {first.get('why', first['short'].rstrip('.'))}."
+        if first.get("about") and first["about"] in targets[:1]:    # the number itself: "Cd is still changing"
+            headline = f"Use with care: {_plain_name(first['about'])} {first['moving']}."
     elif worst == TIP:
         tips = sum(1 for r in rows if r["level"] == TIP)
         headline = ("Ready to use: one optional improvement." if tips == 1

@@ -432,8 +432,10 @@ def test_a_fake_model_writing_numbers_cannot_change_the_answer(tmp_path):
     session, host = chat(tmp_path, brain=FixedBrain([lying]))
     session.send("quick 1D nitrogen nozzle at 5 bar, what thrust?")
     assert host.project.values["T0"] == 293.15                # 900 K is not in the text: refused
-    assert any("not in your text" in m.data.get("text", "") for m in session.messages if m.kind == "text")
+    assert not any("Not used" in m.data.get("text", "") for m in session.messages if m.kind == "text")
     press(session, "question", "Use these values")
+    assert any("not in your text" in n for m in session.messages if m.kind == "plan"
+               for n in m.data.get("unused_all", []))                                     # kept, folded
     press(session, "plan", "Run")
     shown = json.dumps([m.data for m in session.messages if m.role == "app"])
     assert "987654" not in shown and "4321.5" not in shown and "scorching" not in shown
@@ -1943,10 +1945,121 @@ def test_a_drifting_cd_is_amber_and_says_what_it_means(tmp_path, all_pass_report
     assert panel["level"] == "warning" and row["title"] == "Not converged: Cd is still changing"
     assert row["short"].startswith("Cd still changing (") and "its value may still move" in row["short"]
     assert row["action"]["label"] == "Continue the run" and panel["marks"]["Cd"] == "warning"
-    assert panel["headline"].endswith("because Cd is still changing.")
+    assert panel["headline"] == "Use with care: the drag coefficient Cd is still changing."
 
 
 def test_a_diverged_run_stays_red(tmp_path, all_pass_report):
     panel = _trust_case(tmp_path, friction=0.0, flow_model="Euler", y_plus=0.0, status="diverged",
                         report=all_pass_report, history=_cd_history("settled"), residual=1e-5)
     assert panel["level"] == "error" and panel["rows"][0]["title"] == "Diverged"
+
+
+
+def test_the_drift_verdict_skips_a_near_zero_cl(stopped_wedge):
+    """Walk-through 7 Dec 2026: after Stop on the 10 deg wedge at alpha 0, "Cd is affected because Cl is still changing
+    (30 % over the last 300 iterations)" - the start-up Cl (+-1.5e-3 next to Cd 0.2) is near zero: Cd is judged."""
+    session, _host, n = stopped_wedge
+    trust = next(m.data for m in session.messages[:n] if m.kind == "trust")
+    assert "Cl" not in trust["headline"] and "Cl" not in trust["rows"][0]["title"]
+    assert trust["headline"] == "Use with care: the drag coefficient Cd is still changing."
+    assert trust["rows"][0]["title"] == "Not converged: Cd is still changing"
+
+
+
+# ---------------------------------------------------------------------------------- walk-through fixes (7 Dec 2026)
+
+def test_a_model_brain_keeps_the_plain_speed_words(tmp_path):
+    """Fix 1: with the local AI, "twice the speed of sound" (Mach 2 = the template default) was refused as "not in
+    your text" and the speed was asked again. The rules' traced Mach 2 is used, with its words as the source."""
+    first = answer("change_inputs", "external_2d", [
+        {"field": "shape", "value": "Nose cone (ogive, Haack, power series)", "unit": "", "reason": "pointed nose"},
+        {"field": "mach", "value": 2, "unit": "", "reason": "twice the speed of sound"}])
+    session, host = chat(tmp_path, brain=FixedBrain([first, first, first]))
+    session.send("what happens to air at twice the speed of sound on a pointed nose")
+    texts = [m.data.get("text", "") for m in session.messages if m.kind in ("text", "question")]
+    assert not any("not in your text" in t or "How fast" in t for t in texts)
+    assert host.project.values["mach"] == 2.0 and session.sources["mach"] == ("text", '"twice the speed of sound" = Mach 2')
+    assert last(session, "plan") is not None
+
+
+def test_refused_model_proposals_are_folded_into_the_plan_details(tmp_path):
+    """Fix 2: "Not used: 'Cone half-angle': must be a number. ... The template 'nozzle_axi' is not named in your
+    message" was shown to users. Now: no warning line; refusals for inputs a later value covers are dropped, the rest
+    are under the plan card's Details as "AI suggestions not used (n)"; all are kept in the card's data."""
+    from aeroflowsim.gui.chat_logic import card_view
+    noisy = answer("change_inputs", "external_2d", [
+        {"field": "shape", "value": "Nose cone (ogive, Haack, power series)", "unit": "", "reason": "nose cone"},
+        {"field": "mach", "value": "two", "unit": "", "reason": "Mach 2"},                  # covered by the rules
+        {"field": "nose_cone.length", "value": "long", "unit": "", "reason": "?"},
+        {"field": "nose_cone.afterbody", "value": "x", "unit": "", "reason": "?"}])
+    session, host = chat(tmp_path, brain=FixedBrain([noisy, noisy, noisy]))
+    session.send("nose cone at Mach 2")
+    assert not any(m.data.get("text", "").startswith("Not used") for m in session.messages if m.kind == "text")
+    press(session, "question", "Use these values")
+    plan = next(m for m in session.messages if m.kind == "plan" and m.data.get("unused_all"))
+    assert len(plan.data["unused_all"]) == 2 and not any("'Mach number'" in n for n in plan.data["unused_all"])
+    assert not any("afterbody" in n for n in plan.data["unused"])               # not an input of the plan: dropped
+    rows = {r["key"] for r in plan.data["rows"]}
+    view = card_view(plan, host.project)
+    folded = [d for d in view.details if d.startswith("AI suggestions not used")]
+    assert len(folded) == (1 if plan.data["unused"] else 0)
+    assert all(any(f"'{r['label']}'" in n for r in plan.data["rows"]) or "template" in n
+               for n in plan.data["unused"]), rows
+
+
+def test_a_check_run_never_answers_and_its_card_is_one_folded_line(tmp_path):
+    """Fix 3: "Run 1001: mesh check on a coarser mesh (converged) - An earlier run (kept as "None")" showed as a full
+    card when the check run was the newest record."""
+    from aeroflowsim.chat.store import Message
+    from aeroflowsim.gui.chat_logic import card_view
+    session, host = chat(tmp_path)
+    session.send("quick 1D nitrogen nozzle at 5 bar")
+    press(session, "plan", "Run")
+    check = next(m.data["record"] for m in session.messages if m.kind == "result" and m.data.get("check"))
+    shown = Message("app", "result", {"record": check, "asked": [], "new": False, "values": check["inputs"],
+                                      "actions": []})
+    view = card_view(shown, host.project)                       # even without the card's own "check" flag
+    assert view.title.startswith("Mesh check: the same case on a coarser mesh") and not view.lines
+    assert "None" not in view.title
+    session.messages.append(Message("app", "result", {"record": check, "asked": [], "new": True, "check": True,
+                                                      "values": check["inputs"], "actions": [], "marks": {}}))
+    session.send("what thrust?")
+    assert last(session, "result").data["record"]["run"] == 1           # the user's run, not the check run
+
+
+def test_plain_words_name_the_asked_number():
+    """Fix 5: "how much push does a small gas thruster give" asked for the exit Mach number."""
+    assert "F_vacuum" in cat.asked_numbers("how much push does a small gas thruster give")
+    assert "F_vacuum" in cat.asked_numbers("what force does it make")
+    assert cat.asked_numbers("how efficient is it") == ["Isp"]
+    assert cat.asked_numbers("how much gas does it use") == ["mdot"]
+
+
+def _nozzle_trust(tmp_path, thrusts):
+    """A nozzle_axi trust card with the walk-through's total-pressure loss (2.54 %, default N2 thruster)."""
+    from types import SimpleNamespace
+    from aeroflowsim.checks import CheckResult
+    from aeroflowsim.project import Project
+    project = Project.create(str(cat.templates()["nozzle_axi"].case.folder), tmp_path / "n.afsproj")
+    numbers = {"F_vacuum": (thrusts[-1], "N"), "M_exit": (3.977, "-"), "mdot": (6.72e-5, "kg/s")}
+    result = SimpleNamespace(key_numbers=numbers, info={"status": "converged"}, converged=True, fields={})
+    loss = CheckResult("Total-pressure loss", "warning", "The exit total pressure is 2.54 % below the inlet total "
+                       "pressure (an isentropic nozzle loses nothing). This is numerical (or a shock in the nozzle): "
+                       "refine the mesh, especially at the throat.", 2.5417, "%")
+    checks = [CheckResult("Convergence", "info", "The residual dropped 6 orders."), loss]
+    records = [{"run": k + 1, "status": "converged", "cells": 2000 * 4 ** k, "mesh_inputs": ["mesh_preset"], "dim": 2,
+                "inputs": {"p0": 5e5, "mesh_preset": k}, "key_numbers": {"F_vacuum": [f, "N"]}}
+               for k, f in enumerate(thrusts)]
+    return trust_panel(project, {"result": result, "checks": checks, "params": project.params()}, records,
+                       asked=["F_vacuum", "F_at_p_back", "F_", "thrust"])
+
+
+def test_a_measured_small_total_pressure_loss_is_a_blue_tip(tmp_path):
+    """Fix 6: the default thruster was amber ("the check 'Total-pressure loss' warns", 2.54 %) while its thrust
+    changes 0.59 % between two meshes. Measured and small: a blue tip; one mesh only: amber as before."""
+    measured = _nozzle_trust(tmp_path, (0.047390745, 0.047111558))
+    row = next(r for r in measured["rows"] if r["title"] == "Total-pressure loss")
+    assert row["level"] == "info" and "0.59 % between two meshes" in row["short"]
+    assert measured["level"] in ("ok", "info") and measured["headline"].startswith("Ready to use")
+    one = _nozzle_trust(tmp_path / "one", (0.047111558,))
+    assert next(r for r in one["rows"] if r["title"] == "Total-pressure loss")["level"] == "warning"

@@ -974,7 +974,7 @@ class ChatPage(QWidget):
             holder.setLayout(line)
             line.setContentsMargins(0, 0, 0, 0)
             card.holder = holder
-            if m.kind == "result" and m.data.get("check"):
+            if m.kind == "result" and (m.data.get("check") or (m.data.get("record") or {}).get("check")):
                 holder.hide()           # the automatic mesh check's run: one line under the answer, not a card
             self.column_layout.insertWidget(self.column_layout.count() - 1, holder)
             self.cards.append((m, card))
