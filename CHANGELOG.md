@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased - shape families for "draw" and plain sentences (6 December 2026)
+## 0.5.0 - The AI chat (8 December 2026)
+
+Type what you want to simulate in plain words, approve a plan, and get the numbers, pictures and a plain verdict on whether to trust them, without the workbench. Release notes: docs/release_notes_next.md.
+
+### shape families for "draw" and plain sentences (6 December 2026)
 
 - "air flow around my car", "draw a car / model rocket / bird wing / airship": three exact shapes of the family side by
   side at their usual size (no AI needed; a length in the words scales them); Use 1/2/3, Longer / Shorter / Taller /
@@ -15,7 +19,7 @@
 - Measured with qwen3:4b and qwen3:8b on 6 prompts, judged from the pictures: 5 of 6 show the asked thing (free
   drawing before: 2-3 and 5 usable of 15).
 
-## Unreleased - plain language in the chat (6 December 2026)
+### plain language in the chat (6 December 2026)
 
 - Speeds in words ("the speed of sound", "twice the speed of sound") and with units (km/h, m/s, mph, knots) become the
   Mach number, traced to the words; a missing speed is asked with plain buttons ("How fast does it fly?").
@@ -24,7 +28,7 @@
   wedge at Mach 2, the shock and its theory angle named). Checked by tools/plain_language_check.py
   (validation/results/plain_language_check.md).
 
-## Unreleased - the chat after the real-AI walk-through (6 December 2026)
+### the chat after the real-AI walk-through (6 December 2026)
 
 - Plan cards give the usual time, measured on converged runs ("Run (about 30 s)"); the upper bound (every iteration)
   moved to the folded **Details**, with the size, the other settings and the numerics notes.
@@ -35,7 +39,7 @@
 - Nozzle requests (thrust, Isp, chamber pressure, throat) start the axisymmetric nozzle, with "Quick 1D estimate
   instead"; the chat asks only for what is truly missing (chat.toml "ask").
 
-## Unreleased - finer default mesh, automatic mesh check, draw from words, composite shapes (5 December 2026)
+### finer default mesh, automatic mesh check, draw from words, composite shapes (5 December 2026)
 
 - **Default mesh of the body template (external_2d) halved** (surface 0.0025 L, far field 1 L), chosen by a mesh
   refinement study (validation/results/mesh_study_external_2d.md): Cd of the first-hour bodies within 0.7 % of the
@@ -63,7 +67,7 @@
 - Found: the NACA 0012 Mach 0.8 lift plateaus 2.8-3.3 % below its reference on every mesh (transonic shock capturing on
   triangles; gap register, P1); no reference or tolerance changed.
 
-## Unreleased - AI chat, Part 2, and the triangle update limit (5 December 2026)
+### AI chat, Part 2, and the triangle update limit (5 December 2026)
 
 - **Divergence fixed:** the nose cone with a flat base (Mach 2, 3) and the 10 deg wedge (Mach 2) on the default triangle
   mesh no longer diverge: "Update limit 0.2 on triangle meshes" (Setup step, Numerics; on by default in the body,
@@ -78,7 +82,7 @@
 - **Online AI (your own key)** as the chat's brain, only with its own opt-in.
 - **Installer:** tick box "Set up local AI after installing" (opens that page once; downloads nothing).
 
-## Unreleased - AI chat, fixes from the first tester's chat (5 December 2026)
+### AI chat, fixes from the first tester's chat (5 December 2026)
 
 - **What runs is exactly the plan card.** The flow model is always on the card, and every setting that differs from
   the template's defaults is a row with its source. Choosing a viscous model puts the smart rule's inflation layers
@@ -113,7 +117,7 @@
 - Known: a nose cone or wedge with a flat base at Mach 2 and above can diverge on the default external_2d mesh
   (gap register; to be diagnosed in AI chat, Part 2, Part 0). No solver code and no validated number changed.
 
-## Unreleased - AI chat, Part 1 (4 December 2026)
+### AI chat, Part 1 (4 December 2026)
 
 - **The AI chat** (start page: *Start a chat*; tool bar *Chat*, Ctrl+Shift+C): type what you want ("Nitrogen nozzle,
   10 bar, 300 K, 2 mm throat, what thrust?"); AeroFlowSim asks what is missing with buttons, shows a run plan with the
@@ -374,7 +378,7 @@ standard). The full validation report: 34 of 36 cases pass (was 31 of 35). No so
 - As at every release the version is part of every fingerprint: results of 0.2 projects are shown as "needs
   update" (Run brings them up to date; the examples are regenerated).
 
-## Unreleased - AI connector: drive AeroFlowSim from Claude or any MCP app (November 2026)
+### AI connector: drive AeroFlowSim from Claude or any MCP app (November 2026)
 
 - New command `aeroflowsim mcp`: a local MCP server (stdio only, no network port) with 25 tools over a new tool
   layer `aeroflowsim/api.py`: templates, gases, shapes, projects, inputs with units, geometry, mesh, checks, background
@@ -390,7 +394,7 @@ standard). The full validation report: 34 of 36 cases pass (was 31 of 35). No so
 - Claude skill + Claude Code plugin (`integrations/claude/`) and a plugin marketplace at the repository root.
 - Fixed: contour pictures of a (nearly) uniform field failed ("Contour levels must be increasing"), also in reports.
 
-## Unreleased - Viscous flow: laminar, Spalart-Allmaras, k-omega SST (November 2026)
+### Viscous flow: laminar, Spalart-Allmaras, k-omega SST (November 2026)
 
 - New input **Flow model** (Euler / Laminar / Spalart-Allmaras / k-omega SST) in every Euler template, default Euler:
   old projects and every Euler validation number unchanged.
@@ -403,7 +407,7 @@ standard). The full validation report: 34 of 36 cases pass (was 31 of 35). No so
 - Validation: Couette (with viscous heating), Poiseuille (axisymmetric), square duct (3D), Blasius, Mach 2 plate heat
   transfer, cylinder Re 40 (pending reference), TMR turbulent flat plate, cube-sat nozzle Re sweep: see report.md.
 
-## Unreleased - Robust second order on triangles and tetrahedra (November 2026)
+### Robust second order on triangles and tetrahedra (November 2026)
 
 - New gradient **Green-Gauss (node values)**: a vertex-neighbour stencil, exact for linear fields on any cell type
   (Numba kernel). Shock regions on tetrahedra no longer stall: a 30 deg ramp went from a stall at 0.26 to 4e-8, and
@@ -423,7 +427,7 @@ standard). The full validation report: 34 of 36 cases pass (was 31 of 35). No so
   stagnation line (the cell-band method interpolated across gaps).
 - `tools/robustness_cases.py`: the reproduction set with a worst-cell diagnosis.
 
-## Unreleased - 3D Euler solver (November 2026)
+### 3D Euler solver (November 2026)
 
 ### 3D flow solver
 - The Euler solver runs on 3D meshes (tetrahedra, pyramids, prisms, hexahedra; 5 equations), with every boundary
@@ -455,7 +459,7 @@ standard). The full validation report: 34 of 36 cases pass (was 31 of 35). No so
 - 3D: residual normalisation of a momentum component that is zero by symmetry; far-field chatter at near-sonic
   outflow; animation frames of 3D runs.
 
-## Unreleased - 3D geometry and meshing (November 2026)
+### 3D geometry and meshing (November 2026)
 
 ### 3D geometry workspace
 - New template **Body in free stream (3D, mesh only)** (`external_3d`): sphere, cylinder, nose cone or box in a box,

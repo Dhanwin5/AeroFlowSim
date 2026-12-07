@@ -6,7 +6,7 @@ type: software
 authors:
   - family-names: Mehta
     given-names: Dhanwin
-version: 0.4.1
+version: 0.5.0
 license: GPL-3.0-or-later
 keywords:
   - CFD
